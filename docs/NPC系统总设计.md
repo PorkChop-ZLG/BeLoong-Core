@@ -444,7 +444,7 @@ MAX_HEALTH / KNOCKBACK_RESISTANCE / MOVEMENT_SPEED / ARMOR / ARMOR_TOUGHNESS，
 > **注册新的 NPC 实体后，必须把 NPC 实体手动添加到 `beloong:npcs` 标签中，不提供代码自动生成。**
 
 - 标签文件：`data/beloong/tags/entity_type/npcs.json`（`"replace": false`，允许别人继续往里加）。
-  当前成员：`beloong:dihuang_loong`、`beloong:mo`。
+  当前成员：`beloong:dihuang_loong`、`beloong:mo`、`beloong:white_dragon`。
 - **为什么不自动生成**：本模组不引入任何 datagen 流程（现有数据文件全是手写并纳入版本管理的），
   自动生成会带进一套构建期依赖与"生成物是否要提交"的问题；而 NPC 实体屈指可数、变更极少，
   手动登记的维护成本远低于它的复杂度。**代价**是"加了实体忘了登记"不会报错 —— 这一条由

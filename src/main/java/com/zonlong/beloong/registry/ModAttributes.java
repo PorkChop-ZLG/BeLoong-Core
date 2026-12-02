@@ -2,6 +2,7 @@ package com.zonlong.beloong.registry;
 
 import com.zonlong.beloong.entity.DihuangLoongEntity;
 import com.zonlong.beloong.entity.MoEntity;
+import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.BeLoongCore;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -110,5 +111,6 @@ public class ModAttributes {
     public static void onEntityAttributeCreation(EntityAttributeCreationEvent event) {
         event.put(ModEntities.DIHUANG_LOONG.get(), DihuangLoongEntity.createAttributes().build());
         event.put(ModEntities.MO.get(), MoEntity.createAttributes().build());
+        event.put(ModEntities.WHITE_DRAGON.get(), NpcEntity.createNpcAttributes().build());
     }
 }
