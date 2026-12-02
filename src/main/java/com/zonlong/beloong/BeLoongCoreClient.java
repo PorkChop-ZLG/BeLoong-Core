@@ -10,9 +10,11 @@ import com.zonlong.beloong.client.LoongPalaceSkyTickHandler;
 import com.zonlong.beloong.client.MoRenderer;
 import com.zonlong.beloong.client.NpcClientSyncHandler;
 import com.zonlong.beloong.client.TornadoRenderer;
+import com.zonlong.beloong.client.TornadoSoundHandler;
 import com.zonlong.beloong.client.model.TornadoModel;
 import com.zonlong.beloong.client.particle.LoongPalacePortalParticle;
 import com.zonlong.beloong.client.sky.LoongPalaceSkyEffects;
+import com.zonlong.beloong.compat.healthbars.ExecuteMarkCache;
 import com.zonlong.beloong.registry.ModBlocks;
 import com.zonlong.beloong.registry.ModEntities;
 import com.zonlong.beloong.registry.ModParticles;
@@ -24,6 +26,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent;
@@ -61,6 +64,19 @@ public class BeLoongCoreClient {
         NeoForge.EVENT_BUS.register(new LoongPalaceSkyTickHandler());
         // NPC 剧情的两条客户端申报（F1 就绪信号 / F2 过场结束）—— 见该类的类注释。
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
+        // 龙卷风实体的持续风声：客户端循环实例，绑在风柱实体上（起停见 TornadoSoundHandler）。
+        NeoForge.EVENT_BUS.register(new TornadoSoundHandler());
+    }
+
+    /**
+     * 登录时清空斩杀标记缓存。
+     * <p>
+     * 实体网络 id 只在一次连接内唯一，掉线重连后会被回收；不清的话，一个陈旧条目可能落到另一只
+     * 新实体身上，在血条上显出一条<b>凭空出现的斩杀线</b>。见 {@code ExecuteMarkCache#clear()}。
+     */
+    @SubscribeEvent
+    static void onClientLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        ExecuteMarkCache.clear();
     }
 
     /** 注册龙宫传送门的粒子渲染工厂（贴图沿用原版 generic_*，只换配色）。 */

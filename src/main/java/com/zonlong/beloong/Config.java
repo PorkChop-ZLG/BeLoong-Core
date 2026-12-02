@@ -36,6 +36,17 @@ public class Config {
             .comment("禁用王国场地的冰火天空盒渲染，解决渲染异常的问题")
             .define("disableMalkuthHellscapeSkybox", false);
 
+    /**
+     * 在 Health Bars 的左上角血条上绘制斩杀线覆盖层（默认启用）。值在下面的客户端 static 块里赋值。
+     *
+     * <p><b>⚠️ 不要在这里（或本类任何位置）引用 {@code compat.healthbars.ExecuteLineOverlay}。</b>
+     * 本类的静态块在<b>双端</b>都会执行，而那个 overlay 引用了 {@code GuiGraphics} 等客户端类型；
+     * 一旦引用，专用服务端就会 {@code NoClassDefFoundError} 崩服。读取方向反过来：
+     * 客户端专属的 overlay 在绘制时读本字段。
+     * {@code tools/validate_execute_line.py} 的第 ③ 条断言守这条。</p>
+     */
+    public static final ModConfigSpec.BooleanValue EXECUTE_LINE_ENABLED;
+
     // ==================== 简易 NPC 对话 ====================
     // 本组字段**分宿两处**，取决于它的判定发生在哪一端：
     //   - enabled      → SERVER_SPEC：触发判定在服务端，由服务端决定是否受理右键；
@@ -114,6 +125,19 @@ public class Config {
                 .defineInRange("nameScale", 1.5D, 1.0D, 2.0D);
 
         CLIENT_BUILDER.pop(); // npc_dialogue
+
+        // ---- 斩杀线显示（Health Bars 左上角血条）----
+        // 只暴露总开关：颜色 / 线宽 / 出头 / α 都是 ExecuteLineOverlay 里的代码常量
+        // （用户 2026-10-11 裁定「只要 enabled」）。
+        CLIENT_BUILDER.push("execute_line");
+
+        EXECUTE_LINE_ENABLED = CLIENT_BUILDER
+                .comment("在 Health Bars 的左上角血条上绘制斩杀线区段（需安装 Health Bars）",
+                        "Draw the execute threshold zone on the Health Bars GUI bar (requires Health Bars)")
+                .translation("beloong.configuration.executeLineEnabled")
+                .define("enabled", true);
+
+        CLIENT_BUILDER.pop(); // execute_line
     }
 
     public static final ModConfigSpec CLIENT_SPEC = CLIENT_BUILDER.build();
@@ -146,6 +170,22 @@ public class Config {
     public static final ModConfigSpec.BooleanValue FIX_FSWEEP_CONTAINER_CRASH = COMMON_BUILDER
             .comment("修复Fsweep打开部分容器崩溃")
             .define("fixFsweepContainerCrash", true);
+
+    /**
+     * 修复霜噬导致假死（默认启用）。
+     *
+     * <p>消费方：{@code mixin/ironsspellbooks/FrostbiteDeathSequenceMixin}。判定逻辑在
+     * {@code util/CustomDeathSequence}（沿继承链看该生物是否自己声明了 {@code tickDeath()}）。
+     *
+     * <p>关闭后恢复"第三方 Boss 被霜噬击杀会永久假死"的原样 —— 用于复现 bug、
+     * 以及验证 {@code /beloong cleandead} 的清理效果。
+     *
+     * <p>关联设计：{@code docs/plans/2026-11-05-frostbite-death-sequence-design.md}、
+     * {@code docs/plans/2026-11-05-clean-dead-command-design.md}。
+     */
+    public static final ModConfigSpec.BooleanValue FIX_FROSTBITE_DEATH = COMMON_BUILDER
+            .comment("修复霜噬导致假死：把死亡计时器还给自行接管 tickDeath() 的生物")
+            .define("fixFrostbiteDeath", true);
 
     /** Mowzie's Mobs 钢铁守护者：允许原版重锤伤害（默认启用） */
     public static final ModConfigSpec.BooleanValue ENABLE_MOWZIE_MACE_DAMAGE = COMMON_BUILDER
@@ -186,6 +226,109 @@ public class Config {
                         "模板版本号；更新地图模板后手动 +1 可触发旧存档覆盖更新")
                 .defineInRange("templateVersion", 1, 1, Integer.MAX_VALUE);
         COMMON_BUILDER.pop();
+    }
+
+    // ==================== 特效实体上限（跨模组修复） ====================
+    // 传奇怪物的 camera_shake / dynamic_camera_zoom 是"裸 Entity + MobCategory.MISC +
+    // 只能靠 tick() 自毁"的纯视觉特效实体。1.21.1 的 Entity#tickCount 由关卡写入
+    // （ServerLevel#tickNonPassenger 里先 tickCount++ 才是 tick()），而实体 tick 另受
+    // inEntityTickingRange 门控 ⇒ 不在实体刻范围内的实例永不被 tick、tickCount 永不增长、
+    // discard() 永不执行，却仍留在 ChunkMap.entityMap 里，被"每个移动包跑一次"的
+    // ChunkMap.move 全量遍历。实例上累积到 183 万个后，玩家登录时单 tick 超过 60 秒，
+    // 被 ServerHangWatchdog 强杀（2026-10-06 悚域事故）。
+    // 这里在守两条入世界路径，共用同一份账、同一个上限（判定只在服务端发生，见 perf/EffectEntityCap）：
+    //   ① 生成入口：CameraShakeEntity#cameraShake / DynamicCameraZoomEntity#dynamicCameraZoom
+    //      （mixin/legendarymonsters/ 下两个 Mixin）；
+    //   ② 存档读盘：NeoForge EntityJoinLevelEvent（perf/EffectEntityJoinGate）——
+    //      这一条负责"修复前就已堆积在旧存档里的存量"。实测某个旧存档单个区块里冻着 310,530 个
+    //      camera_shake（外置实体文件 c.3.1.mcc 解压后 108 MB NBT），一进世界即卡死；
+    //      读盘闸门超限即丢弃，且因为实体未登记，下次存盘时它就从文件里消失（存档自愈）。
+    // 取名与默认值理由见 docs/plans/2026-10-06-lm-camera-shake-entity-flood-handover.md。
+    //
+    // ⚠️ 新增/改名配置项时同样必须补中英翻译键（见上方 dread_king_ritual 的说明）。
+
+    public static final class EffectEntityCap {
+        private EffectEntityCap() {}
+
+        /** 总开关 */
+        public static ModConfigSpec.BooleanValue enabled;
+        /** 纳入上限的实体类型 ID 列表 */
+        public static ModConfigSpec.ConfigValue<List<? extends String>> types;
+        /** 每维度、每类型的在存量上限（生成入口与读盘闸门统一使用） */
+        public static ModConfigSpec.IntValue maxPerDimension;
+        /** 存量重采样间隔（ticks） */
+        public static ModConfigSpec.IntValue rescanTicks;
+        /** 抑制日志的节流间隔（ticks） */
+        public static ModConfigSpec.IntValue logIntervalTicks;
+    }
+
+    /**
+     * 太阳破防（《首领崛起》冥界骑士）相关开关。
+     *
+     * <p>消费方：{@code mixin/block_factorys_bosses/UnderworldKnightGuardBreakMixin}。
+     * 判定入口是伤害类型标签 {@code beloong:underworld_knight_guard_break}
+     * （见 {@code registry/ModDamageTypeTags}），目前由 Mowzie 的太阳四招供给伤害类型
+ * （太阳耀斑 / 太阳射线 / 太阳打击 / 超新星燃烧）。
+     *
+     * <p>关联设计：{@code docs/plans/2026-10-09-underworld-knight-solar-guard-break-design.md}。
+     */
+    public static final class SolarGuardBreak {
+        private SolarGuardBreak() {}
+
+        /** 总开关：关闭后太阳伤害恢复"被护盾挡下"的原版行为 */
+        public static ModConfigSpec.BooleanValue enabled;
+    }
+
+    static {
+        COMMON_BUILDER.push("effect_entity_cap");
+
+        EffectEntityCap.enabled = COMMON_BUILDER
+                .comment("Cap concurrent effect entities per dimension (evaluated on the server only)",
+                        "按维度限制特效实体的在存量上限（仅服务端生效）")
+                .translation("beloong.configuration.effectEntityCapEnabled")
+                .define("enabled", true);
+
+        EffectEntityCap.types = COMMON_BUILDER
+                .comment("Entity type ids under the cap; append other mods' bare effect entities as needed",
+                        "纳入上限的实体类型 ID 列表；其它模组的同类裸特效实体可直接追加，无需改代码")
+                .translation("beloong.configuration.effectEntityCapTypes")
+                .defineList("types",
+                        List.of(
+                                "legendary_monsters:camera_shake",
+                                "legendary_monsters:dynamic_camera_zoom"
+                        ),
+                        () -> "",
+                        s -> s instanceof String str && str.contains(":"));
+
+        EffectEntityCap.maxPerDimension = COMMON_BUILDER
+                .comment("Max concurrent entities per dimension per listed type; used by the join gate (spawn pre-filter + load from disk) and as the per-pass budget of the frozen-residue sweep",
+                        "每个维度、每种列出类型的在存量上限；入世界闸门（生成预筛 + 读盘）统一使用，同时作为\"冻结残骸清扫\"的每趟预算（正常 Boss 战同时在场的抖动只有几十个量级）")
+                .translation("beloong.configuration.effectEntityCapMaxPerDimension")
+                .defineInRange("maxPerDimension", 200, 1, 1024);
+
+        EffectEntityCap.rescanTicks = COMMON_BUILDER
+                .comment("How often the loaded-entity count is resampled, in ticks (only when a spawn or a disk load happens)",
+                        "重新统计已加载实体数的间隔（ticks）；只在有召唤或读盘行为时才会统计")
+                .translation("beloong.configuration.effectEntityCapRescanTicks")
+                .defineInRange("rescanTicks", 20, 1, 1200);
+
+        EffectEntityCap.logIntervalTicks = COMMON_BUILDER
+                .comment("Throttle for the cap log lines, in ticks (1200 = one line per minute)",
+                        "上限相关日志的节流间隔（ticks），默认 1200 = 每分钟一条")
+                .translation("beloong.configuration.effectEntityCapLogIntervalTicks")
+                .defineInRange("logIntervalTicks", 1200, 20, 72000);
+
+        COMMON_BUILDER.pop(); // effect_entity_cap
+
+        COMMON_BUILDER.push("solar_guard_break");
+
+        SolarGuardBreak.enabled = COMMON_BUILDER
+                .comment("Let Mowzie's sun damage (solar flare / solar beam / sun strike / supernova) pierce the Underworld Knight's shield, consuming one immune stack per hit; also gates the damage-type conversion itself",
+                        "允许 Mowzie 的太阳伤害（太阳耀斑 / 太阳射线 / 太阳打击 / 超新星燃烧）击穿《首领崛起》冥界骑士的护盾，每次命中扣 1 层免疫层数；同时控制伤害类型转换本身（关闭后连类型都不换）")
+                .translation("beloong.configuration.solarGuardBreakEnabled")
+                .define("enabled", true);
+
+        COMMON_BUILDER.pop(); // solar_guard_break
     }
 
     public static final ModConfigSpec COMMON_SPEC = COMMON_BUILDER.build();

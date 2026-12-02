@@ -170,9 +170,16 @@ config = "beloong.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
+# Curios —— 放大护符的护符槽（2026-10-15 由 optional 改为 required）。
+# 理由：item/effect/AmplificationCharmEffect 直接 implements ICurioItem，而它被 item/ModItems 的
+# **静态初始化器**以 `AmplificationCharmEffect::new` 引用 ⇒ ModItems 一加载就要解析该接口。
+# 最小 JVM 实验已证实：接口缺席时在 <clinit> 抛 NoClassDefFoundError（Caused by ClassNotFoundException），
+# 且**完全不需要实例化该物品**。⇒ optional 声明与事实不符，这里把现状写进声明（同 FDLib 的处理方式）。
+# 版本号取自实际下载的 jar：curios-neoforge-9.2.2+1.21.1（CF 文件 6529130）。
 [[dependencies.${mod_id}]]
     modId="curios"
-    type="optional"
+    type="required"
+    versionRange="[9.2.2,)"
     ordering="AFTER"
     side="BOTH"
 
@@ -194,16 +201,26 @@ config = "beloong.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
+# Mowzie's Mobs — 必选依赖。**上界刻意收紧到 1.9**：
+# 本模组对它有 6 处注入（4 个太阳技能的伤害类型转换 + 耀斑的基准伤害/半径字面量锚点）。
+# `injectors.defaultRequire = 1` 只能保证"方法结构变了会在启动期硬崩"；收紧上界可让
+# "上游改了被锚定的字面量 / 新增同名伤害类型 id"这类**静默漂移**也在启动期暴露
+# （届时按 docs/plans/2026-10-09-solar-flare-tuning.md 与调研文档重新反编译核对注入点）。
 [[dependencies.${mod_id}]]
     modId="mowziesmobs"
     type="required"
-    versionRange="[1.8.2,)"
+    versionRange="[1.8.2,1.9)"
     ordering="AFTER"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
     modId="legendary_monsters"
     type="optional"
+    # ⚠️ 这里**不能**写 versionRange="[2.2.4,)"：传奇怪物自己的 mods.toml 里 version 是字面量
+    # "1.21.1"（不是 2.2.4），任何以 2.2.4 为下界的区间都永远不满足；而 NeoForge 对"模组在场但
+    # 版本区间不满足"是**硬失败**（实测 2026-11-05：Failure message: Mod beloong only supports
+    # legendary_monsters 2.2.4 or above / Currently, legendary_monsters is 1.21.1 ⇒ 客户端起不来）。
+    # ⇒ "需要 ≥2.2.4" 只能写进文档与 javadoc，用版本号表达不了。
     ordering="AFTER"
     side="BOTH"
 
@@ -230,6 +247,82 @@ config = "beloong.mixins.json"
     modId="raidsenhanced"
     type="optional"
     versionRange="[1.0.2,)"
+    ordering="AFTER"
+    side="BOTH"
+
+# Bosses'Rise（首领崛起）— 可选兼容：让"可破防"标签（beloong:underworld_knight_guard_break）
+# 里的伤害击穿冥界骑士（赫尔瓦）的护盾，每次命中扣 1 层免疫层数。
+# 注入的是 UnderworldKnightEntity#hurt（HEAD，cancellable）。
+# **与必选依赖 mowziesmobs 不同，这里刻意只锁下界、不收紧上界**：本依赖是可选兼容，
+# 缺失/版本不匹配时该 Mixin 整体跳过（特性关闭），并会因"日志锚点消失"被察觉 —— 这是预期行为，
+# 而不是需要拦下的错误。已从该 jar 的 META-INF/neoforge.mods.toml 核实：
+# modId=block_factorys_bosses、version=2.1.2。
+[[dependencies.${mod_id}]]
+    modId="block_factorys_bosses"
+    type="optional"
+    versionRange="[2.1.2,)"
+    ordering="AFTER"
+    side="BOTH"
+
+# Health Bars（血条显示）— 可选集成：屏蔽"龙成长导致最大生命变化"被当成治疗而刷绿字。
+# 注入的是它内部的 HealthTracker#tick(LivingEntity) 与私有字段 lastHealthDelta；
+# 上游改名/改字段会硬崩或静默失效（本项目用 @Pseudo + require = 0 兜"类不存在 / 方法改名"），
+# 故同样写 versionRange 让「版本不匹配」在启动日志里可见。
+# 版本号取自实际 jar 的 META-INF/neoforge.mods.toml：modId=healthbars、version=21.1.0
+# （该 jar 自身带 displayTest="IGNORE_ALL_VERSION"）。
+# side=CLIENT：它是纯客户端 HUD 模组 —— 服务端不装也应能连（BeLoong-Server 就没装）。
+[[dependencies.${mod_id}]]
+    modId="healthbars"
+    type="optional"
+    versionRange="[21.1.0,)"
+    ordering="AFTER"
+    side="CLIENT"
+
+# AsteorBar（另一个血条模组）— 可选依赖：修复「最大生命 > 20 的玩家换维度 / 重生后血量显示被压小」的 BUG。
+# 根因与做法见 mixin/asteorbar/AsteorBarHealthFixMixin 的类注释（原版在最大生命变化时用新上限回写血量，
+# 换维度时属性包/实体数据包错序会让客户端血量被钳到基础值且无法自恢复）。
+# 注入的是它的 PlayerHealthOverlay#getParameters 里那一次 Player.getHealth() 调用；
+# 上游改名会静默失效（@Pseudo + require = 0），故写 versionRange 让版本偏差在启动日志里可见。
+# 版本取自实际 jar 的 META-INF/neoforge.mods.toml：modId=asteorbar、version=1.5.3。
+# side=CLIENT：它是纯客户端 HUD 模组。
+[[dependencies.${mod_id}]]
+    modId="asteorbar"
+    type="optional"
+    versionRange="[1.5.3,)"
+    ordering="AFTER"
+    side="CLIENT"
+
+# F-Sweep — 可选依赖：修复它 resolveMenuId 里 menu.getType() 对马/载具容器抛
+# UnsupportedOperationException 导致的断连崩溃（见 mixin/fsweep/FSweepButtonControlMixin）。
+# 版本取自实际 jar 的 META-INF/neoforge.mods.toml：modId=fsweep、version=1.5.0。
+# 它是纯客户端模组（按钮/容器逻辑），故 side=CLIENT；上游改名会静默失效（@Pseudo + require = 0），
+# 写 versionRange 只为让「版本不匹配」在启动日志里可见。
+[[dependencies.${mod_id}]]
+    modId="fsweep"
+    type="optional"
+    versionRange="[1.5.0,)"
+    ordering="AFTER"
+    side="CLIENT"
+
+# Dark Doppelganger（黑暗二重身）— 可选集成目标：**暂无 mixin**，先备依赖与声明。
+# 已知崩溃面：它的 hurt() 里同步重建 goalSelector，若这次 hurt 发生在它自己的 goal 迭代内
+# （荆棘反伤 / 自伤 TNT / 闪电）⇒ 下一 tick 原版 GoalSelector.tickRunningGoals 读到 null 槽而 NPE。
+# 两版 jar 的 javap 对照与"作者未修"的结论见 memory/decisions-log.md 2026-10-13 那条。
+# side=BOTH：实体 + 渲染器双端。
+[[dependencies.${mod_id}]]
+    modId="darkdoppelganger"
+    type="optional"
+    ordering="AFTER"
+    side="BOTH"
+
+# Building Wands（建筑之杖）— 可选依赖，龙宫保护的第 3 方 FTB 兼容注入点。
+# 版本号取自实际下载的 jar（CF 文件 8207219）：mod id = wands、version = 3.0.5。
+# 注入的是该模组内部的 FTB 兼容调用链（net.nicguzzo.compat.claims.*），上游改名会静默失效，
+# 因此写 versionRange 让「版本不匹配」在启动日志里可见。
+[[dependencies.${mod_id}]]
+    modId="wands"
+    type="optional"
+    versionRange="[3.0.5,)"
     ordering="AFTER"
     side="BOTH"
 

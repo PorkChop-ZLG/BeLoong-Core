@@ -1,0 +1,8 @@
+{
+  "values": [
+    { "id": "mowziesmobs:solar_flare", "required": false },
+    { "id": "mowziesmobs:solar_beam", "required": false },
+    { "id": "mowziesmobs:supernova", "required": false },
+    { "id": "mowziesmobs:sun_strike", "required": false }
+  ]
+}
