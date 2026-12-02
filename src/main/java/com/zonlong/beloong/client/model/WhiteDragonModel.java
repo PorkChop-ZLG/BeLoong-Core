@@ -12,6 +12,8 @@ public final class WhiteDragonModel extends GeoModel<WhiteDragonEntity> {
             ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "textures/entity/white_dragon.png");
     private static final ResourceLocation ANIMATION =
             ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "animations/white_dragon.animation.json");
+    private static final ResourceLocation EXTRA_ANIMATION =
+            ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "animations/white_dragon.extra.animation.json");
 
     @Override
     public ResourceLocation getModelResource(WhiteDragonEntity entity) {
@@ -26,5 +28,10 @@ public final class WhiteDragonModel extends GeoModel<WhiteDragonEntity> {
     @Override
     public ResourceLocation getAnimationResource(WhiteDragonEntity entity) {
         return ANIMATION;
+    }
+
+    @Override
+    public ResourceLocation[] getAnimationResourceFallbacks(WhiteDragonEntity entity) {
+        return new ResourceLocation[]{EXTRA_ANIMATION};
     }
 }
