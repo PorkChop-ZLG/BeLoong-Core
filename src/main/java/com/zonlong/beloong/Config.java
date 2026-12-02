@@ -372,9 +372,9 @@ public class Config {
         // 开场等待（2026-10-14 新增）：只影响"新人登录"这条路径；完整重置后回龙宫立即重开场。
         NpcStory.prologueDelaySeconds = SERVER_BUILDER
                 .comment("Seconds to wait after a player joins before the prologue grants beloong:npc/root",
-                        "开场等待秒数：玩家进入游戏后等这么久，序章才授予 root（默认 5 秒）")
+                        "开场等待秒数：玩家进入游戏后等这么久，序章才授予 root（默认 3 秒）")
                 .translation("beloong.configuration.npcStoryPrologueDelaySeconds")
-                .defineInRange("prologueDelaySeconds", 5, 0, 3600);
+                .defineInRange("prologueDelaySeconds", 3, 0, 3600);
 
 
         NpcStory.readyFallbackGraceSeconds = SERVER_BUILDER
