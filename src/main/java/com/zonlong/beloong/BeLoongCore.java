@@ -1,11 +1,20 @@
 package com.zonlong.beloong;
 
+import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.dialogue.LastDialogueNpc;
 import com.mojang.logging.LogUtils;
+import com.zonlong.beloong.command.MynpcCommand;
 import com.zonlong.beloong.ability.LifeHealInterruptHandler;
 import com.zonlong.beloong.command.RouteCommand;
 import com.zonlong.beloong.block.HellGateKeyWatcher;
 import com.zonlong.beloong.block.LoongPalacePortalActivation;
+import com.zonlong.beloong.cg.CgCompletionHandler;
+import com.zonlong.beloong.cg.CgFinishedPayload;
+import com.zonlong.beloong.cg.CgStartedPayload;
+import com.zonlong.beloong.entity.NpcDebugView;
+import com.zonlong.beloong.npcstory.LoadedNpcIndex;
+import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
+import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import com.zonlong.beloong.command.CgCommand;
 import com.zonlong.beloong.command.CleanDeadCommand;
 import com.zonlong.beloong.command.EssenceCommand;
@@ -14,7 +23,6 @@ import com.zonlong.beloong.compat.betterendisland.DragonSummonHandler;
 import com.zonlong.beloong.compat.bomd.LichLootFloatHandler;
 import com.zonlong.beloong.compat.dragonsurvival.ClawSwordAdvancementHandler;
 import com.zonlong.beloong.compat.ftbchunks.LoongPalaceProtectionHandler;
-import com.zonlong.beloong.cg.MoEntranceTrigger;
 import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
 import com.zonlong.beloong.compat.ironsspellbooks.DeadKingAdvancementHandler;
 import com.zonlong.beloong.compat.ironsspellbooks.LoongPalaceSpellBanHandler;
@@ -24,6 +32,8 @@ import com.zonlong.beloong.dialogue.NpcDialogueHandler;
 import com.zonlong.beloong.dialogue.NpcDialogueLoader;
 import com.zonlong.beloong.dialogue.NpcDialogueOpenPayload;
 import com.zonlong.beloong.dialogue.NpcDialogueReplyPayload;
+import com.zonlong.beloong.emote.NpcEmoteDurationPayload;
+import com.zonlong.beloong.emote.NpcEmoteExpiryHandler;
 import com.zonlong.beloong.fluid.BeloongWaterContactHandler;
 import com.zonlong.beloong.fluid.BeloongWaterRegionLoader;
 import com.zonlong.beloong.item.ModCreativeModeTabs;
@@ -40,6 +50,7 @@ import com.zonlong.beloong.registry.ModMobEffects;
 import com.zonlong.beloong.registry.ModParticles;
 import com.zonlong.beloong.registry.ModSounds;
 import com.zonlong.beloong.route.NpcRouteLoader;
+import com.zonlong.beloong.npcstory.NpcStoryLoader;
 import com.zonlong.beloong.registry.ExecuteMarkSyncHandler;
 import com.zonlong.beloong.registry.ManaLossHandler;
 import com.zonlong.beloong.structure.StructureEffectHandler;
@@ -127,6 +138,9 @@ public class BeLoongCore {
         // === 事件处理器 ===
         NeoForge.EVENT_BUS.register(this);
         NeoForge.EVENT_BUS.register(new DimensionTransportHandler());
+        NeoForge.EVENT_BUS.register(new CgCompletionHandler());           // CG 播完 ⇒ 授予进度（含掉线补授）
+        NeoForge.EVENT_BUS.register(new NpcDebugView());                 // 调试视角：登录装载/登出清理
+        NeoForge.EVENT_BUS.register(new NpcPrologueHandler());            // 序章：进游戏等一会儿 ⇒ 送回龙宫 ⇒ 生成分身 ⇒ 授予 root ⇒ 播登场 CG
         NeoForge.EVENT_BUS.register(new LoongPalacePortalActivation());   // 龙宫门：注水激活 + 提示节流清理
         NeoForge.EVENT_BUS.register(new StructureEffectHandler());
         NeoForge.EVENT_BUS.register(new ManaLossHandler());
@@ -135,9 +149,11 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new ClawSwordAdvancementHandler());   // 爪牙槽教学进度
         NeoForge.EVENT_BUS.register(new LifeHealInterruptHandler());      // 灵愈：施法期间挨打则打断
         NeoForge.EVENT_BUS.register(new DeadKingAdvancementHandler());    // 死者之王击杀进度
+        NeoForge.EVENT_BUS.register(new LoadedNpcIndex());               // 已加载 NPC 索引（S1：join/leave 事件维护，替代全实体扫描）
+        NeoForge.EVENT_BUS.register(new NpcStoryHandler());              // NPC 剧情：获得起点进度 ⇒ 生成私有分身 + 由它播 CG
+        NeoForge.EVENT_BUS.register(new NpcEmoteExpiryHandler());        // 一次性表情：到期把 DATA_EMOTE 清回 ""（修"重新追踪就重播"）
         NeoForge.EVENT_BUS.register(new LichLootFloatHandler());          // 暗夜巫妖：掉落悬停在死亡点 + 原版描边
         NeoForge.EVENT_BUS.register(new LoongPalaceSpellBanHandler());    // 龙宫：禁铁魔法常规施法（放行 /cast 龙技能）
-        NeoForge.EVENT_BUS.register(new MoEntranceTrigger());            // 获得 root 进度 ⇒ 播放末的登场 CG
         NeoForge.EVENT_BUS.register(new LastDialogueNpc());             // 玩家退出时清掉"最近对话过的 NPC"映射
         NeoForge.EVENT_BUS.register(new NpcDialogueHandler());            // NPC 对话：服务端受理右键
         NeoForge.EVENT_BUS.register(new HellGateKeyWatcher());             // 地狱之门钥匙 tag 的加载期体检
@@ -199,6 +215,29 @@ public class BeLoongCore {
                 NpcDialogueReplyPayload.TYPE,
                 NpcDialogueReplyPayload.STREAM_CODEC,
                 NpcDialogueReplyPayload::handleServer);
+        // NPC 一次性表情的时长申报（同样是 playToServer）：服务端据此到期清 DATA_EMOTE。
+        // 长度是**客户端资产数据**，服务端无从知道 ⇒ 只能由客户端把结论送过来。
+        registrar.playToServer(
+                NpcEmoteDurationPayload.TYPE,
+                NpcEmoteDurationPayload.STREAM_CODEC,
+                NpcEmoteDurationPayload::handleServer);
+        // 客户端"我已真正进入游戏"（F1，2026-10-14）：序章的延迟改从收到它起算 ——
+        // 否则远程玩家的那几秒全耗在"加载地形"界面上，CG 会在他看见画面前就开播。
+        registrar.playToServer(
+                NpcClientReadyPayload.TYPE,
+                NpcClientReadyPayload.STREAM_CODEC,
+                NpcClientReadyPayload::handleServer);
+        // 客户端"这段过场播完了"（F2，2026-10-14）：服务端据此立刻结算（自己的钟降级为兜底）——
+        // 否则服务端按自己的 tick 宣布播完，会把客户端还在播的一次性动画中途清掉。
+        // 服务端 → 客户端："这段过场开始了、长 N tick"（F2 的客户端起表点）。
+        registrar.playToClient(
+                CgStartedPayload.TYPE,
+                CgStartedPayload.STREAM_CODEC,
+                CgStartedPayload::handleClient);
+        registrar.playToServer(
+                CgFinishedPayload.TYPE,
+                CgFinishedPayload.STREAM_CODEC,
+                CgFinishedPayload::handleServer);
     }
 
     /** FML 通用设置（双端都执行）。 */
@@ -236,6 +275,11 @@ public class BeLoongCore {
         event.addListener(WaystonePlacementLoader.INSTANCE);
         event.addListener(NpcDialogueLoader.INSTANCE);   // NPC 对话（服务端权威，读 data/ 树）
         event.addListener(NpcRouteLoader.INSTANCE);      // NPC 路线（同上，目录 beloong/npc_route）
+        // 交给加载器 registry access —— 只为让它能在**加载期**校验 dimension.host 是否存在
+        // （维度没有静态注册表，而 AddReloadListenerEvent 正好带着这次重载的 RegistryAccess）。
+        // 每次重载都会重新绑定；加载器本身仍是单例 INSTANCE。
+        NpcStoryLoader.INSTANCE.bindRegistryAccess(event.getRegistryAccess());
+        event.addListener(NpcStoryLoader.INSTANCE);     // NPC 剧情声明（同上，目录 beloong/npc_story）
     }
 
     /**
@@ -261,6 +305,8 @@ public class BeLoongCore {
         NpcCommand.register(event.getDispatcher());
         CgCommand.register(event.getDispatcher());
         RouteCommand.register(event.getDispatcher());   // 按玩家定位的路线指派（ChatBox 选项调用）
+        // 玩家作用域：目标是"归属执行者、且类型匹配"的那只 NPC（ChatBox 选项调用；不依赖对话历史 —— 见类注释）
+        MynpcCommand.register(event.getDispatcher(), event.getBuildContext());
         EssenceCommand.register(event.getDispatcher(), event.getBuildContext());   // 技能注入主手魔源
         CleanDeadCommand.register(event.getDispatcher());                          // 清理假死尸体（全维度、仅执行时扫描）
     }

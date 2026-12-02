@@ -6,6 +6,12 @@ import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
+import com.zonlong.beloong.npcstory.NpcStory;
+import com.zonlong.beloong.npcstory.NpcStoryLoader;
+import com.zonlong.beloong.dialogue.NpcDialogueStage;
+import com.zonlong.beloong.emote.NpcEmoteDurationPayload;
+import com.zonlong.beloong.emote.NpcEmoteExpiryHandler;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -30,6 +36,7 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -41,6 +48,8 @@ import software.bernie.geckolib.animation.RawAnimation;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import java.util.EnumMap;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 本模组**通用 NPC 基类**。
@@ -59,9 +68,14 @@ import java.util.EnumMap;
  *   <li><b>无敌</b>：{@link #isInvulnerableTo} 只放行 {@code BYPASSES_INVULNERABILITY}
  *       （{@code /kill} 与虚空）—— 刻意留的管理后路；</li>
  *   <li><b>不可推动</b>：{@link #isPushable()} 恒 false；</li>
- *   <li><b>永不消失</b>：{@link #requiresCustomPersistence()} 恒 true。</li>
+ *   <li><b>永不消失</b>：{@link #requiresCustomPersistence()} 恒 true；</li>
+ *   <li><b>不可牵引</b>：{@link #canBeLeashed()} 恒 false；</li>
+ *   <li><b>不被传送门送走</b>：{@link #canUsePortal(boolean)} 恒 false（创造/指令不受影响）；</li>
+ *   <li><b>不被投射物命中</b>：{@link #canBeHitByProjectile()} 恒 false（钓竿因此失效）；</li>
+ *   <li><b>按玩家可见</b>：{@link #broadcastToPlayer} 一律走 {@link #visibleTo}
+ *       （见下面「多人兼容」一节）。**没有剧情的 NPC 恒为可见** ⇒ 现有子类行为一字不变。</li>
  * </ul>
- * 这三条写成**覆写方法**而不是构造函数里 set：{@code /summon} 与刷怪蛋的流程是
+ * 这些写成**覆写方法**而不是构造函数里 set：{@code /summon} 与刷怪蛋的流程是
  * "先 {@code create()}（构造函数在此运行）再 {@code load(标签)}"，而 {@code load()} 会把
  * {@code Invulnerable}（{@code Entity.java:1759}）、{@code PersistenceRequired}
  * （{@code Mob.java:437}）从标签读回，**标签里没有对应键时就覆盖成 false**。
@@ -104,6 +118,37 @@ import java.util.EnumMap;
  * 将来若确实需要定制身朝，正统扩展点是覆写 {@code Mob#createBodyControl()} 返回
  * {@code BodyRotationControl} 的子类（原版自己在用：{@code Phantom:63}、{@code Armadillo:392}、
  * {@code Camel:635}、{@code Shulker:146}），而不是 {@code tickHeadTurn}。
+ *
+ * <h2>多人兼容：公共锚点与私有分身（2026-10-01）</h2>
+ * 本模组的 NPC **可以移动**（区别于传统站桩 NPC）⇒ 单人时"剧情让 NPC 走开"没问题，
+ * 多人时却会把**共享实体**的位置当成某个玩家的剧情状态 ⇒ 其他玩家的剧情推不动。
+ * <p>
+ * 根因不是"NPC 会动"，而是"剧情需要的那部分状态是**每人一份**，承载它的实体却只有一份"：
+ * 对话按**实体类型**查表、回复可见性按**玩家**判（{@code NpcDialogueStage}），
+ * 而位置/路线/表情挂在**实体**上。解决办法是把"需要每人一份的那部分"也变成每人一份的实体。
+ * <p>
+ * <b>分类规则：按"这个实体承载谁的状态"</b>（不是按"它能不能动"）：
+ * <ul>
+ *   <li><b>公共锚点</b>（{@link #owner} == null）：承载**零玩家状态**，永不因某个玩家的剧情而移动；
+ *       对"**尚未获得剧情起点进度**"的玩家可见；</li>
+ *   <li><b>私有分身</b>（{@link #owner} != null）：承载**恰好一个玩家**的全部剧情状态，只对该玩家可见。</li>
+ * </ul>
+ * <b>不变量</b>：任一玩家眼里，同一类型的 NPC 永远**恰好只有一个** ——
+ * 未开始（未获得剧情起点进度）⇒ **什么都看不到**（有剧情声明的公共锚点自 2026-10-14 / 设计 D8 起**永不显示**，
+ * 它只是私有分身生成的位置模板）；已开始 ⇒ 看到自己的分身。⚠️ 没有剧情声明的公共 NPC（地黄龙等）恒可见。
+ * <p>
+ * <b>实现地基是原版钩子，不自造系统</b>：覆写 {@link #broadcastToPlayer}（{@code Entity.java:3021}，默认 true）
+ * ⇒ {@code ChunkMap.TrackedEntity.updatePlayer}（{@code ChunkMap.java:1327-1343}）会对该玩家
+ * {@code removePairing} 且永不 {@code addPairing} ⇒ 该玩家客户端上**这个实体根本不存在**
+ * （无渲染、无碰撞箱、无法右键），且**零自定义网络包、零客户端改动**。
+ * （原版同款用法：{@code ServerPlayer.java:957-961} 让旁观者不接收自己。）
+ * <p>
+ * ⚠️ <b>{@link #visibleTo} 必须是纯函数</b>：它**每个追踪周期、对范围内每个玩家**被调用，
+ * 只能依赖"实体 + 该玩家"，不得写实体字段、不得发包（改其行为前先读这一段）。
+ * ⚠️ 不要误用 {@code Entity#isInvisibleTo}（{@code Entity.java:2420}）：那只是**渲染层**，
+ * 实体仍在客户端，碰撞与交互都还在。
+ * <p>
+ * 设计文档：{@code docs/plans/2026-10-01-multiplayer-npc-design.md}（D1–D21）。
  *
  * <h2>子类必须提供</h2>
  * 实体类型绑定（见 {@code registry/ModEntities}）、碰撞箱（那里）、渲染器与模型
@@ -333,6 +378,14 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ <b>刻意不落盘</b>（设计 D5）：表情是纯表现层，重登后直接回到状态动画。
      * 因此它<b>不出现在</b> {@link #addAdditionalSaveData} / {@link #readAdditionalSaveData} 里
      * —— 这一条由探针 {@code tools/YSMParser/probe_emote_java.py} 守着。
+     * <p>
+     * ⚠️ <b>一次性表情的"寿命"（2026-10-13 起）</b>：这个字段的语义是"**当前**表情"，
+     * 而"播完了没有"原先只记在客户端的瞬态字段上 ⇒ 客户端一旦**重建实体实例**
+     * （走出追踪半径 / 换维度 / 断线重连 / 别人中途加入），就会拿这个还留着的名字**从头再播一遍**。
+     * 现在由客户端在起表时把**动画长度**申报给服务端（{@code NpcEmoteDurationPayload}），
+     * 服务端到期把本字段清回 {@code ""}（{@code NpcEmoteExpiryHandler}）⇒ 播完即不再残留。
+     * <b>{@code LOOP} 姿态（{@code sit} / {@code dance}）不上报、也不被清</b>，这是刻意的。
+     * 到期时刻用 {@link #emoteSetAt()} 算，不是"现在" —— 理由见那个方法。
      */
     private static final EntityDataAccessor<String> DATA_EMOTE =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
@@ -359,6 +412,20 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     /** 当前路点下标；等于路点数即"已抵达终点"（不另设"已完成"标记）。 */
     private int routeIndex;
+
+    /**
+     * 私有分身的归属玩家；{@code null} = **公共锚点**（见类注释「多人兼容」一节）。
+     * <p>
+     * 刻意不做成"每个玩家一份的字段"：一个实体只属于一个玩家 —— 这正是"每人一份"的落点。
+     */
+    @Nullable
+    private UUID owner;
+
+    /** 出生时刻（游戏时间）；0 = 无租约。 */
+    private long bornAt;
+
+    /** 绝对到期时刻；0 = 无租约，{@code Long.MAX_VALUE} = 永久。 */
+    private long expireAt;
 
     /** 迄今离目标最近的水平距离平方；用于"卡住就放弃"的有界失败判断。 */
     private double moveBestDistSqr = Double.MAX_VALUE;
@@ -502,6 +569,60 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Override
     public boolean requiresCustomPersistence() {
         return true;
+    }
+
+    /**
+     * <b>不可牵引</b> —— 玩家手持栓绳右键无效，且绳子不会被消耗。
+     * <p>
+     * 依据：原版"用绳子点生物"的唯一入口是 {@code Entity#interact}（{@code Entity.java:2014-2037}），
+     * 它的条件只有 {@code canHaveALeashAttachedToIt()}（{@code :2026}），而后者
+     * = {@code canBeLeashed() && !isLeashed()}（{@code Leashable.java:33-35}）；
+     * {@code Mob} 的默认实现是 {@code !(this instanceof Enemy)}（{@code Mob.java:1404-1407}）
+     * —— 我们不是 {@code Enemy} ⇒ **必须显式覆写才能拒绝**。
+     * <p>
+     * ⚠️ 被牵的后果远不止"被挪走"：{@code Mob#leashTooFarBehaviour()} 会调
+     * {@code goalSelector.disableControlFlag(Goal.Flag.MOVE)}（{@code Mob.java:1398-1402}），
+     * 直接掐死路线系统赖以移动的 flag；而且牵引状态会**存进实体存档**。
+     * ⚠️ 本类刻意**不做**"每 tick 自愈"（发现被牵就 dropLeash）—— 存量由使用者手动处理（用户裁定）。
+     */
+    @Override
+    public boolean canBeLeashed() {
+        return false;
+    }
+
+    /**
+     * <b>不被传送门送走</b> —— 站在下界/末地传送门方块里也不会被传送。
+     * <p>
+     * 依据：{@code Entity#handlePortal()}（{@code Entity.java:2270-2290}）在 {@code :2274} 用
+     * {@code canUsePortal(false)} 决定要不要走传送流程；默认实现在 {@code :2781-2783} 是
+     * {@code (allowPassengers || !isPassenger()) && isAlive()} ⇒ 我们满足 ⇒ 必须显式覆写。
+     * <p>
+     * ⚠️ <b>刻意不动 {@code canChangeDimensions}</b>：它在同一段里位于 {@code :2281}，
+     * 在**目标解析之后**才被问 ⇒ 覆写它会把创造模式、{@code /execute in … run tp} 之类
+     * **指令与模组的强制传送一并挡掉**，而用户明确要求"指令仍可移动 NPC"。
+     */
+    @Override
+    public boolean canUsePortal(boolean allowPassengers) {
+        return false;
+    }
+
+    /**
+     * <b>不被投射物命中</b> —— 箭、雪球、鸡蛋、风弹、**钓鱼竿的浮标**、**末影珍珠等投掷物**
+     * （{@code ThrowableProjectile} 同样只查 {@code canHitEntity}）都穿它而过。
+     * <p>
+     * 依据：{@code Projectile#canHitEntity} 的**第一句**就是
+     * {@code if (!target.canBeHitByProjectile()) return false;}（{@code Projectile.java:257-258}）；
+     * 而钓竿钩中实体那一步**没有任何排除条件**（{@code FishingHook#onHitEntity:270-275} 直接
+     * {@code setHookedEntity(result.getEntity())}）⇒ 挡在这一层最准。
+     * <p>
+     * ⚠️ <b>不要改用 {@code isPickable()}</b>：它同时是**客户端准星选取**的依据
+     * （{@code Entity.java:1663-1667}，{@code canBeHitByProjectile} 的默认实现也用到它）
+     * ⇒ 改成 false 之后玩家**根本点不到这个 NPC**，右键对话会直接失效。
+     * 本覆写只影响"投射物能否命中"，准星与右键交互完全不受影响。
+     */
+    @Override
+    public boolean canBeHitByProjectile() {
+        return false;
     }
 
     // ===================== 基础 AI（全部是原版 goal）=====================
@@ -718,11 +839,42 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     }
 
     /**
+     * 服务端：**最后一次**把表情设成当前值的时刻（{@code gameTime}，单位 tick）。
+     * <p>
+     * <b>它存在的唯一理由是"让重复申报幂等"。</b>一次性表情的长度由客户端申报
+     * （见 {@code NpcEmoteDurationPayload}），而客户端在**每次重新追踪**时都会再申报一次
+     * （初始实体数据包也会触发它清瞬态、重新起表）。若用"现在 + 长度"算到期，
+     * 玩家在末旁边来回走就会把清除时刻**无限推后 ⇒ 永远清不掉**。
+     * 改用"设置时刻 + 长度"，同一轮申报的结果**恒等**。
+     * <p>
+     * 与 {@link #emote()} 一起、**只在 {@link #setEmote} 里写** ⇒ {@code emote()} 非空时它必然大于 0
+     * （表情不落盘，读档后两者同时归零）⇒ 受理申报时不需要额外判断。
+     * <p>
+     * 普通字段：不落盘、不同步 —— 它只是"服务端记的账"，客户端不需要知道。
+     */
+    private long emoteSetAt;
+
+    /** {@link #emoteSetAt} 的只读访问器（{@code emote} 包算到期时刻要用）。 */
+    public long emoteSetAt() {
+        return this.emoteSetAt;
+    }
+
+    /**
      * 设置表情。<b>只在服务端生效</b>（与 {@link #setState} 同构）。
      * <p>
      * ⚠️ <b>名字不做任何校验</b>：动画名是<b>客户端</b>的资产数据，服务端无从知道。
      * 客户端会在播放前预检、查不到就静默不播，因此拼错既不会报错也不会静默变成别的动画，
      * 但也不会有任何反馈 —— 这是设计 D4 明确接受的代价。
+     * <p>
+     * 除写字段外还做两件事，**每次调用都做**（含清空、含同名）：
+     * <ol>
+     *   <li>刷新 {@link #emoteSetAt()} —— 一次性表情的到期时刻由它算
+     *       （含义与"为什么不能用 now"见该方法的说明）；</li>
+     *   <li>作废该实体的待清计划（{@link NpcEmoteExpiryHandler#cancel}）——
+     *       换了表情就绝不能按旧计划把**新**表情清掉。</li>
+     * </ol>
+     * 为什么"每次都要做"：下面那次 {@code force = true} 的语义就是"**再播一次**"，同名也不例外
+     * ⇒ 每一次调用都必须拿到新的到期时刻。
      */
     public void setEmote(String animationName) {
         if (this.level().isClientSide()) {
@@ -734,6 +886,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 甚至 play attack → play stop → play attack）**正是值没变**的情形 ——
         // 不 force 的话客户端收不到通知，表现是**指令报成功、却什么都没发生**。
         this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName, true);
+
+        // ★ 与上面那次 set 配套：记时刻 + 作废旧计划。顺序无所谓，但两件都必须在这里做
+        //   （放在别处就会漏掉某条 setEmote 的调用路径）。详见本方法 javadoc。
+        this.emoteSetAt = this.level().getGameTime();
+        NpcEmoteExpiryHandler.cancel(this);
     }
 
     /**
@@ -743,7 +900,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 客户端会**无条件**收到通知（{@code SynchedEntityData.assignValues} 对每个条目都调本方法、
      * 不比较新旧值）⇒ 下一个谓词帧就会重新走一遍"换名"分支、重新钉计时起点。
      * <p>
-     * 在服务端被调用也无害 —— 这三个字段只在客户端的谓词里被读。
+     * 在服务端被调用也无害 —— 这四个字段只在客户端的谓词里被读。
      */
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
@@ -752,6 +909,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             this.emoteSeen = "";
             this.emoteDone = false;
             this.emoteStartTick = 0;
+            // 也清"申报过"的记账：服务端每次 setEmote（含同名重播）都该让客户端重新申报一次长度。
+            this.emoteReported = "";
         }
     }
 
@@ -1093,6 +1252,175 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return MOVE_ARRIVE_DISTANCE;
     }
 
+    // ===================== 多人：归属与可见性 =====================
+
+    /** 私有分身的归属玩家；{@code null} = 公共锚点。 */
+    @Nullable
+    public UUID owner() {
+        return this.owner;
+    }
+
+    /**
+     * 设置归属。**只在服务端生效**（与 {@link #setRoute} 同构：客户端不持有这类权威状态）。
+     * <p>
+     * 传 {@code null} 即"变回公共锚点"。
+     */
+    public void setOwner(@Nullable UUID owner) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.owner = owner;
+    }
+
+    /** 已经报过"私有但没有剧情声明"的实体（每个实体只报一次，避免每追踪周期刷屏）。 */
+    private static final Set<java.util.UUID> WARNED_ORPHAN = new java.util.HashSet<>();
+
+    /** 是否是**私有分身**（有主）。 */
+    public boolean isPrivate() {
+        return this.owner != null;
+    }
+
+    /**
+     * 原版钩子：<b>这个实体要不要发给该玩家</b>。
+     * <p>
+     * {@code ChunkMap.TrackedEntity.updatePlayer}（{@code ChunkMap.java:1327-1343}）每个追踪周期
+     * 逐玩家调用它：返回 {@code false} ⇒ 对该玩家 {@code removePairing} 且永不 {@code addPairing}
+     * ⇒ 该玩家客户端上**这个实体根本不存在**（无渲染、无碰撞箱、无法右键）。
+     * 本类只做转发，判定写在可覆写的 {@link #visibleTo} 里。
+     */
+    @Override
+    public boolean broadcastToPlayer(ServerPlayer player) {
+        return this.visibleTo(player);
+    }
+
+    /**
+     * <b>交互闸门</b>：该玩家此刻能不能与这只 NPC **对话**（右键 / 回复包两条路径共用）。
+     * <p>
+     * ⚠️ 它与 {@link #visibleTo} <b>刻意不同</b>：调试视角只改"看得见"，<b>不改"能交互"</b>
+     * （用户 2026-10-14 的 D9 裁定）。规则：
+     * <ul>
+     *   <li><b>无主</b>：只有**没有剧情声明**的公共 NPC（地黄龙等）可对话；
+     *       有剧情声明的<b>公共锚点永不</b>可对话 —— 它只是"私有分身生成的位置模板"（设计 D8）。</li>
+     *   <li><b>有主</b>：只有主人本人可对话（别人的私有分身一律拒绝）。</li>
+     * </ul>
+     * <p>
+     * ⚠️ 2026-10-14 修：原实现只在右键路径拒绝"非本人私有分身"，于是**开启调试视角后可以右键
+     * 公共锚点**并打开它的对话（用户实机发现）—— 与 D9"只看不动"矛盾。现在两条路径统一走本方法。
+     */
+    public boolean isTalkableBy(net.minecraft.world.entity.player.Player player) {
+        if (this.owner == null) {
+            return NpcStoryLoader.INSTANCE.get(this.getType()) == null;
+        }
+        return player.getUUID().equals(this.owner);
+    }
+
+    /**
+     * 该玩家能不能看见本实体。**纯函数：不写实体字段、不发包、不查实体。**
+     * <p>
+     * 判定顺序**刻意是"先归属、后数据"**：
+     * <ul>
+     *   <li><b>有主人</b>（私有分身）：先判"是不是我的" —— 不是 ⇒ 直接不可见。
+     *       ⚠️ 这一步**不查剧情数据**：私有性是实体自身的状态，数据缺失/loader 没跑时
+     *       绝不能退化成"对所有人可见"（那会把私有分身暴露给全服）。</li>
+     *   <li>是我的 ⇒ 还要求我**处在剧情区间内**：
+     *       已获得起点进度 **且** 未进入"已完成且要回收"的状态。
+     *       ⚠️ 前者守住不变量"任一玩家眼里恰好一个"（进度被撤回而分身还没被删掉时，
+     *       玩家只看到锚点，分身随后由对账器删掉）。
+     *       ⚠️ 后者是 {@code keep_after_finish=false} 的观感面：通关后分身即将被回收，
+     *       此刻起就让玩家看到**公共锚点**（它就在剧情结尾把 NPC 送回去的位置上）⇒ 观感连续。</li>
+     *   <li><b>无主人</b>（公共锚点）：本类型没有剧情声明 ⇒ 恒可见
+     *       —— 地黄龙等既有 NPC 行为一字不变；有声明 ⇒ 对"尚未获得起点进度"或
+     *       "已完成且要回收"的玩家可见。</li>
+     * </ul>
+     * 判定只依赖实体自身的归属 + 该玩家的进度 ⇒ O(1)，不需要任何实体搜索。
+     * <p>
+     * ⚠️ 不可在这里写缓存/发通知/查实体：它每追踪周期对范围内每个玩家都被调用。
+     */
+    protected boolean visibleTo(ServerPlayer player) {
+        // 调试视角（2026-10-14，D8/D9）：开着就看得见**所有** NPC —— 包括永不显示的公共锚点与别人的分身。
+        // 它只改可见性、不改交互（私有分身的交互闸门仍在 NpcDialogueHandler 里）。
+        if (NpcDebugView.isOn(player)) {
+            return true;
+        }
+        NpcStory story = NpcStoryLoader.INSTANCE.get(this.getType());
+        if (this.owner != null) {
+            if (!player.getUUID().equals(this.owner)) {
+                return false;
+            }
+            // 剧情声明缺失（文件被删/改名/写错）⇒ **一律不可见**（fail-closed）：
+            // 这种"孤儿分身"如果继续只对主人可见，玩家就会**同时**看到锚点与它 ⇒ 破坏"恰好一个"的不变量。
+            // 它不会被本模组清理（该类型已不在对账范围内）⇒ 留一条 WARN，管理员可用 /kill 收尾。
+            if (story == null) {
+                if (WARNED_ORPHAN.add(this.getUUID())) {
+                    BeLoongCore.LOGGER.warn(
+                            "[BeLoong] private npc '{}' has an owner but no npc_story for its type '{}'"
+                                    + " — hiding it; remove it manually (/kill) if it lingers",
+                            this.getUUID(), this.getType());
+                }
+                return false;
+            }
+            // ⚠️ && 的短路是有意的：没开始过的玩家连"是否已完成"都不必查
+            // （少一次进度查询，也少一条懒建的空进度记录）。
+            return NpcDialogueStage.isEarned(player, story.startAdvancement())
+                    && !finishedAndReaped(player, story);
+        }
+        // 无主人：公共锚点。
+        // ⚠️ 2026-10-14（设计 D8）起，**有剧情声明的锚点永不显示给任何玩家** ——
+        // 它只作为"私有分身生成的位置模板"（{@code NpcStoryHandler#ensureDouble} 拿它的坐标与朝向），
+        // 以及调试视角下的校对对象。玩家该看到的永远是自己那只分身。
+        // 没有剧情声明的 NPC（地黄龙等）**保持恒可见** —— 既有行为一字不变。
+        if (story == null) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 「剧情已完成、且该剧情声明通关后**不保留**分身」—— 此时该玩家眼里应当看到的是**公共锚点**。
+     * <p>
+     * 抽成一个方法是为了让上面两处分支读起来是同一句话。
+     * <p>
+     * ⚠️ 它**不是**"纯查询"：一次进度查询（{@code isEarned(end)} —— 底层对未追踪的进度会顺手登记一条
+     * 空记录，见 {@code NpcDialogueStage} 的说明）+ 一次字段读。调用方靠 {@code &&} 的短路来避免
+     * 为"根本没开始过的玩家"付这次查询。
+     */
+    private static boolean finishedAndReaped(ServerPlayer player, NpcStory story) {
+        return !story.keepAfterFinish()
+                && NpcDialogueStage.isEarned(player, story.endAdvancement());
+    }
+
+    // ===================== 租约（私有分身的生命周期）=====================
+
+    /** 出生时刻（游戏时间）；0 = 无租约。 */
+    public long bornAt() {
+        return this.bornAt;
+    }
+
+    /** 绝对到期时刻；0 = 无租约，{@code Long.MAX_VALUE} = 永久。 */
+    public long expireAt() {
+        return this.expireAt;
+    }
+
+    /**
+     * 写入租约。**只在服务端生效**（与 {@link #setOwner} 同构）。
+     * <p>
+     * {@code expireAt} 由调用方在**生成那一刻**用数据里的时长折算好（{@code NpcStory#expiryAt}），
+     * 本类不碰数据 —— 这样"改数据里的时长"不会影响已存在的分身。
+     */
+    public void setLease(long bornAt, long expireAt) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.bornAt = bornAt;
+        this.expireAt = expireAt;
+    }
+
+    /** 按给定时刻判断租约是否已到期（无租约或永久 ⇒ 永不到期）。 */
+    public boolean hasExpired(long now) {
+        return this.expireAt > 0L && this.expireAt != Long.MAX_VALUE && now > this.expireAt;
+    }
+
+
     /**
      * 状态落盘用的 NBT 键。
      * <p>
@@ -1113,6 +1441,28 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private static final String ROUTE_INDEX_NBT_KEY = "BeloongRouteIndex";
 
     /**
+     * 私有分身的**归属玩家**（UUID）。**没有这个键 = 公共锚点**。
+     * <p>
+     * 用原版的 {@code putUUID}/{@code hasUUID}/{@code getUUID} 而不是自己拆字符串：
+     * UUID 是原版实体 NBT 的既有类型，拆字符串只会多一处解析失败的可能。
+     * <p>
+     * ⚠️ 只有**非空**才写：公共锚点的存档里不该出现这个键（旧存档读到的就是"空"
+     * ⇒ 公共锚点 ⇒ 行为与引入本系统之前一致）。
+     */
+    private static final String OWNER_NBT_KEY = "BeloongOwner";
+
+    /** 私有分身的出生时刻（所在维度的游戏时间 tick）。 */
+    private static final String BORN_AT_NBT_KEY = "BeloongBornAt";
+
+    /**
+     * 私有分身的**绝对到期时刻**（所在维度的游戏时间 tick）；{@code Long.MAX_VALUE} = 永久。
+     * <p>
+     * ⚠️ 存**绝对时刻**而不是"只存出生时刻、时长每次现读数据"：设计 D14 承诺
+     * "以后改数据里的时长**不会**追溯影响已经存在的分身" —— 若每次现读，改数据就会改变老分身的寿命。
+     */
+    private static final String EXPIRE_AT_NBT_KEY = "BeloongExpireAt";
+
+    /**
      * 状态落盘。
      * <p>
      * <b>写名字而不是 ordinal</b>：枚举顺序将来变了也不会把旧存档读错
@@ -1129,6 +1479,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.routeName != null) {
             compound.putString(ROUTE_NBT_KEY, this.routeName.toString());
             compound.putInt(ROUTE_INDEX_NBT_KEY, this.routeIndex);
+        }
+        // 同理：只有私有分身才写归属键（公共锚点的存档里不该出现它）。
+        if (this.owner != null) {
+            compound.putUUID(OWNER_NBT_KEY, this.owner);
+            compound.putLong(BORN_AT_NBT_KEY, this.bornAt);
+            compound.putLong(EXPIRE_AT_NBT_KEY, this.expireAt);
         }
     }
 
@@ -1159,6 +1515,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         String route = compound.getString(ROUTE_NBT_KEY);
         this.routeName = route.isEmpty() ? null : ResourceLocation.tryParse(route);
         this.routeIndex = Math.max(0, compound.getInt(ROUTE_INDEX_NBT_KEY));
+        // 向后兼容：旧存档没有这个键 ⇒ hasUUID 为 false ⇒ owner 保持 null ⇒ 公共锚点。
+        this.owner = compound.hasUUID(OWNER_NBT_KEY) ? compound.getUUID(OWNER_NBT_KEY) : null;
+        // 租约同理向后兼容：旧存档没有这几个键 ⇒ getLong 返回 0 ⇒ 无租约（不会被误判成已过期）。
+        this.bornAt = compound.getLong(BORN_AT_NBT_KEY);
+        this.expireAt = compound.getLong(EXPIRE_AT_NBT_KEY);
         // 下标 clamp：路线数据是**热的**（/reload 可改），两次加载之间它可能变短。
         // 此刻若该路线已加载 ⇒ 直接 clamp 并提示；尚未加载 ⇒ 原样保留，等它可用时
         // routeFinished() 会按"越界即已完成"处理（坏数据不崩）。
@@ -1312,7 +1673,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
     // ===================== 表情的客户端瞬态状态（不同步、不落盘）=====================
-    // 这三个字段只被 emote 控制器在**客户端**读写，因此不进同步数据、也不进存档。
+    // 这四个字段只被 emote 控制器在**客户端**读写，因此不进同步数据、也不进存档。
     // 服务端只知道 DATA_EMOTE（那个名字），"播完了没有"只有客户端能判断
     // —— 因为"这支动画有多长、是不是循环动画"都是**资产数据**（见 EmoteAnimationLookup）。
 
@@ -1330,6 +1691,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     /** 一次性表情的**计时起点**（单位 tick，取自 {@link #tickCount}）。 */
     private int emoteStartTick;
+
+    /**
+     * 已经向服务端**申报过长度**的那条表情名（空串 = 还没申报）。
+     * <p>
+     * 存在的唯一理由：{@code emote} 控制器谓词**每帧**都跑，而"申报长度"是**起表时做一次**的动作
+     * —— 没有这条守卫就会每秒发 60 个包。
+     * <p>
+     * 随 {@link #onSyncedDataUpdated} 一起被清 ⇒ 服务端每次 {@code setEmote}（含同名重播）
+     * 与每次**重新追踪**都会让本客户端重新申报一次；重复申报由服务端按
+     * {@code emoteSetAt + 长度} 幂等吸收（见 {@code NpcEmoteDurationPayload} 的类注释）。
+     */
+    private String emoteReported = "";
 
     /**
      * 主控制器：**按状态**选动画 —— 非待机状态播该状态那一条；待机时才走 idle/walk/run 三选一。
@@ -1418,6 +1791,36 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 // **不做负缓存** —— 下一帧还会再查，于是 F3+T 重载资源后能自愈。
                 return PlayState.STOP;
             }
+
+            // ★ 一次性表情 ⇒ 把"长度"申报给服务端（服务端据此到期把 DATA_EMOTE 清回 ""）。
+            //   位置有讲究（详见 NpcEmoteDurationPayload 的类注释）：
+            //     ① 必须在 find **成功之后** —— 只有查到资产才知道"是不是一次性""多长"；
+            //        放在它之前的话，资源未加载时会**静默永不申报**；
+            //     ② LOOP 姿态**根本不申报** ⇒ sit / dance 永远不会被清除（刻意保护"它坐在那里"）。
+            //   emoteReported 守卫是必须的：本谓词**每帧**都跑，没有它就会每秒发 60 个包。
+            if (animation.loopType() != Animation.LoopType.LOOP && !name.equals(npc.emoteReported)) {
+                // ⚠️ length() 返回的是 **double**（单位 tick，= animation_length × 20d，见上面那句的说明），
+                //    而载荷要 int。用 ceil 而不是强转/round：控制器判定"播完"用的是
+                //    `tickCount - emoteStartTick >= animation.length()` ⇒ **实际播放时长正是 ceil(length)**
+                //    （120.4 会在第 121 tick 才停）⇒ 这样服务端的到期时刻与客户端真正停下的那一 tick 对齐。
+                //    ⚠️ 两个长度边界（length() 为 0 或 Double.MAX_VALUE 哨兵）见
+                //       NpcEmoteDurationPayload 的类注释 —— 当前 15 条资产全带 animation_length ⇒ 不可达。
+                int ticks = (int) Math.ceil(animation.length());
+                // ⚠️ 这里是**渲染路径**，异常冒出去会一路到渲染循环 ⇒ 必须自己接住。
+                //    **刻意不重试**：本谓词每帧都跑，重试会把日志刷成每秒 60 条。
+                //    申报是 best-effort —— 失败只是退化成"修复前的行为"（这条一次性表情
+                //    仍会在重新追踪时重播一次），不会有更糟的后果，所以一条 WARN 足够定位。
+                try {
+                    PacketDistributor.sendToServer(new NpcEmoteDurationPayload(npc.getId(), name, ticks));
+                } catch (Throwable t) {
+                    BeLoongCore.LOGGER.warn(
+                            "[BeLoong] failed to report the duration of emote '{}' on {}: {}",
+                            name, npc.getType(), t.toString());
+                }
+                // 无论成败都记账 ⇒ 同一条表情只申报一次（不重试、不刷屏）。
+                npc.emoteReported = name;
+            }
+
             if (animation.loopType() == Animation.LoopType.LOOP) {
                 return state.setAndContinue(RawAnimation.begin().thenLoop(name));
             }

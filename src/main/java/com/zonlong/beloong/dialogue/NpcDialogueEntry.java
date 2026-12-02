@@ -3,6 +3,8 @@ package com.zonlong.beloong.dialogue;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+// 只为 javadoc 的 {@link NpcEntity} 而导入（"stop_emote 只在被对话的实体是 NpcEntity 时生效"）
+import com.zonlong.beloong.entity.NpcEntity;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -54,12 +56,19 @@ public record NpcDialogueEntry(
 ) {
 
     /**
-     * 触发方式。
+     * 触发方式 —— <b>现在只决定"手持物品时要不要也开对话"，与任何原版交互无关</b>。
      * <p>
-     * <b>缺省 {@link #EMPTY_HAND}</b>：这样"手持铁锭右键铁傀儡 = 给铁傀儡回血"这类原版交互不会被本功能吃掉。
-     * 需要"手持任何物品都能对话"时，在数据文件里显式写 {@code "trigger": "any"}，
-     * 代价是该实体的那类原版物品交互会被本功能抢走 —— 这是**逐实体**的显式选择。
+     * ⚠️ 2026-10-13 起，{@code NpcDialogueHandler} 对**本模组所有 NPC** 一律取消原版右键交互
+     * （见 {@code docs/NPC系统总设计.md} §12.8）⇒ 本枚举原先的理由
+     * （「缺省 EMPTY_HAND 是为了让『手持铁锭右键铁傀儡 = 回血』那类原版交互不被吃掉」、
+     * 「代价是那类交互会被抢走 —— 逐实体的显式选择」）**已不成立**：
+     * 原版交互在本模组的 NPC 上**永远**不会发生，与 trigger 取什么值无关。
      * <p>
+     * 于是它只剩一个纯 UX 选择：
+     * <ul>
+     *   <li>{@link #EMPTY_HAND}（缺省）= 必须**空手**才能对话；</li>
+     *   <li>{@link #ANY} = 手持任意物品也能对话（例如玩家手里正拿着任务道具）。</li>
+     * </ul>
      * 有意不提供"潜行豁免"之类的隐式规则（用户裁定）：规则越少越不容易踩坑。
      */
     public enum Trigger {
@@ -142,23 +151,33 @@ public record NpcDialogueEntry(
      * 「好的」选项在点击时**发放 —— 见 {@code data/beloong/chatbox/dialogues/mo.json} 的
      * {@code options[0].click}（**不是**"文字播完时"：页级 {@code renderEvents} 收不到 {@code ON_END}）。
      *
+     * <p>
+     * <b>{@code stop_emote}（可选，缺省 {@code false} = 不清）</b>：点这条回复时**停掉该 NPC 当前的表情动画**。
+     * 用在"NPC 正坐着/站着摆姿势，玩家一开口就该收起来"这类场合。缺省不清是刻意的 ——
+     * 大多数回复不该打断 NPC 的姿态，尤其是路线终点用 {@code end_emote} 播出来的那个姿势。
+     * 只在被对话的实体确实是 {@link NpcEntity} 时生效（对话表按实体类型挂，可以是任意实体类型）。
+     *
      * @param text             标签的翻译键
      * @param chatbox          ChatBox 对话文件的 ResourceLocation（如 {@code beloong:mo}）
      * @param group            该文件里的组名（如 {@code start}）
      * @param index            页序号（0 基；缺省 0）
      * @param startAdvancement 开始进度（缺省无约束）
      * @param endAdvancement   结束进度（缺省无约束）
+     * @param stopEmote        点击时是否停掉该 NPC 的表情动画（缺省 false = 不清）
      */
     public record Reply(String text, ResourceLocation chatbox, String group, Optional<Integer> index,
                         Optional<ResourceLocation> startAdvancement,
-                        Optional<ResourceLocation> endAdvancement) {
+                        Optional<ResourceLocation> endAdvancement,
+                        boolean stopEmote) {
         public static final Codec<Reply> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.fieldOf("text").forGetter(Reply::text),
                 ResourceLocation.CODEC.fieldOf("chatbox").forGetter(Reply::chatbox),
                 Codec.STRING.fieldOf("group").forGetter(Reply::group),
                 Codec.INT.optionalFieldOf("index").forGetter(Reply::index),
                 ResourceLocation.CODEC.optionalFieldOf("start_advancement").forGetter(Reply::startAdvancement),
-                ResourceLocation.CODEC.optionalFieldOf("end_advancement").forGetter(Reply::endAdvancement)
+                ResourceLocation.CODEC.optionalFieldOf("end_advancement").forGetter(Reply::endAdvancement),
+                // 可选：缺省 false = 不清表情（与 arrival_radius 同款的"带默认值的 optionalFieldOf"）
+                Codec.BOOL.optionalFieldOf("stop_emote", false).forGetter(Reply::stopEmote)
         ).apply(instance, Reply::new));
     }
 

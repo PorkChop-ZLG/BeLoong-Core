@@ -54,6 +54,42 @@ public class Config {
     // 首版三项全在客户端，那是因为当时的触发判定也在客户端（见
     // docs/plans/2026-09-25-npc-dialogue-data-driven-design.md）。
 
+    /**
+     * NPC 剧情（私有分身的生命周期）。**全部是服务端配置** —— 判定与清理都只在服务端做。
+     */
+    public static final class NpcStory {
+        private NpcStory() {}
+
+        /** 总开关（默认启用）。关掉即停用对账与清理，已存在的分身原样留着。 */
+        public static ModConfigSpec.BooleanValue enabled;
+
+        /** 对账器巡检间隔（tick，默认 100 = 5 秒）。 */
+        public static ModConfigSpec.IntValue reconcileIntervalTicks;
+
+        /** 到期前多久开始提示玩家（tick，默认 600 = 30 秒；0 = 不提示）。 */
+        public static ModConfigSpec.IntValue expiryWarningTicks;
+
+        /**
+         * <b>开场等待</b>（秒，默认 5）：玩家进入游戏后等这么久，序章才授予 {@code beloong:npc/root}
+         * （随后锚点处分身生成、播登场 CG）。
+         * <p>
+         * 只对"尚未获得 {@code root}"的玩家生效：新人登录要等它；剧情被**完整重置**后回到龙宫
+         * 则**立即**重新开场（<b>不等</b> —— 那是"看完又回来"而不是"刚进游戏"）。
+         * <p>
+         * 留这段时间是为了让客户端把世界加载完 —— 否则开场 CG 会在加载画面里白白播掉。
+         */
+        public static ModConfigSpec.IntValue prologueDelaySeconds;
+
+        /**
+         * 客户端**始终没上报"已就绪"**时的兜底宽限（秒）。
+         * <p>
+         * ⚠️ 必须有：老客户端 / 模组冲突 / 被改的客户端都可能永远不报 ⇒ 没有兜底玩家就永远没有剧情。
+         * 到点照旧开场并留一条 WARN。仅当收到就绪信号时，等待才是纯粹的 {@link #prologueDelaySeconds}。
+         */
+        public static ModConfigSpec.IntValue readyFallbackGraceSeconds;
+    }
+
+
     /** 简易 NPC 对话。字段在下方两个 static 块中分别赋值。 */
     public static final class NpcDialogue {
         private NpcDialogue() {}
@@ -453,6 +489,46 @@ public class Config {
                 .define("enabled", true);
 
         SERVER_BUILDER.pop(); // npc_dialogue
+
+        // ========== npc_story ==========
+        // 私有分身的生命周期：判定与清理都只在服务端做，故三项全在 SERVER_SPEC。
+        SERVER_BUILDER.push("npc_story");
+
+        NpcStory.enabled = SERVER_BUILDER
+                .comment("Master switch for NPC story doubles (spawn / reconcile / cleanup)",
+                        "NPC 剧情分身的对账与清理总开关；关掉后已存在的分身原样留着")
+                .translation("beloong.configuration.npcStoryEnabled")
+                .define("enabled", true);
+
+        NpcStory.reconcileIntervalTicks = SERVER_BUILDER
+                .comment("How often (in ticks) the reconciler sweeps online players; default 100 = 5s",
+                        "对账器巡检间隔（tick），默认 100 = 5 秒")
+                .translation("beloong.configuration.npcStoryReconcileIntervalTicks")
+                .defineInRange("reconcileIntervalTicks", 100, 1, 72000);
+
+        NpcStory.expiryWarningTicks = SERVER_BUILDER
+                .comment("Warn the player this many ticks before a double expires; 0 disables the warning",
+                        "分身到期前多久提示玩家（tick），默认 600 = 30 秒；0 = 不提示")
+                .translation("beloong.configuration.npcStoryExpiryWarningTicks")
+                .defineInRange("expiryWarningTicks", 600, 0, 72000);
+
+        // 开场等待（2026-10-14 新增）：只影响"新人登录"这条路径；完整重置后回龙宫立即重开场。
+        NpcStory.prologueDelaySeconds = SERVER_BUILDER
+                .comment("Seconds to wait after a player joins before the prologue grants beloong:npc/root",
+                        "开场等待秒数：玩家进入游戏后等这么久，序章才授予 root（默认 3 秒）")
+                .translation("beloong.configuration.npcStoryPrologueDelaySeconds")
+                .defineInRange("prologueDelaySeconds", 3, 0, 3600);
+
+
+        NpcStory.readyFallbackGraceSeconds = SERVER_BUILDER
+                .comment("Fallback grace (seconds) when the client never reports \"ready\"",
+                        "客户端始终没上报「已就绪」时的兜底宽限（秒）：老客户端/模组冲突/被改的客户端",
+                        "可能永远不报 —— 没有兜底玩家就永远没有剧情；到点照旧开场并留一条 WARN")
+                .translation("beloong.configuration.npcStoryReadyFallbackGraceSeconds")
+                .defineInRange("readyFallbackGraceSeconds", 60, 1, 3600);
+
+        SERVER_BUILDER.pop(); // npc_story
+
 
         // ========== loong_palace.environment_protection ==========
         SERVER_BUILDER.push("loong_palace");

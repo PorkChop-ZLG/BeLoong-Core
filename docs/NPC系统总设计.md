@@ -281,6 +281,19 @@ registerGoals() {
 顺序由探针 `tools/YSMParser/probe_emote_bytecode.py` 的 C1 守着（`main` < `emote` < `attack`）。
 过渡均为 `animationTransitionTicks()` = 5 tick（0 = 硬切）。
 
+> 📌 **2026-10-14：一次性表情的"寿命"改由服务端管。** `DATA_EMOTE` 的语义是"**当前**表情"，
+> 而"播完了没有"原先只记在**客户端的瞬态字段**上 ⇒ 客户端一旦**重建实体实例**
+> （走出 `clientTrackingRange` —— `beloong:mo` 是 10 区块 = **160 格** / 换维度 / 断线重连 /
+> 别人中途加入），就会拿这个还留着的名字**从头再播一遍**。表现："走远再回来，
+> 末又演了一遍登场动画，**但没有运镜**"。
+> <br>现在：客户端在**起表时**（`EmoteAnimationLookup.find` 成功之后）把**动画长度**申报给服务端
+> （`NpcEmoteDurationPayload`）→ 服务端记一条到期计划（`deadline = emoteSetAt + 长度`，
+> 用**服务端记的设置时刻**而*不是*"现在" —— 否则重新追踪引发的重复申报会把清除**无限推后**）
+> → 到期把字段清回 `""`（`NpcEmoteExpiryHandler`；挂在**与区块加载无关**的服务端 tick 上，
+> 因为玩家走远时那个区块**不再 tick**，而恰恰是那时需要清）。
+> **`LOOP` 姿态（`sit`/`dance`）不上报、永不被清**，照旧保持"它坐在那里"。
+> 见 `docs/plans/2026-10-13-npc-emote-oneshot-expiry-{design,plan}.md`。
+
 **`main` 的 IDLE 三选一**：
 
 | 条件 | 动画 |
@@ -426,6 +439,31 @@ MAX_HEALTH / KNOCKBACK_RESISTANCE / MOVEMENT_SPEED / ARMOR / ARMOR_TOUGHNESS，
 
 ---
 
+### 3.10 实体标签 `beloong:npcs`（新增 NPC 必须手动登记）
+
+> **注册新的 NPC 实体后，必须把 NPC 实体手动添加到 `beloong:npcs` 标签中，不提供代码自动生成。**
+
+- 标签文件：`data/beloong/tags/entity_type/npcs.json`（`"replace": false`，允许别人继续往里加）。
+  当前成员：`beloong:dihuang_loong`、`beloong:mo`。
+- **为什么不自动生成**：本模组不引入任何 datagen 流程（现有数据文件全是手写并纳入版本管理的），
+  自动生成会带进一套构建期依赖与"生成物是否要提交"的问题；而 NPC 实体屈指可数、变更极少，
+  手动登记的维护成本远低于它的复杂度。**代价**是"加了实体忘了登记"不会报错 —— 这一条由
+  `tools/YSMParser/stage_invariants.py` 的断言兜住（它会读出 `ModEntities` 里全部
+  `extends NpcEntity` 的实体，与标签内容逐项比对，不一致就 FAIL）。
+- **这个标签被谁用**：
+  - `data/c/tags/entity_type/capturing_not_supported.json`
+  - `data/c/tags/entity_type/teleporting_not_supported.json`
+  —— 两份都只写 `{"replace": false, "values": ["#beloong:npcs"]}`，即把全部 NPC 声明为
+  "**不可被抓取**（不能被装进生物罐之类）"与"**不可被传送**"，供其它模组查询（见下）。
+- ⚠️ **`replace` 必须是 `false`**：`TagLoader.java:53-54` 里 `if (tagfile.replace())` 会把
+  **所有来源**（NeoForge 自己 + 其它模组 + 数据包）已贡献的条目**整个丢弃**。写 `true` 会静默
+  清掉别人的条目，属于"看起来没错、实际破坏兼容"的写法。
+- ⚠️ **这两个 `c:` 标签是"对外声明"，不是我们自己的行为开关**：原版与 NeoForge 代码里
+  **没有任何一处读它们**（实证：全库只在标签生成器、语言文件、弃用警告表里出现），
+  真正据此行动的是**别的模组**（抓取类/传送类模组应当查询它们，见 NeoForge
+  `net/neoforged/neoforge/common/Tags.java:293-305` 的 javadoc）。所以：**加不加它们，
+  本模组的 `/tp`、`/beloong route` 行为都不会变**；它防的是"别的模组把 NPC 抓走/传走"。
+
 ## 四、地黄龙 NPC
 
 `DihuangLoongEntity` 目前**不到 50 行**：一个构造函数 + 一个 `createAttributes()`（直接转发基类）。
@@ -542,6 +580,7 @@ MAX_HEALTH / KNOCKBACK_RESISTANCE / MOVEMENT_SPEED / ARMOR / ARMOR_TOUGHNESS，
 | `replies[].index` | ❌ | `0` | 页序号（0 基）。**不可为 null** —— ChatBox 那侧会把它编码成字符串 `"null"` 让客户端抛异常 |
 | `replies[].start_advancement` | ❌ | 无 | **开始进度**的 id（如 `beloong:npc/root`）：玩家已完成它，这条回复才有资格显示 |
 | `replies[].end_advancement` | ❌ | 无 | **结束进度**的 id（如 `beloong:npc/1_1`）：玩家一旦完成它，这条回复**永久不再显示**（结束优先于开始） |
+| `replies[].stop_emote` | ❌ | `false` | 点这条回复时**停掉该 NPC 当前的表情动画**（`NpcEntity#clearEmote`）。缺省 `false` = **不清** —— 大多数回复不该打断 NPC 的姿态，例如路线终点用 `end_emote` 播出来的坐姿 |
 
 **文本存翻译键而不是字面文本**：多语言由原版 `lang` 机制负责，数据文件里不该出现中文。
 
@@ -767,6 +806,13 @@ NPC 对话播放完毕后，界面除了「离开」还会在它**上方**列出
 | `data/beloong/beloong/npc_dialogue/mo.json` | 388 B | 末的对话 + 一条回复（指向 ChatBox 的 `beloong:mo` / `start`） |
 | `data/beloong/chatbox/dialogues/mo.json` | 458 B | ChatBox 侧：`start` 组两页（龙宫 → 觐见龙王） |
 | `data/beloong/chatbox/theme/minimal.json` | 701 B | 自写的最小主题（无立绘） |
+
+**表情（2026-10-01 增补）**：每条回复可声明可选的 `stop_emote`（布尔，缺省 `false`）。
+点为 `true` 时，玩家**点击**这条回复会停掉被对话 NPC 当前的表情动画 —— 用在"NPC 正坐着/摆着姿势，
+玩家一开口就该收起来"这类场合。**缺省不清是刻意的**：大多数回复不该打断 NPC 的姿态（路线终点的
+`end_emote` 播出来的坐姿就是典型）。两处实现细节：① 只在受理点击时、且 ChatBox **预检通过之后**执行
+（预检失败等于这条回复没生效，只停表情会留下"半生效"的状态）；② 只在被对话的实体确实是
+`NpcEntity` 时才有东西可停（对话表按实体类型挂，可以是任意实体类型）。
 
 **阶段闸门（2026-09-30 增补）**：每条回复还可声明 `start_advancement` / `end_advancement`
 （都是**原版进度**的 id），据此决定这条回复是否显示：
@@ -1070,6 +1116,7 @@ op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模�
 | **状态系统**（09-27） | 状态收敛为**单一互斥枚举**并**落盘**；指令面统一为"目标在前、动作在后" | `docs/plans/2026-09-27-npc-state-system-{design,plan}.md` |
 | **表情系统**（09-29） | 新增「表情轴」：`DATA_EMOTE` + `emote` 控制器（后注册覆盖）；`sit`/`dance` 迁出状态轴改由 `play` 播；末用 `getAnimationResourceFallbacks` 合并 extra 动画文件 | `docs/plans/2026-09-29-npc-emote-system-design.md` |
 | **表情语义修订** | **`state`/`move`/`attack`/`reset` 都会清表情**（推翻初版"完全正交"）；表情**不落盘** | 同上 §3.1 / §四 D3、D5 |
+| **一次性表情"播完即清"**（10-14） | 修掉"走远再回来就重播登场动画"：非循环表情的长度由**客户端申报**给服务端，服务端到期把 `DATA_EMOTE` 清回 `""`（到期用 `emoteSetAt + 长度`，**不是** `now`）；`LOOP` 姿态不申报、永不被清 | `docs/plans/2026-10-13-npc-emote-oneshot-expiry-{design,plan}.md` |
 | **攻击动画** | 每**挥砍**播一遍，挂在**原版 `swing` 事件**上（零新增同步）；攻击控制器**最后注册** ⇒ 攻击优先，并顺带清表情 | 同上 §3.8 / D7 |
 | **资产体量** | Mo 的两个动画文件按**分档容差**抽稀：4.38 MiB → 2.86 MiB（`descend` 整条不动） | 提交 `a28e865` |
 
@@ -1093,6 +1140,7 @@ op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模�
 | — | `run` 动画缺 3 根骨骼（`Drip1-3`） | **不修**。GeckoLib 优雅忽略，观感缺失轻微；改模型资产的风险大于收益。 |
 | — | `pages[].sound` 只解析不播放 | 有意为之（决策 41）。 |
 | — | 第二个 NPC 子类 | 通用基类的价值要靠第二个子类才能验证；目前只有地黄龙一个，它是"基类能否只剩 50 行"的证据，但还不能证明"复制成本低"。 |
+| — | 一次性表情的两个**已接受残留**（10-14） | ① 生命周期内**没人渲染过**的那条一次性表情会残留 ⇒ 下次有人靠近时重播一次、随后自愈（CG 场景不成立：CG 期间相机锁在末身上且锁输入）；② 已接受风险的入口比"改装客户端"更宽 —— **资源包**即可改 `animation_length` 从而影响到期时刻，且 `PENDING` 是后到者胜。**两条都不影响存档数据，不修**。 |
 
 ### 10.3 明确不做的事
 
@@ -1155,8 +1203,302 @@ op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模�
 
 ---
 
+## 十二、多人兼容：私有分身（2026-10-01）
+
+> 设计：`docs/plans/2026-10-01-multiplayer-npc-design.md`（D1–D21，已批准）
+> 计划与执行记录：`docs/plans/2026-10-01-multiplayer-npc-plan.md`
+
+**问题**：本模组的 NPC **可以移动** ⇒ 单人时"剧情让 NPC 走开"没问题，多人时却把**共享实体**的位置
+当成了某个玩家的剧情状态 ⇒ 其他玩家的剧情推不动。
+**根因不是"NPC 会动"**，而是"剧情需要的那部分状态是**每人一份**，承载它的实体却只有一份" ——
+对话按**实体类型**查表、回复可见性按**玩家**判（`NpcDialogueStage`），而位置/路线/表情挂在**实体**上。
+
+### 12.1 分类规则：按"这个实体承载谁的状态"
+
+| 类别 | 定义 | 可见性 |
+|---|---|---|
+| **公共锚点**（`owner == null`）| 承载**零玩家状态**，永不因某个玩家的剧情而移动 | 对"尚未获得剧情起点进度"的玩家可见 |
+| **私有分身**（`owner != null`）| 承载**恰好一个玩家**的全部剧情状态 | 只有主人可见、可交互；且主人须已进入剧情区间 |
+
+**不变量**：任一玩家眼里，同一类型的 NPC 永远**恰好只有一个**（未开始 ⇒ 锚点；已开始 ⇒ 自己的分身）。
+
+### 12.2 两个实现地基（都用原版机制）
+
+- **可见性 = 覆写 `Entity#broadcastToPlayer(ServerPlayer)` 的纯函数**（`NpcEntity#visibleTo`）。
+  `ChunkMap.TrackedEntity.updatePlayer`（`ChunkMap.java:1327-1343`）每个追踪周期逐玩家调用它：
+  返回 false ⇒ 对该玩家 `removePairing` 且永不 `addPairing` ⇒ 该玩家客户端上**实体根本不存在**
+  （无渲染、无碰撞箱、无法右键），且**零自定义网络包、零客户端改动**。
+  ⚠️ 它每周期对范围内每个玩家都调 ⇒ **不得写实体字段、不得发包**（有守卫钉住）。
+  ⚠️ 不要误用 `isInvisibleTo`：那只是渲染层。
+- **事实来源 = 玩家自己的原版进度** ⇒ 不新增任何每玩家持久状态。
+
+### 12.3 数据驱动：`npc_story`
+
+`data/beloong/beloong/npc_story/<实体类型路径>.json`（**按实体类型命名**，与 `npc_dialogue` 同构）：
+
+```jsonc
+{ "start_advancement": "beloong:npc/root", "end_advancement": "beloong:npc/2_1",
+  "spawn": "anchor", "cg": "mo_entrance",
+  "lifetime_ticks": 72000, "clear_on_logout": false,
+  "lease":     { "ticks": 72000, "keep_after_finish": true,
+                 "warn_text": "§e你的这段剧情还剩 %s 秒，超时会从龙宫入口重新开始" },
+  "dimension": { "host": "beloong:loong_palace", "enforce": true } }
+```
+
+- **存在声明式 + 演出事件式**：分身"该不该在"由进度区间声明，一个对账器让世界与声明一致（幂等、自愈）；
+  登场 CG 由"起点进度**被获得**"这一事件驱动 —— **已经播过的标记就是那个进度本身**，不必新增状态。
+- 生成时机 = **起点进度获得的那一刻**（`root` 由位置触发自动发放）。必须在**第一次对话之前**：
+  路线指派靠 `LastDialogueNpc`（玩家最近对话过的实体）解析目标。
+- 生成位置 = **锚点的位置与朝向** ⇒ 玩家视角"那只 mo 一直在原地"，切换无感。
+  找不到锚点 ⇒ 身前 4 格 + WARN（⚠️ 不能放脚下：`CgContext.of` 遇方向退化会返回 null ⇒ CG 中止）。
+- `cg` 解析失败只 WARN，**不影响分身生成**（生成与演出解耦）。
+
+### 12.4 租约与清理
+
+| 轴 | 字段 | 默认 | 说明 |
+|---|---|---|---|
+| 时间 | `lifetime_ticks` | 72000（1 小时）| `-1` = 永久；⚠️ 不用 0 表示永久 |
+| 会话 | `clear_on_logout` | false | **退出即清**（名字就是这个意思；真正的兜底是时长）|
+| 空间 | `required_dimension` + `dimension_grace_ticks` | 省略=不限 / 1200 | 离开维度超过宽限才清 ⚠️ 没有它，在龙宫死一次就会被判成弃坑 |
+| 终态 | `keep_after_finish` | **false** | 通关（获得 `end_advancement`）后是否保留分身。**默认 false = 通关即回收**，此时公共锚点重新对该玩家可见（观感连续：锚点就在剧情把 NPC 送回去的位置）。⚠️ 短剧情要"结尾它坐在那里"的观感（D6）必须**显式写 true** —— 模组自带的 `mo.json` 就是如此 |
+
+- **撤销 = 沿 `end_advancement` 的父链走回 `start_advancement`**，逐 criterion 撤
+  （照原版 `AdvancementCommands.java:448-458`；`PlayerAdvancements` 只提供按 criterion 的 revoke）。
+  实测链严格线性：`root ← (无)`、`1_1 ← root`、`2_0 ← 1_1`、`2_1 ← 2_0`，无兄弟。
+- **是否撤回由"是否已完成"决定**（D16）：进行中 ⇒ 清理 **且** 撤回；已完成 ⇒ 只清理。
+  否则通关玩家会被一小时到点打回起点。
+- **清理与撤回必须原子**（D15）：只做一半 = 软锁（有进度没分身）或"同时看到两个"。
+- **`已获起点但无分身` ⇒ 统一按"剧情重新开始"（D21）**：撤回整条链，玩家回入口重获起点。
+  ⚠️ 不可改为"就地补生成"：中期阶段补一只站入口的分身 ⇒ 两条回复都不显示 ⇒ 卡死。
+- 到期前由 `Config.NpcStory.expiryWarningTicks`（默认 30 秒）给玩家 actionbar 提示。
+
+### 12.5 相关文件
+
+| 位置 | 内容 |
+|---|---|
+| `npcstory/NpcStory` / `NpcStoryLoader` | 声明 + 加载（未知名拒绝、未知实体类型拒绝、`lifetime_ticks < -1` 拒绝）|
+| `npcstory/NpcStoryHandler` | 事件路径（生成 + CG）+ 声明路径（对账）+ 清理/撤回 |
+| `entity/NpcEntity` | `BeloongOwner` / `BeloongBornAt` / `BeloongExpireAt` / `BeloongOutsideSince` + `broadcastToPlayer` / `visibleTo` |
+| `data/beloong/beloong/npc_story/mo.json` | 末的剧情声明 |
+| `command/MynpcCommand` | `/beloong mynpc <类型> {route|play|effect|tp}` —— 以"归属执行者的那只"为目标（供 ChatBox 选项调用）|
+| `Config.NpcStory` | 总开关 / 巡检间隔 / 到期提示提前量 |
+| 语言键 | `beloong.configuration.npcStory*`、`beloong.npc.story.expiring` |
+
+⚠️ 旧的 `cg/MoEntranceTrigger`（"在玩家 ±48 格内就近搜一只末当演员"）**已删除**：
+演员改为按需构造，那两类问题（找不到就不播、可能挑到别人的分身）随之消失。
+
+### 12.6 让内容作者驱动"自己那只"：`/beloong mynpc`
+
+ChatBox 的选项 `click` 是以**玩家**身份执行命令的，而地图作者能用的选择器都表达不出"属于我的那只"：
+
+| 手段 | 为什么不行 |
+|---|---|
+| `@n[type=beloong:mo]` | 原版"**最近**实体"（`EntitySelectorParser.SELECTOR_NEAREST_ENTITY`）⇒ 可能选中**别人的**分身，也可能选中那只**对玩家不可见的公共锚点**（玩家刚获得起点进度时分身就生成在锚点原地，两者同坐标）|
+| `@s` | 会被 `NpcCommand.npcsIn()` 过滤掉（`@s` 是玩家）|
+| `/beloong route <名>` | 靠 `LastDialogueNpc`（最近对话过的 NPC）⇒ 在"跟 A 说话却要动 B"时必然指错 |
+
+⇒ 玩家作用域的命令族 **`/beloong mynpc <实体类型> {route|play|effect|tp}`**：
+解析规则是 `type == X ∧ BeloongOwner == 执行者 UUID` —— O(实体数)、**不依赖对话历史**、
+**结构上不可能选中公共锚点**（锚点没有归属）。一只都没有时**明确报错**，绝不退化成"最近的那只"。
+
+⚠️ 它必须与 `npc` / `route` **平级**（`beloong` 的直接子字面量）：`npc` 之后第一个节点是实体参数，
+把字面量放在同一位置会构成同名歧义（见 `RouteCommand` 的类注释）。
+⚠️ 该族的解析只查**执行者当前维度**；跨维度 `tp` 刻意不做（需要时另设计，不要顺手加 `teleportTo` 分支）。
+
+### 12.7 离线结算与"报错不静默"（2026-10-01）
+
+**离线结算**：对账器的巡检**不再以"玩家在线"为前提** —— 它遍历 `owner → 分身` 表里的每个 owner，
+在线者走完整判定表，**离线者只判租约到期** ⇒ 删分身（日志 reason = `timeout_offline`），**不撤进度**。
+进度留给该玩家**下次登录**：那时"已开始 ∧ 无分身"会走 12.4 的 D21 分支撤回整条链，而"已通关者永不重置"
+（12.4 的 C1 修复）保证通关玩家的进度不被误撤 ⇒ **整个过程不需要任何每玩家持久状态**。
+这一步的意义：龙宫这类**常加载维度**里，弃坑玩家的分身在主人离线时**照样 tick** —— 离线结算把它们收掉，
+上限从"无界"变成"在线玩家数 + 最近一个租约内下线过的人数"。
+
+⚠️ 两个前提：① 剧情必须写 `dimension.host`（否则 0 人在线时巡检无维度可扫，离线结算对该剧情不生效）；
+② `lease.ticks` 必须是**有限值**（`-1` 永久 ⇒ 没有到期时刻 ⇒ 离线结算永远不会发生）。
+⚠️ `keep_after_finish: true` 的剧情**整条跳过离线结算**（离线判不出"是否已通关"，而 true 的意义正是
+"通关后永久保留" ⇒ 宁可不清理也不误删）；这类剧情的中途分身仍在**登录时**被清。
+
+**报错不静默**：凡是服务端查得到的，一律**加载期硬校验、错就拒绝整文件**，并点名到"哪个分组里的哪个键"：
+
+| 检查 | 失败后果 |
+|---|---|
+| 未知字段（**递归到每一层**） | 拒绝；命中旧版平铺写法时 ERROR 还会附**迁移提示**（`lifetime_ticks` ⇒ `lease.ticks`）|
+| `ticks < -1` · `warn_before_ticks < 0` · `grace_ticks < 0` · `warn_text` 空串 · `warn_key` 非法 id | 拒绝 |
+| 逻辑矛盾：`enforce: true` 无 `host`；永久租约却显式要到期提醒 | 拒绝 |
+| `dimension.host` 指向不存在的维度 | 拒绝（加载期按 `LEVEL_STEM` 查；registry 由 `AddReloadListenerEvent` 提供）|
+| `start_advancement` / `end_advancement` 不存在 | **加载后第一轮巡检**报 ERROR（进度与我们在同一次重载里加载、且重载是并行的 ⇒ 加载期不保证查得到）|
+| `cg` 名不存在 | 加载期报 ERROR，但**剧情照常加载**（D9/D12：坏 CG 数据不毁剧情）|
+
+**唯一物理上无法硬报错的一类**：`warn_text`/`warn_key` 指向的**语言键是否存在** —— `lang` 是**客户端**资源，
+服务端拿不到。写错时玩家屏幕上会直接出现原始键名（这是刻意保留的暴露方式）。想绝对不出错就写 `warn_text`。
+
+**提醒的两级数据驱动**：两条提醒的**提前量**（`warn_before_ticks`）与**文案**都在各自的分组里；
+文案优先级 = `warn_text`（字面，`%s` 填剩余秒数）⇒ `warn_key`（翻译键）⇒ 模组内置默认键（中性措辞，不含地名）。
+
+⚠️ **键是客户端解析的** ⇒ 数据包用的 `warn_key` 必须存在于**客户端**的语言文件里，否则玩家屏幕上会出现原始键名。
+本模组与整合包的做法：`beloong.npc.story.mo.expiring` / `beloong.npc.story.mo.outside_dimension` 两个键写在（⚠️ 2026-10-14：该语言键与对应规则已删除，此处为历史描述）
+**模组**的 `assets/beloong/lang/{zh_cn,en_us}.json`（随 jar 分发 ⇒ 任何装了模组的客户端都能渲染）；
+整合包若要改措辞，在自己的 `kubejs/assets/beloong/lang/` 下写**同名键**覆盖即可（语言按 key 合并）。
+两份 `npc_story/mo.json` 都把**可写字段显式写出**（不依赖缺省），差别只在有意为之的那一项：
+模组自带的那份 `lease.keep_after_finish: true`（保住 D6），整合包那份为 `false`（曾参与离线结算（该机制已于 2026-10-14 删除））。
+
+### 12.9 开场流程（2026-10-14）
+
+**目标**：把"开场"从**环境副作用**（走进坐标盒就获得 `root`）改造成**受控流程**，
+并把"登场 CG 是否放过"交给一个明确的进度（不再依赖不可控的动画重播）。
+
+**进度拓扑**（父链必须真连 —— 撤回是沿 `parent()` 上溯逐级执行的）
+```
+root ─ 1_0 ★「末的登场」 ─ 1_1 ─ 2_0 ─ 2_1 ─ 3_0 ─ 3_1 ─ 4_1 ─ 5_1
+```
+`root` 的触发已由 `minecraft:location` 改为 **`minecraft:impossible`**（只能由代码授予）；
+`1_0` 由 **CG 播放完成时**授予（`CgAnimation#completionAdvancement` + `CgCompletionHandler`）。
+
+**流程**
+```
+进入游戏 →（等 npc_story.prologueDelaySeconds 秒）→ **玩家本就在龙宫**（不在则序章不介入）
+  → 不在入场落点附近 ⇒ 送回**同维度内**的入场落点（下一轮继续）
+  → 同一 tick 确保锚点处分身存在 → 授予 root → 播登场 CG（闸门：尚未获得 1_0）
+  → CG 播完 ⇒ 授予 1_0 → 玩家右键分身（窗口 [1_0,1_1)）→ 第一段对话 → chatbox ⇒ 授予 1_1 → 后续不变
+```
+
+| 用途 | 判据 |
+|---|---|
+| 序章触发（授予 `root`）| **玩家位于剧情声明的维度**（`host`）∧ `tickCount ≥ 配置秒数` ∧ 尚未获得 `1_0` ∧ **分身已建成**（顺序不能反）|
+| 播 CG | 尚未获得 `1_0` |
+| 第一段对话可见 | `[1_0, 1_1)` |
+| 私有分身可见 | 已获得 `root`（且未进入通关回收态）|
+| **锚点可见** | **任何人都不显示**；开启调试视角的玩家例外 |
+| 剧情重置 | 撤到 `root`（全撤，含 `1_0`）⇒ 回龙宫即**重新开场 + 重播登场 CG**（这是设计）|
+
+**⚠️ 两条铁律**
+1. **先确保分身，再授予 `root`**（同一 tick）—— 否则"已开始却没有分身"会被对账器的 D21 分支反复撤回
+   ⇒ 授予/撤回抖动 + 日志刷屏。
+2. **CG 的完成授予"开始过就一定拿到"**（用户裁定）：正常播完按时长授予；预检未过/发包失败**当场**授予；
+   播放途中掉线由 `CgCompletionHandler` 立刻补授；服务器关停丢掉的待授予项由序章在下次登录按
+   "有 `root` 却没有 `1_0`"补授 ⇒ **流程永远不会卡在"第一段对话打不开"**。
+
+**★ 位置规则（2026-10-14 两次实机改判后的最终形态）**
+- **绝不跨维度拉人**：玩家不在剧情声明的维度 ⇒ 什么都不做（本处理器**不出现** `getLevel(...)` 查找、
+  不用 `Spawn` 型落点、目标维度恒为 `player.serverLevel()`）⇒ 结构上不可能把别的维度的玩家拉回来；
+- **但同维度内必须送回起点**：剧情从头开始时，若玩家不在入场落点附近（XZ ≤ 4 格）就先送回去 ——
+  否则新分身生成在锚点、CG 机位围着锚点算，而人在半路 ⇒ 出现"在别处看过场""CG 结束够不到分身"✗；
+  ⚠️ 落点**不是锚点本身**（CG 有预检"观察者水平压在目标头顶 ⇒ 放弃"，传到锚点上会让 CG 不播）。
+
+**★ 剧情可跳过**：玩家离开龙宫 ⇒ 序章什么都不做；
+**租约到期**才清理（删分身 + 撤进度）。⚠️ 本节写于"离开=跳过"时期，**已被 §12.10 取代**：
+离开龙宫**不再有任何即时清理**（详见 §12.10）。
+`1_0` 的补授（关服打断 CG 的兜底）**也要求玩家在该维度里**。
+
+**性能**：序章挂在 `ServerTickEvent.Post` 上，但**每 20 tick（1 秒）才真正扫一次**，
+且判据**先便宜后贵**（状态 ⇒ 维度 ⇒ 进度）⇒ "不在剧情维度"的玩家只付一次比较；
+每玩家每 tick 的期望成本≈0（远低于对账器（S1 之后已不再全量扫描；只有 ensureDouble 找不到锚点时会回退一次）
+
+**调试指令** `beloong npc debug`：切换执行者自己的**调试视角** —— 看得见**所有** NPC
+（含永不显示的公共锚点、以及别人的分身），但**不能交互**别人的分身（交互闸门不变）；
+持久化在玩家的 `getPersistentData()`；**不做权限检查**（用户裁定）。
+它的主要用途是**让整合包作者校对锚点位置**与分身系统是否正常。
+
+### 12.8 NPC 不可被移动（2026-10-13）
+
+✅ **实机验证：2026-10-13 全部通过**（四条入口逐条验证；含两条**反向验证** —— 指令仍能移动 NPC、
+钓竿失效的同时右键对话照常 ⇒ 证明没有误伤 `canChangeDimensions` 与 `isPickable`/准星选取）。
+
+**设计目的**：NPC **绝对不能被玩家移动** —— 只能站桩，或按设定好的路线走。
+限定条件：**生存模式、无作弊**；创造模式与指令**允许**移动它（剧情/管理需要）。
+做法全部是**纯模组侧覆写/事件**，**零 Mixin**（用户明确要求不改原版代码）。
+
+| 入口 | 实现 | 依据 |
+|---|---|---|
+| 原版/第三方**右键交互** | `NpcDialogueHandler` 对 `NpcEntity` 目标 `setCanceled(true)`（**早于**客户端早退、**两侧**都取消）| `Player.java:1720`/`:1765` 检查取消 |
+| **牵引** | `NpcEntity#canBeLeashed()` 恒 false | 上绳唯一闸门 `Entity#interact`（`Entity.java:2026`）→ `canHaveALeashAttachedToIt()` = `canBeLeashed() && !isLeashed()`（`Leashable.java:33-35`）|
+| **传送门** | `NpcEntity#canUsePortal(boolean)` 恒 false | `handlePortal`（`Entity.java:2274`）|
+| **投射物**（含钓竿）| `NpcEntity#canBeHitByProjectile()` 恒 false | `Projectile#canHitEntity` 第一句（`Projectile.java:257-258`）|
+
+⚠️⚠️ **两个"千万别碰"**（后续维护者最容易顺手"修"错的地方，守卫 ⑱ 已钉住）：
+
+1. **不要改用 `isPickable()` 去挡投射物** ✗ —— 它同时是**客户端准星选取**的依据
+   （`Entity.java:1663-1667`）⇒ 改成 false 之后玩家**根本点不到 NPC**，右键对话直接废掉。
+   要用 `canBeHitByProjectile()`（它只影响投射物能否命中）。
+2. **不要用 `canChangeDimensions()` 去挡传送门** ✗ —— 它在 `handlePortal` 的 `:2281`，
+   位于**目标解析之后** ⇒ 覆写它会把**创造模式、`/execute in … run tp` 之类指令、以及模组的强制传送
+   一起挡掉**，而需求明确要求"指令仍可移动 NPC"。只需覆写 `canUsePortal()`。
+
+**已经被既有防护覆盖的**（无需改动）：走进去撞/被 mob 推（`isPushable()=false`）· 近战击退
+（`KNOCKBACK_RESISTANCE=1.0`）· 爆炸位移含风弹（`EXPLOSION_KNOCKBACK_RESISTANCE=1.0`）·
+箭与三叉戟的击退（击退写在 `if (entity.hurt(...))` 之内 + 我们无敌）· **船与矿车**
+（两者都用 `EntitySelector.pushableBy`，而它第一句就是 `if (!entity.isPushable()) return false;`）·
+徘徊/被食物引诱/受惊逃跑（目标表里没有这些 goal）。
+
+**明确未处理**（排查过、评估后暂不做，留档）：
+
+| 项 | 现状 / 若要做需要的钩子 |
+|---|---|
+| **药水效果** | `addEffect` 与 `forceAddEffect` 都走 NeoForge 的 `MobEffectEvent.Applicable`（`CommonHooks.java:1548-1550`，带 source）⇒ 用它 `setResult(DENY)` + 给自家指令开一个**单 tick 许可**（全局唯一加效果处在 `MynpcCommand.java:270`）。⚠️ 硬约束：原版 `/effect give` 与"玩家扔喷溅药水"在该事件里**无法区分** ⇒ 只能二选一。✅ 残留风险低：本轮挡掉投射物后，原版唯一的漂浮来源（潜影贝子弹）与风弹的风充能**一并被挡** |
+| **活塞/粘性活塞** | `PistonMovingBlockEntity#moveCollidedEntities`（`:152-195`）**不看任何实体标志** ⇒ 原版**没有**官方钩子，要挡只能自己发明（"被活塞位移后复位"），代价需单独设计 |
+| **流水/岩浆流** | `Entity#isPushedByFluid()` 默认 `true`（`:2848-2850`）⇒ 覆写即可挡（注意同一条判定可能也管气泡柱，待确认）|
+| **`FloatGoal` 的水中自我游动** | 与本类的"站桩"目标冲突；去掉该 goal 会让落水沉底（观感变化）|
+| **挖掉脚下导致的掉落** | 纯世界机制，是否算"被玩家移动"待定 |
+
 ## 附：本文与旧文档的编号对照
 
 旧文档的决策编号（D1–D57、对话系统 D1–D33、风险 R0–R18）**不在本文中续用**。
 本文 §九 是重新按主题编排的 54 条。需要追溯某条决策的原始讨论时，
 按上表进入对应旧文档；**若两者冲突，以本文与源码为准。**
+
+### 12.10 对账机制重写（2026-10-14）
+
+**起因**（实机 + 日志实证）：未完成流程离开龙宫后，进度 **15 秒内被撤回且无任何提示**，
+而私有分身**没被销毁**（区块卸载时只是被存档）⇒ **进度与实体分家**；回到龙宫后玩家被送回原点、
+CG 却播在旧分身上。日志里 `has the start advancement but no double` ×6，而 `reason: outside_dimension` ×0（⚠️ 2026-10-14：该语言键与对应规则已删除，此处为历史描述）
+—— 说明是 **D21**（"扫不到分身 ⇒ 重置"）撤的，而"离开维度"那条分支**从未执行**。
+
+**新对账器的判定表**（只留两条清理）
+
+| 判定 | 处置 |
+|---|---|
+| 重复分身（同一 owner 多只）| 保留最新（并列取离玩家最近），其余删除 · **不撤** |
+| 孤儿（有分身 ∧ 玩家未开始）| 删除分身 · **不撤** |
+| 通关（`finished`）| `keep_after_finish=false` ⇒ 删除 · **不撤**（玩家此后看到的是**空场**：锚点对有剧情声明的实体恒不可见）|
+| **租约到期** | 删除分身 **+ 撤回整条链** ← 会撤进度的路径之一（另一处是 clear_on_logout） |
+| 主人离线 | **一律不动**（纯乙）：撤进度需要在线玩家，删分身不需要；趁离线删就会留下"只有删除、没有撤回"的卡死态 |
+
+**中心不变量**：**「撤回进度」与「删除分身」永远成对**。实现上是结构性的：`revokeStory` 全仓只有
+**1 个调用点**，就在 `removeDouble` 内部（守卫 15.6-③ 把调用点位置钉死）。
+⚠️ 失败路径也守：`revokeStory` 返回 false（父链走不到起点）时**不删分身**、记 ERROR、直接返回（审查 C1）。
+
+**删除的两条路径**（以及随之作废的机制）
+- ~~离开剧情维度超过宽限 ⇒ 重置 + 销毁~~（连同提醒、`NpcEntity.outsideSince` 及其 NBT 键）
+- ~~扫不到分身 ⇒ 重置 + 销毁~~（D21，连同 `searchTrustworthy` / `MISSES_BEFORE_RESET` / miss 计数）
+- ~~离线结算~~（`settleOffline` / `skipOfflineSettlement`）
+
+**语义变化**：**离开龙宫 = 暂停**（不再是"跳过"）：进度与分身都保留，回来接着走；
+"从头开场"此后只由**租约到期**或**手动撤进度**触发。
+
+**租约的时间基准**（已查证）：`MinecraftServer.tickChildren` 遍历所有维度逐个 tick、**没有"空维度不 tick"的闸门**；
+`ServerLevel.tickTime()` 只看构造期标志、**不看玩家**；龙宫维度类型是 `natural: true`
+⇒ **玩家离开后龙宫时间照走 ⇒ 租约照常计时**（只是"检查"要等分身被加载时才做得到）。
+
+**★ 租约续约（D10/D11）**：玩家获得"里程碑进度"时把租约重置为完整一段。
+- 里程碑 = **剧情链上 `start` 与 `end` 之间**的进度（两端点不算；`1_0` 计入）
+- 时长取自该剧情自己的 `lease.ticks`（`story.expiryAt(now)`）——**不硬编码**
+- 开关 `lease.renewal` **缺省开**，模组 `mo.json` **显式写**；可选 `renew_advancements` 覆盖推导
+- 效果：**积极推进 ⇒ 不被误清；离开/发呆 ⇒ 不续约 ⇒ 租约自然到期 ⇒ 删 + 撤** ⇒
+  "跳过剧情的会被清掉"不再需要任何激进逻辑
+
+**性能（S1 · S2 · A1）**
+- **S1 实体注册表**（`npcstory/LoadedNpcIndex`）：对账器的实体来源从"该维度**全部**已加载实体"
+  （含掉落物/弹射物/怪物）换成"个位数 NPC"。正确性**不依赖** leave 事件（读取时过滤 `isRemoved()`，
+  卸载路径打的就是这个标记）；⚠️ join 处理器**零世界交互**（该事件的 javadoc 警告会导致区块加载死锁）；
+  `ensureDouble` 找锚点时若索引里没有则**回退一次全量扫描**（宁可慢一次也不漏锚点）
+- **S2 进度状态缓存**：放在 `NpcDialogueStage.stateOf`（`isEarned` 与 `visible` 的共同收口，
+  而 `isEarned` 会被 NPC 可见性在"每个追踪周期 × 范围内每个玩家"调用）；TTL 20 tick；
+  我们自己授予/撤回后**必须显式失效**（序章 / CG / 撤回 三处）
+- **A1**：被 S1 吞掉（一次遍历覆盖所有剧情，不再每条各扫一遍）
+
+**已知取舍**
+1. 分身被外部删掉（`/kill`、世界数据损坏）⇒ 无自动恢复 ⇒ 玩家停在"有 `root`、无分身"状态，需人工处理
+   （⚠️ **正确的人工做法是撤整条链**；只撤 `root` 会留下"有 `1_0` 无 `root`"，而序章现在把这种情况
+   也当作"需要从头开场"⇒ 会自愈，但撤整条链更干净）
+2. 玩家永不再上线时，其过期分身会一直留着（**只对主人可见** ⇒ 不影响他人；管理员可 `/kill`）
