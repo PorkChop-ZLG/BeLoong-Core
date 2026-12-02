@@ -345,11 +345,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.0": {
-							"post": ["-42.3588+math.random(-0.1, 0.1)", "36.8994+math.random(-0.1, 0.1)", "33.2709+math.random(-0.1, 0.1)"],
+							"post": [-42.3588, 36.8994, 33.2709],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["-44.7963+math.random(-1, 1)", "41.4563+math.random(-1, 1)", "40.7745+math.random(-1, 1)"],
+							"post": [-44.7963, 41.4563, 40.7745],
 							"lerp_mode": "catmullrom"
 						},
 						"2.125": {
@@ -727,11 +727,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.0": {
-							"post": ["-47.1653+math.random(-0.1, 0.1)", "-17.6133+math.random(-0.1, 0.1)", "-37.1355+math.random(-0.1, 0.1)"],
+							"post": [-47.1653, -17.6133, -37.1355],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["-35.9113+math.random(-1, 1)", "-12.5744+math.random(-1, 1)", "-32.0067+math.random(-1, 1)"],
+							"post": [-35.9113, -12.5744, -32.0067],
 							"lerp_mode": "catmullrom"
 						},
 						"2.125": {
@@ -1159,11 +1159,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.375": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"2.0": {
@@ -1192,11 +1192,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.0": {
-							"post": ["36.3656+math.random(-0.1, 0.1)", "-53.0336+math.random(-0.1, 0.1)", "19.7904+math.random(-0.1, 0.1)"],
+							"post": [36.3656, -53.0336, 19.7904],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["21.1833+math.random(-1, 1)", "-46.1096+math.random(-1, 1)", "17.9787+math.random(-1, 1)"],
+							"post": [21.1833, -46.1096, 17.9787],
 							"lerp_mode": "catmullrom"
 						},
 						"2.125": {
@@ -1537,11 +1537,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.0": {
-							"post": ["36.3656+math.random(-0.1, 0.1)", "53.0336+math.random(-0.1, 0.1)", "-19.7904+math.random(-0.1, 0.1)"],
+							"post": [36.3656, 53.0336, -19.7904],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["19.1911+math.random(-1, 1)", "43.578+math.random(-1, 1)", "-21.5784+math.random(-1, 1)"],
+							"post": [19.1911, 43.578, -21.5784],
 							"lerp_mode": "catmullrom"
 						},
 						"2.125": {
@@ -2191,11 +2191,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.375": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"2.0": {
@@ -2354,11 +2354,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.375": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"2.0": {
@@ -2575,11 +2575,11 @@
 							"lerp_mode": "catmullrom"
 						},
 						"1.375": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"1.75": {
-							"post": ["math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)", "math.random(-0.1, 0.1)"],
+							"post": [0, 0, 0],
 							"lerp_mode": "catmullrom"
 						},
 						"2.0": {
