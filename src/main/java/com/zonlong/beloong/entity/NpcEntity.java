@@ -1756,10 +1756,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), state -> {
             NpcEntity npc = state.getAnimatable();
             if (npc.hasActiveEmote()) {
-                // 让位：本控制器这一帧不写任何骨骼，全身交给 emote 控制器。
-                // 表情清空/播完后这里不再命中 ⇒ 下一帧自动重选 idle/fly
-                // —— **没有任何"恢复原动画"的代码**，这是刻意的（见设计文档 §2.3）。
-                state.getController().stop();
+                // 表情接管全身。交回时即使仍选中同一条基础动画，也要重新建立过渡。
+                state.getController().forceAnimationReset();
                 return PlayState.STOP;
             }
             RawAnimation posed = posedAnimations.get(npc.state());
@@ -1785,8 +1783,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 state.getController().forceAnimationReset();
                 return PlayState.STOP;
             }
+            boolean manualAttack = npc.blendsBackAfterAttack() && name.equals(npc.attackAnimationName());
             if (!name.equals(npc.emoteSeen)) {
-                // 换了一条表情：重置本地状态，并把计时起点钉在**当前 tick**上。
+                // 同步通知也会清空 emoteSeen。两次同步之间若没有渲染帧，同名重播仍须重置 GeckoLib。
+                state.getController().forceAnimationReset();
+                state.getController().transitionLength(manualAttack
+                        ? NpcAttackAnimationController.ENTRY_TICKS : npc.animationTransitionTicks());
                 npc.emoteSeen = name;
                 npc.emoteDone = false;
                 npc.emoteStartTick = npc.tickCount;
@@ -1798,25 +1800,25 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 return PlayState.STOP;
             }
 
-            // ★ 一次性表情 ⇒ 把"长度"申报给服务端（服务端据此到期把 DATA_EMOTE 清回 ""）。
+            double playbackTicks = animation.length();
+            if (manualAttack) {
+                // 手动攻击也要播完整条动画，预留入场过渡及渲染时钟起表的一刻。
+                playbackTicks += NpcAttackAnimationController.ENTRY_TICKS + 1;
+            }
+
+            // ★ 一次性表情 ⇒ 把播放时长申报给服务端（服务端据此到期把 DATA_EMOTE 清回 ""）。
             //   位置有讲究（详见 NpcEmoteDurationPayload 的类注释）：
             //     ① 必须在 find **成功之后** —— 只有查到资产才知道"是不是一次性""多长"；
             //        放在它之前的话，资源未加载时会**静默永不申报**；
             //     ② LOOP 姿态**根本不申报** ⇒ sit / dance 永远不会被清除（刻意保护"它坐在那里"）。
             //   emoteReported 守卫是必须的：本谓词**每帧**都跑，没有它就会每秒发 60 个包。
             if (animation.loopType() != Animation.LoopType.LOOP && !name.equals(npc.emoteReported)) {
-                // ⚠️ length() 返回的是 **double**（单位 tick，= animation_length × 20d，见上面那句的说明），
-                //    而载荷要 int。用 ceil 而不是强转/round：控制器判定"播完"用的是
-                //    `tickCount - emoteStartTick >= animation.length()` ⇒ **实际播放时长正是 ceil(length)**
-                //    （120.4 会在第 121 tick 才停）⇒ 这样服务端的到期时刻与客户端真正停下的那一 tick 对齐。
-                //    ⚠️ 两个长度边界（length() 为 0 或 Double.MAX_VALUE 哨兵）见
-                //       NpcEmoteDurationPayload 的类注释 —— 当前 15 条资产全带 animation_length ⇒ 不可达。
-                int ticks = (int) Math.ceil(animation.length());
                 // ⚠️ 这里是**渲染路径**，异常冒出去会一路到渲染循环 ⇒ 必须自己接住。
                 //    **刻意不重试**：本谓词每帧都跑，重试会把日志刷成每秒 60 条。
                 //    申报是 best-effort —— 失败只是退化成"修复前的行为"（这条一次性表情
                 //    仍会在重新追踪时重播一次），不会有更糟的后果，所以一条 WARN 足够定位。
                 try {
+                    int ticks = (int) Math.ceil(playbackTicks);
                     PacketDistributor.sendToServer(new NpcEmoteDurationPayload(npc.getId(), name, ticks));
                 } catch (Throwable t) {
                     BeLoongCore.LOGGER.warn(
@@ -1830,23 +1832,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             if (animation.loopType() == Animation.LoopType.LOOP) {
                 return state.setAndContinue(RawAnimation.begin().thenLoop(name));
             }
-            // 非循环（play_once / hold_on_last_frame / 自定义）⇒ 一次性：
-            // 播满"动画自身长度"就本地收工，回落到状态动画。
-            // ⚠️ 判据必须用**自记的 tick 计时**，绝不能用 state.getAnimationTick()：
-            //    后者是**全局动画时钟**（GeoModel.java:217 赋的是 this.animTime），
-            //    拿它去比长度会立刻判成"播完"。
-            // 长度单位是 tick（BakedAnimationsAdapter.java:59：animation_length * 20d）。
-            if (npc.tickCount - npc.emoteStartTick >= animation.length()) {
-                // ⚠️ 收工：**照常写这一帧的骨骼**，不要 return STOP！
-                // 理由：main 注册在前，本帧已经跑过（那时 emoteDone 还是 false ⇒ 它让位了）。
-                // 若这里也 STOP，则该帧**没有任何控制器写骨骼** ⇒ GeckoLib 的复位分支会把
-                // 全部骨骼吸附到初始快照（AnimationProcessor.java:174-176，配合 :217,236-237
-                // 每帧清标记 ⇒ percentageReset = 1）⇒ 表现为"收工瞬间整具模型闪一下"。
-                // 照常 setAndContinue 就没有这个空档，下一帧 main 自然接管。
+            // 一次性表情由本地 tick 计时交回基础动作。GeckoLib 的渲染时钟可能先到末帧。
+            if (npc.tickCount - npc.emoteStartTick >= playbackTicks) {
                 npc.emoteDone = true;
-                return state.setAndContinue(RawAnimation.begin().thenPlay(name));
             }
-            return state.setAndContinue(RawAnimation.begin().thenPlay(name));
+            // main 在本帧已经让位。保留末帧直到下一帧交接，避免两个控制器都停止写入骨骼。
+            return state.setAndContinue(RawAnimation.begin().thenPlayAndHold(name));
         }));
 
         // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
