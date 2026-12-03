@@ -21,19 +21,30 @@ import java.util.Map;
 /** 单段 NPC 挥击。最后求值，才能用前面控制器在同一帧写入的姿态收招。 */
 public final class NpcAttackAnimationController extends AnimationController<NpcEntity> {
     private static final int ENTRY_TICKS = 1;
-    private static final int RECOVERY_TICKS = 4;
+    private static final int FALLBACK_BLEND_TICKS = 4;
+    private static final int RECOVERY_BLEND_TICKS = 2;
+    // 原版近战间隔 20 刻，另外留出起手、换段和下一击前的空档。
+    private static final int CLIP_BUDGET_TICKS = 17;
 
     private final String triggerName;
     private final String animationName;
+    private final String recoveryName;
+    private final RawAnimation attackOnly;
+    private final RawAnimation attackWithRecovery;
     private final Map<String, RotationDelta> recoveryRotations = new HashMap<>();
     private int pendingSwingTick = -1;
     private boolean playing;
+    private double recoverySpeed = 1;
 
     public NpcAttackAnimationController(NpcEntity npc, String triggerName, String animationName) {
         super(npc, "attack", ENTRY_TICKS, state -> PlayState.STOP);
         this.triggerName = triggerName;
         this.animationName = animationName;
-        this.triggerableAnim(triggerName, RawAnimation.begin().thenPlayAndHold(animationName));
+        this.recoveryName = animationName + "_reset";
+        this.attackOnly = RawAnimation.begin().thenPlayAndHold(animationName);
+        this.attackWithRecovery = RawAnimation.begin().then(animationName, Animation.LoopType.PLAY_ONCE)
+                .thenPlayAndHold(this.recoveryName);
+        this.setAnimationSpeedHandler(ignored -> this.isRecoveryStage() ? this.recoverySpeed : 1);
     }
 
     @Override
@@ -54,11 +65,7 @@ public final class NpcAttackAnimationController extends AnimationController<NpcE
             this.pendingSwingTick = -1;
             this.finishAttack();
 
-            // 视野外收到的挥手可能已经结束，重新进入视野时跳过已过期的一击。
-            Animation attack = model.getAnimation(this.animatable, this.animationName);
-            if (attack != null && ticksSinceSwing < ENTRY_TICKS + attack.length() + RECOVERY_TICKS) {
-                this.playing = super.tryTriggerAnimation(this.triggerName);
-            }
+            this.beginAttack(model, ticksSinceSwing);
         }
 
         if (!this.playing) {
@@ -66,20 +73,61 @@ public final class NpcAttackAnimationController extends AnimationController<NpcE
             return;
         }
 
+        // 收招首帧由素材对齐挥击末帧。跳过 GeckoLib 的额外换段过渡，避免重用起手的骨骼快照。
+        this.transitionLength(this.isRecoveryStage() ? 0 : ENTRY_TICKS);
         super.process(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
         if (this.getAnimationState() == State.STOPPED) {
             this.finishAttack();
+            return;
+        }
+
+        double progress;
+        if (this.isRecoveryStage()) {
+            double duration = this.getCurrentAnimation().animation().length() / this.recoverySpeed;
+            double blendDuration = Math.min(duration, RECOVERY_BLEND_TICKS);
+            progress = (seekTime - this.tickOffset - duration + blendDuration) / blendDuration;
         } else if (this.getAnimationState() == State.PAUSED) {
             double elapsed = seekTime - this.tickOffset - this.getCurrentAnimation().animation().length();
-            double progress = Mth.clamp(elapsed / RECOVERY_TICKS, 0, 1);
-            if (progress > 0) {
-                double weight = progress * progress * (3 - 2 * progress);
-                this.getBoneAnimationQueues().values().forEach(queue -> this.blendToBasePose(queue, weight));
-            }
-            if (progress >= 1) {
-                this.finishAttack();
-            }
+            progress = elapsed / FALLBACK_BLEND_TICKS;
+        } else {
+            return;
         }
+
+        if (progress > 0) {
+            double amount = Math.min(progress, 1);
+            double weight = amount * amount * (3 - 2 * amount);
+            this.getBoneAnimationQueues().values().forEach(queue -> this.blendToBasePose(queue, weight));
+        }
+        if (progress >= 1) {
+            this.finishAttack();
+        }
+    }
+
+    private void beginAttack(GeoModel<NpcEntity> model, int ticksSinceSwing) {
+        Animation attack = model.getAnimation(this.animatable, this.animationName);
+        if (attack == null) {
+            return;
+        }
+
+        Animation recovery = model.getAnimation(this.animatable, this.recoveryName);
+        boolean hasRecovery = recovery != null && recovery.length() > 0;
+        double tailDuration = FALLBACK_BLEND_TICKS;
+        if (hasRecovery) {
+            double budget = Math.max(1, CLIP_BUDGET_TICKS - attack.length());
+            this.recoverySpeed = Math.max(1, recovery.length() / budget);
+            tailDuration = 1 + recovery.length() / this.recoverySpeed;
+        }
+
+        // 未渲染的 NPC 也会收到挥手事件。回到视野时跳过已结束的一击。
+        if (ticksSinceSwing < ENTRY_TICKS + attack.length() + tailDuration) {
+            this.triggerableAnim(this.triggerName, hasRecovery ? this.attackWithRecovery : this.attackOnly);
+            this.playing = super.tryTriggerAnimation(this.triggerName);
+        }
+    }
+
+    private boolean isRecoveryStage() {
+        var animation = this.getCurrentAnimation();
+        return animation != null && this.recoveryName.equals(animation.animation().name());
     }
 
     private void finishAttack() {
