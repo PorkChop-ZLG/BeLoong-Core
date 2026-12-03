@@ -9,6 +9,8 @@ import com.zonlong.beloong.Config;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -21,6 +23,8 @@ import java.util.UUID;
 public final class BeloongWaterContactHandler {
 
     private static final String ALTAR_COOLDOWN = "dragonsurvival.gui.message.altar_cooldown";
+    private static final int WATER_BREATHING_DURATION_TICKS = 60;
+    private static final int WATER_BREATHING_REFRESH_TICKS = 20;
 
     private final BeloongWaterContactTracker contactTracker = new BeloongWaterContactTracker();
     private final BeloongWaterTriggerCooldown triggerCooldown = new BeloongWaterTriggerCooldown();
@@ -38,29 +42,39 @@ public final class BeloongWaterContactHandler {
             return;
         }
 
-        // 方块坐标未变化时跳过扫描，避免静止状态下每 tick 全量扫描
+        UUID playerId = player.getUUID();
         BlockPos currentPos = player.blockPosition();
-        BlockPos lastPos = lastScannedPositions.get(player.getUUID());
-        if (currentPos.equals(lastPos)) {
+        boolean positionChanged = !currentPos.equals(lastScannedPositions.get(playerId));
+
+        // 静止时也要续期水下呼吸。祭坛仍然只在方块坐标变化时检查入水。
+        MobEffectInstance waterBreathing = player.getEffect(MobEffects.WATER_BREATHING);
+        boolean needsWaterBreathing = waterBreathing == null
+                || waterBreathing.endsWithin(WATER_BREATHING_REFRESH_TICKS);
+        if (!positionChanged && !needsWaterBreathing) {
             return;
         }
-        lastScannedPositions.put(player.getUUID(), currentPos);
+        if (positionChanged) {
+            lastScannedPositions.put(playerId, currentPos);
+        }
 
         boolean touching = player.isAlive()
                 && !player.isRemoved()
                 && BeloongWaterContactDetector.isTouching(player);
-        if (!contactTracker.update(player.getUUID(), touching)) {
+        if (touching && needsWaterBreathing) {
+            player.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING, WATER_BREATHING_DURATION_TICKS));
+        }
+        if (!positionChanged || !contactTracker.update(playerId, touching)) {
             return;
         }
 
         long currentTick = player.getServer().getTickCount();
         int cooldownTicks = Config.BeloongWater.triggerCooldownTicks.get();
-        if (!triggerCooldown.isReady(player.getUUID(), currentTick, cooldownTicks)) {
+        if (!triggerCooldown.isReady(playerId, currentTick, cooldownTicks)) {
             return;
         }
 
         if (openDragonAltar(player)) {
-            triggerCooldown.recordTrigger(player.getUUID(), currentTick);
+            triggerCooldown.recordTrigger(playerId, currentTick);
         }
     }
 
