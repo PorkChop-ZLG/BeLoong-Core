@@ -18,7 +18,7 @@ import java.util.Map;
  *
  * <h2>它修的是什么</h2>
  * {@code DATA_EMOTE} 是**同步字段**，语义是"**当前**表情"；但"播完了没有"原先只记在
- * 客户端的瞬态字段上（{@code emoteDone} / {@code emoteSeen} / {@code emoteStartTick}），
+ * 客户端的播放状态上，
  * 而**客户端的实体实例会重建**（走出追踪半径、换维度、断线重连、别人中途加入）
  * ⇒ 新实例看到字段里还留着一条一次性表情名 ⇒ **从头再播一遍**。
  * 表现就是"玩家走远再回来，末又演了一遍登场动画，但没有运镜"。
@@ -42,7 +42,7 @@ import java.util.Map;
  * <ol>
  *   <li>{@link NpcEntity#setEmote} 会调 {@link #cancel} —— **换了表情就作废旧计划**，
  *       保证旧计划绝不会清掉新表情；</li>
- *   <li>到期时还要**再比对一次名字**（{@link Entry#name()} vs {@code npc.emote()}）——
+ *   <li>到期时还要**再比对表情名和播放序号**，
  *       不一致就只丢计划、不动字段。</li>
  * </ol>
  *
@@ -60,7 +60,7 @@ public final class NpcEmoteExpiryHandler {
     private static final Map<NpcEntity, Entry> PENDING = new HashMap<>();
 
     /** 一条待清计划：要清的那条名字 + 到期时刻（绝对 gameTime）。 */
-    private record Entry(String name, long deadline) {
+    private record Entry(String name, int revision, long deadline) {
     }
 
     /**
@@ -82,10 +82,11 @@ public final class NpcEmoteExpiryHandler {
      *
      * @param npc      目标 NPC（服务端实例）
      * @param name     申报的那条表情名；到期时会与 {@code npc.emote()} 再比对一次
+     * @param revision 本次播放的同步序号
      * @param deadline 到期时刻，单位 tick，与 {@code npc.level().getGameTime()} 同一时基
      */
-    public static void schedule(NpcEntity npc, String name, long deadline) {
-        PENDING.put(npc, new Entry(name, deadline));
+    public static void schedule(NpcEntity npc, String name, int revision, long deadline) {
+        PENDING.put(npc, new Entry(name, revision, deadline));
         // 这一行是实机验收第 1 项的唯一可观测点：字段本身在游戏里看不到。
         BeLoongCore.LOGGER.info(
                 "[BeLoong] emote '{}' on {} will be cleared in {} ticks",
@@ -135,7 +136,7 @@ public final class NpcEmoteExpiryHandler {
                 continue;
             }
             PENDING.remove(npc);
-            if (npc.emote().equals(entry.name())) {
+            if (npc.emoteRevision() == entry.revision() && npc.emote().equals(entry.name())) {
                 npc.clearEmote();
                 // ★ 这一行是"修复真的生效"的**唯一直接证据** —— 清除本身不会引发任何其它日志。
                 //   它与 schedule() 那条配对（"will be cleared in N ticks" → "cleared"），

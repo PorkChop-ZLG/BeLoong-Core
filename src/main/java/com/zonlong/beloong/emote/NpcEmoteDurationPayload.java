@@ -15,8 +15,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * 「这条一次性表情我起表了，它的长度是 N tick」（客户端 → 服务端）。
  * <p>
- * <b>为什么必须由客户端申报长度</b>：动画名、长度、循环类型<b>全都是客户端的资产数据</b>
- * （见 {@code NpcEntity} 表情控制器那段注释"全部判断都在客户端做"），
+ * <b>为什么必须由客户端申报长度</b>：动画长度和循环类型由客户端读取动画资源，
  * 服务端<b>无从知道</b>一条表情要播多久。所以这里由客户端把"结论"送过来 ——
  * 服务端仍然不解析资产，只是照着这个数字记一条到期计划。
  *
@@ -26,12 +25,12 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * 此后任何客户端重建实体实例（走远回来 / 换维度 / 断线重连 / 别人中途加入）看到的都是空名字 ⇒ 不再重播。
  *
  * <h2>⚠️ 到期时刻算的是 {@code emoteSetAt + duration}，不是 {@code now + duration}</h2>
- * 客户端在**每次重新追踪**时都会再申报一次（初始实体数据包也会让它清瞬态、重新起表）。
+ * 客户端在**每次重新追踪**时都会再申报一次（新客户端实体会重新读取播放序号）。
  * 用 {@code now} 的话，玩家在末旁边来回走就会把清除时刻**无限推后 ⇒ 永远清不掉**，
  * 且实机表现是"时好时坏"、极难察觉。见 {@link NpcEntity#emoteSetAt()}。
  *
  * <h2>受理范围与校验（用户 2026-10-13 裁定）</h2>
- * <b>任何 {@link NpcEntity} 都受理</b>，只校验"实体 + 名字"两项 —— 这样公共锚点上的一次性表情
+ * <b>任何 {@link NpcEntity} 都受理</b>，校验实体、名字和播放序号。公共锚点上的一次性表情
  * 也一并修好、没有特例。**已接受**的代价：改装过的客户端可以谎报一个长度，
  * 去**提前清掉某个共享 NPC 的表情**（例如让末提前站起来）—— 纯观感，无存档或数据影响，
  * 且名字必须报对。**因此这里不做防伪栅栏**，只做"无效输入不产生行为"。
@@ -51,7 +50,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * <ol>
  *   <li>调用者不是 {@link ServerPlayer} ⇒ 丢（不该发生）；</li>
  *   <li>那个网络 id 在玩家所在维度找不到、或不是 {@link NpcEntity} ⇒ 丢（实体已卸载/消失/伪造）；</li>
- *   <li>当前表情名与申报的不一致 ⇒ 丢 —— <b>名字校验</b>。玩家在这几 tick 内换了表情是正常竞态，
+ *   <li>表情名或播放序号与申报不一致 ⇒ 丢。玩家在这几 tick 内换了表情或重播是正常竞态，
  *       <b>刻意不报 WARN</b>（报了就是噪声）；</li>
  *   <li>{@code durationTicks <= 0} ⇒ 丢 —— <b>无效输入</b>，不是防伪栅栏。
  *       资产里最短的动画也是 1 tick，"长度 0"在数据上不存在；放它过去会变成"立刻清除"。</li>
@@ -71,19 +70,20 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  *
  * @param entityId      那只 NPC 的**网络 id**（服务端据此拿回实体）
  * @param emoteName     申报的那条表情名（服务端会与 {@code npc.emote()} 比对）
- * @param durationTicks 这条动画的长度（tick），来自客户端的 {@code Animation#length()}
+ * @param revision      申报对应的播放序号（同名重播也会变化）
+ * @param durationTicks 客户端申报的播放时长（tick）
  */
-public record NpcEmoteDurationPayload(int entityId, String emoteName, int durationTicks)
+public record NpcEmoteDurationPayload(int entityId, String emoteName, int revision, int durationTicks)
         implements CustomPacketPayload {
 
     public static final Type<NpcEmoteDurationPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_emote_duration"));
 
-    /** 两个 {@code VAR_INT} + 一个 UTF-8 串，无分支、无查表 ⇒ 全函数。 */
     public static final StreamCodec<RegistryFriendlyByteBuf, NpcEmoteDurationPayload> STREAM_CODEC =
             StreamCodec.composite(
                     ByteBufCodecs.VAR_INT, NpcEmoteDurationPayload::entityId,
                     ByteBufCodecs.STRING_UTF8, NpcEmoteDurationPayload::emoteName,
+                    ByteBufCodecs.VAR_INT, NpcEmoteDurationPayload::revision,
                     ByteBufCodecs.VAR_INT, NpcEmoteDurationPayload::durationTicks,
                     NpcEmoteDurationPayload::new
             ).mapStream(buf -> (ByteBuf) buf);
@@ -107,8 +107,8 @@ public record NpcEmoteDurationPayload(int entityId, String emoteName, int durati
         if (!(entity instanceof NpcEntity npc)) {
             return;
         }
-        // 名字校验：这几 tick 内玩家可能已经换了表情。正常竞态 ⇒ 静默。
-        if (!npc.emote().equals(payload.emoteName())) {
+        // 旧播放的申报不能给同名新播放安排到期。
+        if (npc.emoteRevision() != payload.revision() || !npc.emote().equals(payload.emoteName())) {
             return;
         }
         // 无效输入（不是防伪栅栏）：数据里不存在长度为 0 的动画。
@@ -119,6 +119,6 @@ public record NpcEmoteDurationPayload(int entityId, String emoteName, int durati
         // ★ 用 emoteSetAt（服务端自己记的"最后要求播它的时刻"），**不是 now** ——
         //   重新追踪会引发重复申报，用 now 会把清除无限推后。见类注释。
         long deadline = npc.emoteSetAt() + (long) payload.durationTicks();
-        NpcEmoteExpiryHandler.schedule(npc, payload.emoteName(), deadline);
+        NpcEmoteExpiryHandler.schedule(npc, payload.emoteName(), payload.revision(), deadline);
     }
 }

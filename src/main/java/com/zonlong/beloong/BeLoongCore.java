@@ -3,7 +3,6 @@ package com.zonlong.beloong;
 import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.dialogue.LastDialogueNpc;
 import com.mojang.logging.LogUtils;
-import com.zonlong.beloong.command.MynpcCommand;
 import com.zonlong.beloong.ability.LifeHealInterruptHandler;
 import com.zonlong.beloong.command.RouteCommand;
 import com.zonlong.beloong.block.HellGateKeyWatcher;
@@ -217,7 +216,7 @@ public class BeLoongCore {
                 NpcDialogueReplyPayload::handleServer);
         // NPC 一次性表情的时长申报（同样是 playToServer）：服务端据此到期清 DATA_EMOTE。
         // 长度是**客户端资产数据**，服务端无从知道 ⇒ 只能由客户端把结论送过来。
-        registrar.playToServer(
+        registrar.versioned("2").playToServer(
                 NpcEmoteDurationPayload.TYPE,
                 NpcEmoteDurationPayload.STREAM_CODEC,
                 NpcEmoteDurationPayload::handleServer);
@@ -302,11 +301,9 @@ public class BeLoongCore {
      */
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
-        NpcCommand.register(event.getDispatcher());
+        NpcCommand.register(event.getDispatcher(), event.getBuildContext());
         CgCommand.register(event.getDispatcher());
         RouteCommand.register(event.getDispatcher());   // 按玩家定位的路线指派（ChatBox 选项调用）
-        // 玩家作用域：目标是"归属执行者、且类型匹配"的那只 NPC（ChatBox 选项调用；不依赖对话历史 —— 见类注释）
-        MynpcCommand.register(event.getDispatcher(), event.getBuildContext());
         EssenceCommand.register(event.getDispatcher(), event.getBuildContext());   // 技能注入主手魔源
         CleanDeadCommand.register(event.getDispatcher());                          // 清理假死尸体（全维度、仅执行时扫描）
     }

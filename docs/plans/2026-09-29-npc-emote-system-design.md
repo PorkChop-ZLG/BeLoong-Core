@@ -1,5 +1,7 @@
 # NPC 表情播放系统 设计文档
 
+> **2026-12-03 更新**：现行命令使用 `state fly`。旧存档中的 `flying` 仍可读取。本文保留当时的代码和验收记录。
+
 **日期：** 2026-09-29
 **状态：** 已批准（brainstorming 五阶段完成，用户逐节确认）
 **采用路径：** A. 双控制器 + 后注册覆盖（DragonSurvival 的做法）
@@ -135,7 +137,7 @@ LoopType HOLD_ON_LAST_FRAME = register("hold_on_last_frame", (animatable, contro
 
 | 轴 | 设定 | 反面 | 落盘 |
 |---|---|---|---|
-| 状态 | `state <t> idle\|flying` | —（`reset` 回 idle） | ✅ |
+| 状态 | `state <t> idle\|fly` | —（`reset` 回 idle） | ✅ |
 | 移动 | `move <t> <pos>` | `stop <t>` | ❌ 瞬态 |
 | 攻击 | `attack <t> <victim>` | `attack <t> stop` | ❌ 瞬态 |
 | **表情** | **`play <t> <动画名>`** | **`play <t> stop`** | ❌ **不落盘** |
@@ -150,7 +152,7 @@ LoopType HOLD_ON_LAST_FRAME = register("hold_on_last_frame", (animatable, contro
 ### 3.2 指令面
 
 ```
-/beloong npc <targets> state <state>        ← idle | flying（只剩两态）
+/beloong npc <targets> state <state>        ← idle | fly（只剩两态）
 /beloong npc <targets> move <pos>
 /beloong npc <targets> stop
 /beloong npc <targets> attack <victim>
@@ -364,7 +366,7 @@ LoopType HOLD_ON_LAST_FRAME = register("hold_on_last_frame", (animatable, contro
 | 3 | `play attack` | **打一遍后自动回到** idle/walk（D1 时间判定） |
 | 4 | `play descend` | 11.25 秒后自动回落 |
 | 5 | idle 态 `play fly` | 跨状态播放成立（R4） |
-| 6 | `state flying` + `play sit` | **表情被清掉**（新 D3），且 `state` 重复下发同样清 |
+| 6 | `state fly` + `play sit` | **表情被清掉**（新 D3），且 `state` 重复下发同样清 |
 | 7 | `move` + `play sit` | **表情被清掉**（新 D3）；若在 `move` 之后再 `play sit`，才是"坐着滑行" |
 | 8 | `play stop` | 立刻回落，过渡自然 |
 | 9 | `reset` | 同时清掉移动 + 攻击 + 状态 + 表情 |

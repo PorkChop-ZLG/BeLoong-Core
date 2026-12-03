@@ -21,7 +21,7 @@ root → 1_0 → 1_1 → 2_0 → 2_1 → 3_0 → 3_1 → 4_1 → 5_1
 | 缩短租约 | 改 `data/beloong/beloong/npc_story/mo.json` 的 `lease.ticks`：<br>• 60 秒 = `1200` · 5 分钟 = `6000`<br>⚠️ **不要小于 120**（登场 CG 的时长）—— 那会触发一个已知遗留问题（见 §四）|
 | 缩短开场等待 | 配置 `npcStory.prologueDelaySeconds`（缺省 5 秒）|
 | 加速对账 | 对账间隔配置（缺省 100 tick = 5 秒）—— 想快就调小 |
-| 备用命令 | `/beloong npc debug`（调试视角）· `/advancement grant|revoke @s only <id>` |
+| 备用命令 | `/beloong npcdebug`（调试视角）· `/advancement grant|revoke @s only <id>` |
 | ⚠️ 数据红线 | `mo.json` 的 `dimension{}` **只能有 `host`** —— 写上 `enforce`/`grace_ticks`/`warn_*` 会被**整文件拒绝**（日志点名）；链中间的文件（如 `1_1.json`）**不要删**（已知遗留，见 §四）|
 
 ---
@@ -83,7 +83,7 @@ root → 1_0 → 1_1 → 2_0 → 2_1 → 3_0 → 3_1 → 4_1 → 5_1
 | ⑧ | **通关回收** | 走完 `2_0` → `2_1` | `mo.json` 现为 `keep_after_finish: true` ⇒ 分身**保留**，**不该**有 `reason: finished`；若你把它改成 `false` ⇒ 应有 `(reason: finished, progress revoked: false)`，且玩家在原处看到的是**空场**（锚点不再显示，这是设计 D8）|
 | ⑨ | **退出清理**（可选） | 把 `lease.clear_on_logout` 设为 `true` ⇒ 下线 | `(reason: logout, progress revoked: <未通关为 true>)`—— `mo.json` 缺省是 `false`，所以默认**不该**有这条 |
 | ⑩ | **多人并发 + 客户端索引污染（C1 回归）** | 单机/局域网开**两个**客户端，两人各走一段剧情 | 日志里**不该**出现 `ConcurrentModificationException`；且两人的分身都能被各自看到、租约都能正常到期清理（C1 修之前，单机下客户端线程会把服务端索引条目删掉 ⇒ 租约清理静默失效）|
-| ⑪ | **调试视角** | `/beloong npc debug` 开/关 | 开启后能看到**锚点**与**所有人的分身**；但**别人的分身点不动**（交互闸门不变）；关掉后恢复 |
+| ⑪ | **调试视角** | `/beloong npcdebug` 开/关 | 开启后能看到**锚点**与**所有人的分身**；但**别人的分身点不动**（交互闸门不变）；关掉后恢复 |
 
 ---
 

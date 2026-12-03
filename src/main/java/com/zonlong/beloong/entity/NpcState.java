@@ -54,7 +54,7 @@ import java.util.function.IntFunction;
  *   <tr><td>{@link #byNameLenient(String)}</td><td>实体存档 NBT</td><td>回落 {@link #IDLE}</td>
  *       <td>旧存档 / 降级 / 玩家手改存档都会出现对不上的名字，崩掉等于坏档</td></tr>
  *   <tr><td>{@link #byNameStrict(String)}</td><td><b>指令参数</b></td><td><b>返回空 ⇒ 调用方报错</b></td>
- *       <td>玩家把 {@code flying} 敲成 {@code fliing} 时，静默变成"待机"会让他以为命令成功了</td></tr>
+ *       <td>状态名拼错时必须提示玩家，不能静默切到待机</td></tr>
  *   <tr><td>{@code getSerializedName()}</td><td>写存档 / 显示</td><td>—</td>
  *       <td>写<b>名字</b>而不是 ordinal：枚举顺序将来变了也不会把旧存档读错</td></tr>
  * </table>
@@ -72,7 +72,7 @@ public enum NpcState implements StringRepresentable {
     IDLE("idle", 0),
 
     /** 飞行模式：换飞行导航与移动控制、关重力、原地悬停（**不起飞**）。 */
-    FLYING("flying", 1);
+    FLYING("fly", 1);
 
     private static final StringRepresentable.EnumCodec<NpcState> CODEC =
             StringRepresentable.fromEnum(NpcState::values);
@@ -126,6 +126,10 @@ public enum NpcState implements StringRepresentable {
      * ⚠️ 不要拿它去校验指令参数，理由同上。
      */
     public static NpcState byNameLenient(@Nullable String name) {
+        // 旧存档使用 flying；新存档、指令和补全统一使用 fly。
+        if ("flying".equals(name)) {
+            return FLYING;
+        }
         return CODEC.byName(name, IDLE);
     }
 

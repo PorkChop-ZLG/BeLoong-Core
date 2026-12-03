@@ -24,8 +24,7 @@ import java.util.UUID;
  * **每个追踪周期、对范围内每个玩家**都会被调用，不能每次去读 NBT。
  * 缓存由登录/登出事件维护：登录时按存档值装载、登出时清掉（避免 UUID 残留）。
  *
- * <p>⚠️ 用户 2026-10-14 裁定：**不加权限检查**（任何玩家都能开）—— 它只影响"看得见什么"，
- * 不影响任何实体状态或交互。
+ * <p>命令 {@code /beloong npcdebug} 沿用 {@code /beloong} 的 OP 2 级权限，仅切换执行玩家的视角。
  */
 public final class NpcDebugView {
 

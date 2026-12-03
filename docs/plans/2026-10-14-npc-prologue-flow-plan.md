@@ -80,7 +80,7 @@
 - 注释写明"debug 有意打破'任一玩家眼里恰好一个'的不变量，是调试工具"。
 **Verification:** `stage_invariants.py`/`route_invariants.py` 全绿；实机见验收 5/6。
 
-### T10 `beloong npc debug` 子命令
+### T10 `beloong npcdebug` 子命令
 **Files:** Modify `src/main/java/com/zonlong/beloong/command/NpcCommand.java`（+ 语言键）
 **Steps:** 新增 `debug` 字面量，**toggle** 执行者自己的开关；状态存 `player.getPersistentData()`
 （本仓库既有先例 `TeleportCooldown.java:41/46`）；**不加权限检查**（用户裁定）；给出中英反馈消息两键。
@@ -125,7 +125,7 @@
    **不应被传送回去**（序章不移动玩家）⇒ 宽限期过后进度被清（删分身 + 撤整条链）⇒ 玩家**自己走回龙宫** ⇒
    重新开场 + **重播登场 CG**（D1 期望 ✓）；
 4b. **完整重置（人在龙宫内）**：同样撤到 `root` 后 ⇒ 应**当场**重新开场（本就在维度里，无需任何传送）；
-5. `/beloong npc debug` 开 ⇒ 看得见**锚点**与**所有分身**、**点不动别人的分身**；关 ⇒ 恢复；
+5. `/beloong npcdebug` 开 ⇒ 看得见**锚点**与**所有分身**、**点不动别人的分身**；关 ⇒ 恢复；
 6. **开场前看不见锚点**（D8）；
 7. 回归：路线 / 表情 / 通关回收 / 租约 / 离线结算 一切照旧。
 
@@ -171,7 +171,7 @@
 | T7 CG 完成授予 `1_0` | ✅ | `CgAnimation#completionAdvancement`（只声明）+ `CgCompletionHandler`（计时/掉线补授）+ `play` 里 6 处结算 + `MoEntrance` 声明 |
 | T8 事件路径交出 CG | ✅ | `onAdvancementEarned` 只留"确保分身"；`ensureDouble` 改 static + 加 `ensureDoubleFor` |
 | T9 可见性 | ✅ | 调试视角短路 + **有剧情声明的锚点永不显示**；无剧情声明的 NPC（地黄龙）仍恒可见 |
-| T10 `beloong npc debug` | ✅ | `NpcDebugView`（内存缓存 + `getPersistentData()` 持久化）· 只改可见性不改交互 · 无权限检查 |
+| T10 `beloong npcdebug` | ✅ | `NpcDebugView`（内存缓存 + `getPersistentData()` 持久化）· 只改可见性不改交互 · OP 2 级权限 |
 | T11 守卫 | ✅ | stage：链插入 `1_0`、六条新断言、对话窗口三条、"CG 唯一播放者"改指序章；route ⑧：`root` 触发改 `impossible`、作废触发盒防呆、改指 `1_0` 防呆 |
 | T12 文档 | ✅ | 活文档新增 **§12.9 开场流程**（拓扑/流程/闸门/两条铁律/调试指令）|
 | T13 验证与提交 | ✅ | `gradlew build` ✓ · stage 131 PASS/0 FAIL ✓ · route 53 PASS/0 FAIL ✓ · cg PASS ✓ · 四个探针 GREEN ✓ · jar 重建并装机（4 个新件已在包内）|

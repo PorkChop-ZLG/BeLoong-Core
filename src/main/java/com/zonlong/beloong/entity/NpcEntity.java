@@ -397,6 +397,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final EntityDataAccessor<String> DATA_EMOTE =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> DATA_EMOTE_REVISION =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     /**
      * 移动指令的目标点；{@code null} = 没有移动指令。<b>地面与飞行共用同一套。</b>
@@ -517,6 +519,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 表情的默认值是空串 = 没有表情。它不落盘，但**必须**在这里定义：
         // 同步数据表是客户端读表情的唯一来源（见 DATA_EMOTE 的注释）。
         builder.define(DATA_EMOTE, "");
+        builder.define(DATA_EMOTE_REVISION, 0);
     }
 
     // ===================== 定义性语义 =====================
@@ -834,8 +837,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /**
      * 当前表情动画名，<b>空串表示没有表情</b>。双端可读。
      * <p>
-     * 有值时，{@link #registerControllers} 里的 {@code emote} 控制器会接管全身动画，
-     * {@code main} 控制器主动让位 —— 这就是"表情覆盖状态动画"的实现方式。
+     * 有值时，主控制器优先选择有效的表情；表情结束后在同一控制器内切换回基础动作。
      * <p>
      * ⚠️ 表情<b>只覆盖动画</b>，不干预移动与攻击（设计 D2）：所以"边走边播 sit"会呈现
      * "坐着滑行"，这是明确接受的代价。
@@ -844,12 +846,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.entityData.get(DATA_EMOTE);
     }
 
+    /** 当前表情指令的序号。每次同名重播也会产生一个新序号。 */
+    public int emoteRevision() {
+        return this.entityData.get(DATA_EMOTE_REVISION);
+    }
+
     /**
      * 服务端：**最后一次**把表情设成当前值的时刻（{@code gameTime}，单位 tick）。
      * <p>
      * <b>它存在的唯一理由是"让重复申报幂等"。</b>一次性表情的长度由客户端申报
      * （见 {@code NpcEmoteDurationPayload}），而客户端在**每次重新追踪**时都会再申报一次
-     * （初始实体数据包也会触发它清瞬态、重新起表）。若用"现在 + 长度"算到期，
+     * （新追踪的实体实例会重新识别当前播放序号）。若用"现在 + 长度"算到期，
      * 玩家在末旁边来回走就会把清除时刻**无限推后 ⇒ 永远清不掉**。
      * 改用"设置时刻 + 长度"，同一轮申报的结果**恒等**。
      * <p>
@@ -879,45 +886,16 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *   <li>作废该实体的待清计划（{@link NpcEmoteExpiryHandler#cancel}）——
      *       换了表情就绝不能按旧计划把**新**表情清掉。</li>
      * </ol>
-     * 为什么"每次都要做"：下面那次 {@code force = true} 的语义就是"**再播一次**"，同名也不例外
-     * ⇒ 每一次调用都必须拿到新的到期时刻。
+     * 每次指令都递增播放序号，以便客户端区分同名重播。
      */
     public void setEmote(String animationName) {
         if (this.level().isClientSide()) {
             return;
         }
-        // ⚠️ 必须走三参 set（force = true）：两参版在"值没变"时会短路、**不发同步包**
-        // （SynchedEntityData.java:81：`if (force || ObjectUtils.notEqual(value, dataitem.getValue()))`）。
-        // 而"再播一次同一条一次性表情"（play attack → 播完 → 再 play attack，
-        // 甚至 play attack → play stop → play attack）**正是值没变**的情形 ——
-        // 不 force 的话客户端收不到通知，表现是**指令报成功、却什么都没发生**。
-        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName, true);
-
-        // ★ 与上面那次 set 配套：记时刻 + 作废旧计划。顺序无所谓，但两件都必须在这里做
-        //   （放在别处就会漏掉某条 setEmote 的调用路径）。详见本方法 javadoc。
+        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName);
+        this.entityData.set(DATA_EMOTE_REVISION, this.emoteRevision() + 1);
         this.emoteSetAt = this.level().getGameTime();
         NpcEmoteExpiryHandler.cancel(this);
-    }
-
-    /**
-     * 同步数据变化时，把表情的**客户端瞬态状态**清成"从没见过这条表情"。
-     * <p>
-     * 这是"再播一次同名表情"能生效的另一半：服务端用 {@code force = true} 强制发包后，
-     * 客户端会**无条件**收到通知（{@code SynchedEntityData.assignValues} 对每个条目都调本方法、
-     * 不比较新旧值）⇒ 下一个谓词帧就会重新走一遍"换名"分支、重新钉计时起点。
-     * <p>
-     * 在服务端被调用也无害 —— 这四个字段只在客户端的谓词里被读。
-     */
-    @Override
-    public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
-        super.onSyncedDataUpdated(accessor);
-        if (DATA_EMOTE.equals(accessor)) {
-            this.emoteSeen = "";
-            this.emoteDone = false;
-            this.emoteStartTick = 0;
-            // 也清"申报过"的记账：服务端每次 setEmote（含同名重播）都该让客户端重新申报一次长度。
-            this.emoteReported = "";
-        }
     }
 
     /** 清除表情（等价于 {@code setEmote("")}）。{@code play … stop} 与 {@code reset} 都走它。 */
@@ -1678,60 +1656,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
-    // ===================== 表情的客户端瞬态状态（不同步、不落盘）=====================
-    // 这四个字段只被 emote 控制器在**客户端**读写，因此不进同步数据、也不进存档。
-    // 服务端只知道 DATA_EMOTE（那个名字），"播完了没有"只有客户端能判断
-    // —— 因为"这支动画有多长、是不是循环动画"都是**资产数据**（见 EmoteAnimationLookup）。
-
-    /**
-     * 攻击动画的**点播键** —— 只是 GeckoLib 里查表用的键，与动画**名字**无关
-     * （动画名由 {@link #attackAnimationName()} 给，默认 {@code "attack"}）。
-     */
+    /** 攻击动画的 GeckoLib 点播键。 */
     private static final String ATTACK_TRIGGER = "swing";
 
-    /** 上一次看到的 {@link #emote()} 值，用来检测"换了一条表情"。 */
-    private String emoteSeen = "";
-
-    /** 一次性表情是否已播完。置真后 {@code main} 控制器重新接管，表现即"回落到状态动画"。 */
+    // 客户端瞬态。一个播放序号只开始、申报一次。
+    private int observedEmoteRevision = -1;
+    private int emoteStartTick;
+    private boolean emoteReported;
     private boolean emoteDone;
 
-    /** 一次性表情的**计时起点**（单位 tick，取自 {@link #tickCount}）。 */
-    private int emoteStartTick;
-
     /**
-     * 已经向服务端**申报过长度**的那条表情名（空串 = 还没申报）。
-     * <p>
-     * 存在的唯一理由：{@code emote} 控制器谓词**每帧**都跑，而"申报长度"是**起表时做一次**的动作
-     * —— 没有这条守卫就会每秒发 60 个包。
-     * <p>
-     * 随 {@link #onSyncedDataUpdated} 一起被清 ⇒ 服务端每次 {@code setEmote}（含同名重播）
-     * 与每次**重新追踪**都会让本客户端重新申报一次；重复申报由服务端按
-     * {@code emoteSetAt + 长度} 幂等吸收（见 {@code NpcEmoteDurationPayload} 的类注释）。
-     */
-    private String emoteReported = "";
-
-    /**
-     * 主控制器：**按状态**选动画 —— 非待机状态播该状态那一条；待机时才走 idle/walk/run 三选一。
-     * <p>
-     * <b>{@code RawAnimation} 刻意在这里构建而不在构造函数里</b>：动画名来自**可覆写**方法
-     * （{@link #idleAnimationName()} / {@link #stateAnimationName(NpcState)}），
-     * 构造函数里调虚方法会踩"子类字段尚未初始化"的经典坑。
-     * 而 {@code registerControllers} 由 {@code AnimatableManager} **惰性**调用，那时子类早已构造完。
-     * <p>
-     * <b>为什么非待机状态要"整体替换"而不是"叠一层"</b>：横向飞行会让 {@code walkAnimation} 非零
-     * （{@code LivingEntity.java:2373-2376}：{@code includeHeight} 只决定是否把 Y 位移算进去，
-     * X/Z 照算）⇒ GeckoLib 的 {@code isMoving()} 会为真 ⇒ 不拦住的话腿会在空中走路。
-     * 改成状态分支后，这一条**不再是一条特判**，而是"非待机状态不走那一套"的自然结果。
-     * <p>
-     * <b>「跑」不是一种状态，而是「有额外移速加成」的表现</b>（用户裁定）：
-     * 判据是 {@code getAttributeValue(MOVEMENT_SPEED) > getAttributeBaseValue(MOVEMENT_SPEED)}
-     * —— 迅捷效果就是往这个属性挂修饰符（{@code MobEffect#addAttributeModifiers:166-174}），
-     * 属性值又会同步给客户端（{@code ClientboundUpdateAttributesPacket}），
-     * 因此**效果一生效自动切 run、一结束自动回 walk**，不需要状态机、也不需要网络包。
-     * 口径是"**任何**额外移动加成"（迅捷 / 信标 / 食物 / 其它模组的 modifier 都算），不只迅捷。
-     * <p>
-     * 移动判据用 GeckoLib 的 {@code isMoving()}（横向速度 ≥ 0.015/tick 且 {@code walkAnimation} 在动）。
-     * 它要求实体**真的在位移** —— 所以"原地转身/扭头"不算移动，仍播 idle。
+     * 主控制器在表情与基础姿态之间切换。攻击控制器最后求值，覆盖挥击涉及的骨骼。
      */
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
@@ -1747,22 +1682,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
         }
 
-        // ⚠️⚠️ 下面两个 add 的**顺序是承重结构，不要调换** ⚠️⚠️
-        // GeckoLib 按**注册顺序**遍历控制器（AnimationProcessor.java:80；保序表见
-        // AnimatableManager.java:202-208），而每个控制器对骨骼是**直接赋值**、不是累加
-        // （AnimationProcessor.java:107-131）⇒ 同一骨骼上**最后写入者覆盖前者**。
-        // "表情覆盖状态动画"因此由两件事**共同**实现：emote 注册在**后** + main 主动让位。
-        // 若把 emote 挪到前面，表现是「play 没反应」——表情会被状态动画盖掉。
         controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), state -> {
             NpcEntity npc = state.getAnimatable();
-            if (npc.hasActiveEmote()) {
-                // 表情接管全身。交回时即使仍选中同一条基础动画，也要重新建立过渡。
-                state.getController().forceAnimationReset();
-                return PlayState.STOP;
+            RawAnimation emote = npc.activeEmoteAnimation(state.getController());
+            if (emote != null) {
+                return state.setAndContinue(emote);
             }
+
+            // 同一帧直接选回基础姿态，表情到期、停止或缺失时都不留空档。
+            state.getController().transitionLength(npc.animationTransitionTicks());
             RawAnimation posed = posedAnimations.get(npc.state());
             if (posed != null) {
-                return state.setAndContinue(posed);      // 非待机：整体替换，不进下面那套
+                return state.setAndContinue(posed);
             }
             if (!state.isMoving()) {
                 return state.setAndContinue(idle);
@@ -1770,74 +1701,6 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             boolean speedBoosted = npc.getAttributeValue(Attributes.MOVEMENT_SPEED)
                     > npc.getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
             return state.setAndContinue(speedBoosted ? run : walk);
-        }));
-
-        // 表情控制器（顺序警告见上）。全部判断都在客户端做，因为动画名/长度/loop 类型都是资产数据。
-        controllers.add(new AnimationController<>(this, "emote", this.animationTransitionTicks(), state -> {
-            NpcEntity npc = state.getAnimatable();
-            String name = npc.emote();
-            if (name.isEmpty() || npc.emoteDone) {
-                // 顺手清掉 emoteSeen：万一同步通知因故没到（force 发包这条链路我们只有静态依据），
-                // 下次 play 同名时这里仍能凭"名字 != emoteSeen"重新起表。
-                npc.emoteSeen = "";
-                state.getController().forceAnimationReset();
-                return PlayState.STOP;
-            }
-            boolean manualAttack = npc.blendsBackAfterAttack() && name.equals(npc.attackAnimationName());
-            if (!name.equals(npc.emoteSeen)) {
-                // 同步通知也会清空 emoteSeen。两次同步之间若没有渲染帧，同名重播仍须重置 GeckoLib。
-                state.getController().forceAnimationReset();
-                state.getController().transitionLength(manualAttack
-                        ? NpcAttackAnimationController.ENTRY_TICKS : npc.animationTransitionTicks());
-                npc.emoteSeen = name;
-                npc.emoteDone = false;
-                npc.emoteStartTick = npc.tickCount;
-            }
-            Animation animation = EmoteAnimationLookup.find(npc, name);
-            if (animation == null) {
-                // 资产里没有这条动画（或名字拼错）：静默不播（设计 D4）。
-                // **不做负缓存** —— 下一帧还会再查，于是 F3+T 重载资源后能自愈。
-                return PlayState.STOP;
-            }
-
-            double playbackTicks = animation.length();
-            if (manualAttack) {
-                // 手动攻击也要播完整条动画，预留入场过渡及渲染时钟起表的一刻。
-                playbackTicks += NpcAttackAnimationController.ENTRY_TICKS + 1;
-            }
-
-            // ★ 一次性表情 ⇒ 把播放时长申报给服务端（服务端据此到期把 DATA_EMOTE 清回 ""）。
-            //   位置有讲究（详见 NpcEmoteDurationPayload 的类注释）：
-            //     ① 必须在 find **成功之后** —— 只有查到资产才知道"是不是一次性""多长"；
-            //        放在它之前的话，资源未加载时会**静默永不申报**；
-            //     ② LOOP 姿态**根本不申报** ⇒ sit / dance 永远不会被清除（刻意保护"它坐在那里"）。
-            //   emoteReported 守卫是必须的：本谓词**每帧**都跑，没有它就会每秒发 60 个包。
-            if (animation.loopType() != Animation.LoopType.LOOP && !name.equals(npc.emoteReported)) {
-                // ⚠️ 这里是**渲染路径**，异常冒出去会一路到渲染循环 ⇒ 必须自己接住。
-                //    **刻意不重试**：本谓词每帧都跑，重试会把日志刷成每秒 60 条。
-                //    申报是 best-effort —— 失败只是退化成"修复前的行为"（这条一次性表情
-                //    仍会在重新追踪时重播一次），不会有更糟的后果，所以一条 WARN 足够定位。
-                try {
-                    int ticks = (int) Math.ceil(playbackTicks);
-                    PacketDistributor.sendToServer(new NpcEmoteDurationPayload(npc.getId(), name, ticks));
-                } catch (Throwable t) {
-                    BeLoongCore.LOGGER.warn(
-                            "[BeLoong] failed to report the duration of emote '{}' on {}: {}",
-                            name, npc.getType(), t.toString());
-                }
-                // 无论成败都记账 ⇒ 同一条表情只申报一次（不重试、不刷屏）。
-                npc.emoteReported = name;
-            }
-
-            if (animation.loopType() == Animation.LoopType.LOOP) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop(name));
-            }
-            // 一次性表情由本地 tick 计时交回基础动作。GeckoLib 的渲染时钟可能先到末帧。
-            if (npc.tickCount - npc.emoteStartTick >= playbackTicks) {
-                npc.emoteDone = true;
-            }
-            // main 在本帧已经让位。保留末帧直到下一帧交接，避免两个控制器都停止写入骨骼。
-            return state.setAndContinue(RawAnimation.begin().thenPlayAndHold(name));
         }));
 
         // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
@@ -1855,26 +1718,62 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return new NpcAttackAnimationController(this, ATTACK_TRIGGER, this.attackAnimationName());
     }
 
-    /**
-     * 是否有"正在生效"的表情 —— {@code main} 控制器据此让位（顺序理由见 {@link #registerControllers}）。
-     * <p>
-     * 判据里带 {@link #emoteDone}：一次性表情播完后就不该再压着状态动画，否则
-     * {@code main} 会一直让位、而 {@code emote} 又返回 STOP，两边都不写骨骼。
-     */
-    private boolean hasActiveEmote() {
+    @Nullable
+    private RawAnimation activeEmoteAnimation(AnimationController<NpcEntity> controller) {
         String name = this.emote();
-        if (name.isEmpty() || this.emoteDone) {
-            return false;
+        int revision = this.emoteRevision();
+        boolean replay = revision != this.observedEmoteRevision;
+        if (name.isEmpty() || (!replay && this.emoteDone)) {
+            return null;
         }
-        // ⚠️ **还必须查得到这条动画**，否则会出现"两个控制器一起返回 STOP"的帧：
-        // main 让位了、emote 又因为查不到而 STOP ⇒ **没有任何控制器写骨骼** ⇒
-        // GeckoLib 的复位分支把全部骨骼吸附到初始快照（AnimationProcessor.java:174-176；
-        // 标记每帧被清、lastResetRotationTick 陈旧 ⇒ percentageReset = 1）
-        // ⇒ 表现是**永久塌成初始姿态**，而不是设计 D4 想要的"状态动画照旧"。
-        // 这条是 2026-09-29 代码审查抓到的 Critical，必须在**这一侧**也挡住 ——
-        // 光让 emote 谓词返回 STOP 是不够的。
-        // 代价：表情生效期间每帧多一次哈希查找（刻意不复缓存，以便 F3+T 后自愈）。
-        return EmoteAnimationLookup.find(this, name) != null;
+
+        Animation animation = EmoteAnimationLookup.find(this, name);
+        if (animation == null) {
+            return null;
+        }
+
+        if (replay) {
+            this.observedEmoteRevision = revision;
+            this.emoteStartTick = this.tickCount;
+            this.emoteReported = false;
+            this.emoteDone = false;
+            controller.forceAnimationReset();
+        }
+
+        boolean manualAttack = this.blendsBackAfterAttack() && name.equals(this.attackAnimationName());
+        controller.transitionLength(manualAttack
+                ? NpcAttackAnimationController.ENTRY_TICKS : this.animationTransitionTicks());
+        if (animation.loopType() == Animation.LoopType.LOOP) {
+            return RawAnimation.begin().thenLoop(name);
+        }
+
+        double playbackTicks = animation.length();
+        if (manualAttack) {
+            // 手动攻击也要播完整条动画，预留入场过渡和渲染时钟起表的一刻。
+            playbackTicks += NpcAttackAnimationController.ENTRY_TICKS + 1;
+        }
+        if (!this.emoteReported) {
+            this.reportEmoteDuration(name, revision, (int) Math.ceil(playbackTicks));
+            this.emoteReported = true;
+        }
+
+        if (this.tickCount - this.emoteStartTick >= playbackTicks) {
+            this.emoteDone = true;
+            return null;
+        }
+        // 在服务端清除或本地到期前持续提供姿态，避免 GeckoLib 先停写骨骼。
+        return RawAnimation.begin().thenPlayAndHold(name);
+    }
+
+    private void reportEmoteDuration(String name, int revision, int ticks) {
+        try {
+            PacketDistributor.sendToServer(new NpcEmoteDurationPayload(this.getId(), name, revision, ticks));
+        } catch (Throwable t) {
+            // 渲染路径只申报一次。申报失败时仍可按本地计时回到基础姿态。
+            BeLoongCore.LOGGER.warn(
+                    "[BeLoong] failed to report the duration of emote '{}' on {}: {}",
+                    name, this.getType(), t.toString());
+        }
     }
 
     @Override
