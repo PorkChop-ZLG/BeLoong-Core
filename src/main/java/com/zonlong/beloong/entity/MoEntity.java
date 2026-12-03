@@ -157,10 +157,15 @@ public class MoEntity extends NpcEntity {
     // ⇒ 独立层不但多余，还会与基类主控制器**争同一批骨骼**
     // （GeckoLib 对同一根骨骼是按通道绝对赋值、后注册者覆盖前者，
     // 见 AnimationProcessor.java:107-110）⇒ 整层删除。
-    // 现在只由基类 NpcEntity 的状态机控制器驱动，本类一行控制器代码都不需要。
+    // 翅膀由各动作自身的动画轨道驱动。
     //
     // 当初为什么会引入这一层、以及它曾经造成的三个症状，见类注释
     // "2026-09-27 实机反馈与修复：三个症状同一个根因"一节（保留作历史记录）。
+
+    @Override
+    protected boolean blendsBackAfterAttack() {
+        return true;
+    }
 
     // ===================== 视锥剔除 =====================
 

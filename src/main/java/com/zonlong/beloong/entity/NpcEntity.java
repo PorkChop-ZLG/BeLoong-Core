@@ -4,6 +4,7 @@ import com.zonlong.beloong.entity.ai.NpcRouteGoal;
 import com.zonlong.beloong.route.NpcRoute;
 import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
 import com.zonlong.beloong.npcstory.NpcStory;
@@ -37,6 +38,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -222,6 +225,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     protected String attackAnimationName() {
         return "attack";
+    }
+
+    /** 为使用完整挥击姿势的模型启用快速入场和动态收招。 */
+    protected boolean blendsBackAfterAttack() {
+        return false;
     }
 
     /**
@@ -810,9 +818,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     public void swing(InteractionHand hand) {
         super.swing(hand);
         if (this.level().isClientSide()) {
-            // 客户端：点播攻击动画。**先预检** —— 资产里没有这条动画就不要触发：
-            // 否则 main 会让位、而这里没有能播的东西 ⇒ 该帧没有任何控制器写骨骼
-            // ⇒ GeckoLib 的复位分支把全部骨骼吸附到初始快照（详见 EmoteAnimationLookup 的注释）。
+            // 客户端按服务端的挥手事件点播。缺少攻击资源时保留基础姿态。
             if (EmoteAnimationLookup.find(this, this.attackAnimationName()) != null) {
                 this.cache.getManagerForId(this.getId()).tryTriggerAnimation(ATTACK_TRIGGER);
             }
@@ -1843,13 +1849,19 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return state.setAndContinue(RawAnimation.begin().thenPlay(name));
         }));
 
-        // 攻击控制器：**注册在最后** ⇒ 最后写骨骼 ⇒ **攻击动画优先于表情**（用户裁定）。
-        // 它不承载任何状态：谓词恒返回 STOP，只播由 swing() 点播的那一条；
-        // 而 tryTriggerAnimation 会把 STOPPED 的控制器重新拉起
-        // （AnimationController.java:402-406），所以"恒 STOP"不会妨碍点播。
-        controllers.add(new AnimationController<>(this, "attack", this.animationTransitionTicks(),
-                        state -> PlayState.STOP)
-                .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
+        // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
+        if (this.level().isClientSide() && this.blendsBackAfterAttack()) {
+            controllers.add(this.createBlendedAttackController());
+        } else {
+            controllers.add(new AnimationController<>(this, "attack", this.animationTransitionTicks(),
+                            state -> PlayState.STOP)
+                    .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
+        }
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private AnimationController<NpcEntity> createBlendedAttackController() {
+        return new NpcAttackAnimationController(this, ATTACK_TRIGGER, this.attackAnimationName());
     }
 
     /**
