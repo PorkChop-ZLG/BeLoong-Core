@@ -7,6 +7,8 @@ import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
+import com.zonlong.beloong.entity.ai.NpcFlyingPathNavigation;
+import com.zonlong.beloong.entity.ai.NpcGroundPathNavigation;
 import com.zonlong.beloong.entity.ai.NpcLookControl;
 import com.zonlong.beloong.entity.ai.NpcPlayerLookGoal;
 import com.zonlong.beloong.npcstory.NpcPrologueHandler;
@@ -28,6 +30,7 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -40,6 +43,7 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
@@ -62,7 +66,7 @@ import java.util.UUID;
  * 本模组**通用 NPC 基类**。
  * <p>
  * 定位：整合包里的"站桩 NPC"。默认**不自主行动** —— 不游走、不索敌；走路与攻击只作为**能力**，
- * 由外部（命令、对话、将来的脚本）经 {@link #walkTo} / {@link #attack} 驱动。
+ * 由外部（命令、对话、脚本）经 {@link #moveTo(Vec3)} / {@link #attack} 驱动。
  * 「玩家靠近时面朝玩家」**不是**我们写的，而是原版 goal 链的默认结果（见下面"身朝"一节）。
  *
  * <h2>尽量用原版机制（2026-09-25 用户裁定）</h2>
@@ -356,6 +360,36 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         super.moveRelative(amount, relative);
     }
 
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new NpcGroundPathNavigation(this, level);
+    }
+
+    @Override
+    public void move(MoverType type, Vec3 movement) {
+        if (type != MoverType.SELF || this.moveTarget == null || this.level().isClientSide() || this.isPassenger()) {
+            super.move(type, movement);
+            return;
+        }
+        Vec3 from = this.position();
+        super.move(type, movement);
+        Vec3 to = this.position();
+        // 挡在墙上或卡在飞行高度时，不能用两端连线绕开原版的转角检查。
+        this.moveSample = from.equals(to) || this.horizontalCollision || (this.isFlying() && this.verticalCollision)
+                ? null : new MoveSample(from, to, this.tickCount, this.moveRevision);
+    }
+
+    /** 一段确实发生过的自主位移。直接传送和其他来源的位移不能代替它。 */
+    @Nullable
+    public Vec3 previousMovementPosition() {
+        MoveSample sample = this.moveSample;
+        if (sample == null || sample.revision() != this.moveRevision || this.isPassenger()
+                || this.tickCount - sample.tick() > 1 || !sample.to().equals(this.position())) {
+            return null;
+        }
+        return sample.from();
+    }
+
     // ===================== 状态 =====================
 
     /** 是否处于"被下令攻击"状态。只有它为 true 时 {@link NpcAttackGoal} 才会运行。 */
@@ -460,14 +494,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /** 连续多少次重新寻路都没有更靠近目标。 */
     private int moveNoProgressCount;
 
-    /**
-     * 上一次移动目标已被判定"不可达"并放弃（瞬态）。
-     * <p>
-     * 给路线 goal 一个可区分的失败信号：{@code moveTarget == null} 既可能是到位、也可能是放弃，
-     * 只有本标志能区分。{@link #setMoveTarget(Vec3)} 会清掉它；置位期间 {@link #tickMoveCommand()}
-     * 不再重寻路（否则"放弃 ⇒ 立刻补发 ⇒ 再放弃"会变成每 tick 一次路径搜索）。
-     */
-    private boolean moveFailed;
+    public enum MoveResult { ACTIVE, ARRIVED, CANCELLED, FAILED }
+
+    private long moveRevision;
+    private MoveResult moveResult = MoveResult.CANCELLED;
+    private boolean routeMove;
+    private long routeRevision;
+
+    private record MoveSample(Vec3 from, Vec3 to, int tick, long revision) {}
+
+    @Nullable
+    private MoveSample moveSample;
 
     /** 通关后按 {@code keep_after_finish=true} 保留的分身（持久化；离线到期分支据此不删）。 */
     private boolean keptAfterFinish;
@@ -503,8 +540,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /**
      * 重新寻路的节流间隔（tick）。
      * <p>
-     * 20 = 每秒一次。取这个量级是因为：路走完会<b>立刻</b>续（见 {@link #tickMoveCommand()}），
-     * 这个间隔只是兜住"路径还在走但我已经偏离"的情况，不需要太频繁。
+     * 20 = 每秒最多失败重试一次。确实取得进展的短路径走完可立即续下一段。
      */
     private static final int MOVE_REPATH_INTERVAL = 20;
 
@@ -760,16 +796,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ 它会**直接覆盖当前移动目标**，不排队、不报错。要取消就用 {@link #stopMoving()}。
      */
     public void moveTo(Vec3 pos) {
-        if (this.level().isClientSide()) {
-            return;
-        }
-        // 2026-09-29（用户裁定）：**任何 move 指令都清表情**。
-        // 理由：表情会整层盖住状态动画，不清的话玩家分不清"指令到底生效没有"。
-        // ⚠️ 这一句**必须在下面的幂等判断之前** —— 于是"已是 idle 再下发 state idle"
-        // 同样会清表情（这正是用户要的语义）。
-        // 代价（已确认接受）：表情不再能跨状态存在，"坐着飞"这类组合不再可能。
-        this.clearEmote();
-        this.setMoveTarget(pos);
+        this.startMove(pos, false);
+    }
+
+    /** 路线与单点指令共用移动层，返回能归属到本次下发的结果标识。 */
+    public long moveAlongRoute(Vec3 pos) {
+        return this.startMove(pos, true);
     }
 
     /**
@@ -1018,6 +1050,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * <b>表情会被状态切换清掉</b>（2026-09-29 用户裁定：`state`/`move`/`attack`/`reset` 都清表情）。
      */
     private void switchState(NpcState next) {
+        if ((this.groundNavigation != null) != (next == NpcState.FLYING)
+                && this.moveResult == MoveResult.ARRIVED) {
+            // An unconsumed result belongs to the old mode's arrival metric.
+            this.moveResult = MoveResult.CANCELLED;
+        }
         // ① 无条件收掉"飞行"的副作用。判据是"暂存里还留着原导航"，
         //    而不是读 state()（此刻 entityData 已经是新状态了）。
         if (this.groundNavigation != null) {
@@ -1074,10 +1111,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 先把原导航暂存起来，关飞行时原样换回（理由见 groundNavigation 的注释）。
         // 移动控制**不暂存** —— 它没有值得保留的状态，且换回一个可能停在旧 MOVE_TO 上的实例
         // 会带来"状态切走了它还在往旧目标挪"的问题，见 disableFlight()。
+        this.stopOwnMotion();
+        this.resetMoveProgress();
         this.groundNavigation = this.navigation;
 
         this.moveControl = new FlyingMoveControl(this, FLY_MAX_TURN, true);
-        final FlyingPathNavigation flying = new FlyingPathNavigation(this, this.level());
+        final FlyingPathNavigation flying = new NpcFlyingPathNavigation(this, this.level());
         // 三个开关照原版飞生物（Bee.java:565-567 / Allay.java:159-161）：
         // 站桩 NPC 不该开门、不该"浮在液体上"，但要能穿门（否则室内飞不动）。
         flying.setCanOpenDoors(false);
@@ -1121,16 +1160,15 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 同理，换回的那个地面导航也要 {@code stop()} 一次 ——
      * 它在被换下时可能还留着起飞前的旧路径，不清掉的话 NPC 一落地就接着走那条旧路。
      * <p>
-     * 另外 {@link #clearMotionCommands()} 现在会走 {@link Mob#stopInPlace()}，
+     * 另外 {@link #clearMotionCommands()} 会清理 NPC 自身的移动输入，
      * 那一句清掉的是**实体的输入字段**（{@code xxa}/{@code yya}/{@code speed}），
      * 与这里换对象是两件事、缺一不可 —— 详见该方法的 javadoc。
      */
     private void disableFlight() {
         // 只清"输入字段 + 寻路"，**保留 moveTarget**：状态切换承诺的是"移动指令保留、按新模式重新执行"
         // （见 NpcState 的类注释）。若连目标一起清掉，飞行中下的 move 会在落地后凭空消失。
-        this.stopInPlace();              // 清 xxa / yya / speed（含 zza），但不碰 moveTarget
-        this.moveRepathCooldown = 0;     // 下一 tick 立刻按地面寻路续路
-        this.moveFailed = false;
+        this.stopOwnMotion();            // 清 xxa / yya / speed（含 zza），但不碰 moveTarget
+        this.resetMoveProgress();
         this.setNoGravity(false);
 
         this.moveControl = new MoveControl(this);
@@ -1171,7 +1209,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // （原先漏了；现由探针 S2 的 B12 守着，防止再漏。）
         this.clearEmote();
         this.setState(NpcState.IDLE);
-        this.getNavigation().stop();
+        this.navigation.stop();
         this.setNoGravity(false);
     }
 
@@ -1225,6 +1263,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.level().isClientSide()) {
             return;
         }
+        this.stopRouteMove(this.moveRevision);
+        ++this.routeRevision;
         this.routeName = id;
         this.routeIndex = 0;
     }
@@ -1237,11 +1277,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * {@link #resetToDefault()} 清。
      */
     public void clearRoute() {
-        if (this.level().isClientSide()) {
-            return;
-        }
-        this.routeName = null;
-        this.routeIndex = 0;
+        this.setRoute(null);
     }
 
     /** 推进到下一个路点；到终点后下标停在 {@code size}（"已完成"由下标越界表达，不另设标记）。 */
@@ -1252,27 +1288,40 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
     }
 
-    /** 登记移动目标，并让下一次 {@code customServerAiStep} 立刻寻路。 */
-    private void setMoveTarget(Vec3 pos) {
+    private long startMove(Vec3 pos, boolean route) {
+        if (this.level().isClientSide()) {
+            return 0L;
+        }
+        this.clearEmote();
+        this.stopOwnMotion();
+        ++this.moveRevision;
+        this.moveResult = MoveResult.ACTIVE;
+        this.routeMove = route;
         this.moveTarget = pos;
+        this.resetMoveProgress();
+        return this.moveRevision;
+    }
+
+    private void resetMoveProgress() {
         this.moveRepathCooldown = 0;
         this.moveBestDistSqr = Double.MAX_VALUE;
         this.moveNoProgressCount = 0;
-        this.moveFailed = false;
+        this.moveSample = null;
     }
 
-    /**
-     * 当前的移动目标；没有目标时为 {@code null}。
-     * <p>
-     * 存在的原因：{@link com.zonlong.beloong.entity.ai.NpcRouteGoal} 必须能判断
-     * "<b>目标还在不在</b>" —— 因为<b>好几个地方</b>都会清掉它：到位判定、
-     * {@link #clearMotionCommands()}（{@code stop}/{@code attack}）、以及
-     * {@link #tickMoveCommand()} 里那条"连续 {@code MOVE_MAX_NO_PROGRESS} 次续路都更不靠近 ⇒ 放弃"
-     * 的有界失败。<b>2026-09-30 实机 bug 就是最后那条造成的</b>（见 {@code NpcRouteGoal} 的类注释）。
-     */
-    @Nullable
-    public Vec3 moveTarget() {
-        return this.moveTarget;
+    public MoveResult moveResult(long revision) {
+        return revision == this.moveRevision ? this.moveResult : MoveResult.CANCELLED;
+    }
+
+    /** 路线被抢占或挂起时，不能顺带清掉之后收到的单点移动。 */
+    public void stopRouteMove(long revision) {
+        if (revision == this.moveRevision && this.routeMove && this.moveResult == MoveResult.ACTIVE) {
+            this.stopMoving();
+        }
+    }
+
+    public long routeRevision() {
+        return this.routeRevision;
     }
 
     /**
@@ -1459,11 +1508,6 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.keptAfterFinish = kept;
     }
 
-    /** 上一个移动目标是否因"不可达"被放弃（瞬态；路线 goal 用来区分放弃与到位）。 */
-    public boolean moveFailed() {
-        return this.moveFailed;
-    }
-
 
     /**
      * 状态落盘用的 NBT 键。
@@ -1587,7 +1631,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 不再有冲刺复位：奔跑已取消（用户裁定"不要额外的奔跑状态"），
      * 速度差异改由原版进度/效果经移速属性体现。
      *
-     * <h4>⚠️ 为什么必须用 {@link Mob#stopInPlace()} 而不是裸的 {@code getNavigation().stop()}</h4>
+     * <h4>为什么停导航时还要清移动输入</h4>
      * <b>这是 2026-09-27 一个实机 bug 的修复，不要改回去。</b>
      * 现象：NPC 飞行中收到 {@code move}、正在寻路时执行 {@code state … idle}，
      * 落地后**站在地上一一直跳**，而且**退出重进就恢复正常**。
@@ -1599,9 +1643,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *       （{@code MoveControl.java:117-118} 的 {@code } else { this.mob.setZza(0.0F); }}）；</li>
      *   <li>每 tick 衰减的只有 {@code xxa} 与 {@code zza}，**{@code yya} 不在其中**
      *       （{@code LivingEntity.java:2806-2807}）；</li>
-     *   <li>全仓唯一清 {@code yya} 的地方，除了飞行那个控制对象**自己的** WAIT 分支
-     *       （{@code FlyingMoveControl.java:53}，而我们正要把它丢掉），就只有
-     *       {@link Mob#stopInPlace()}（{@code Mob.java:562-567}）。</li>
+     *   <li>飞行控制器的 WAIT 分支会清 {@code yya}，但切换模式时会先换掉控制器。
+     *       因此退出飞行时要主动清实体上的输入。</li>
      * </ul>
      * ⇒ 不清理的话，实体每 tick 都被加一个向上的输入 ⇒ 离地、被重力拉回、再推上去 ⇒ **一直跳**。
      * 而 {@code yya} 与 {@code speed} 都是**瞬态字段**，所以重登即恢复 —— 极易被误判成
@@ -1611,20 +1654,37 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * {@code getFrictionInfluencedSpeed} = {@code getSpeed() × 0.216/f³}
      * （{@code LivingEntity.java:2428-2429}），而 {@code FlyingMoveControl} 把它写过
      * （{@code setSpeed}；{@code Mob.java:557-560} 会连带写 {@code zza}）⇒ 不归零会**放大**上面那个推力；
-     * 另外 {@code stopInPlace()} 的名字与语义本就与"停止移动"完全一致。
-     * <p>
-     * 放在这里而不是只放在 {@link #disableFlight()} 里：本方法是**所有**"取消移动"路径的
-     * 唯一出口（{@code stop} / {@code attack} / 离开飞行），修一处即全覆盖。
+     * 取消、到达与切换模式都使用同一套清输入的逻辑。切换模式保留目标。
      */
     private void clearMotionCommands() {
+        this.finishMove(MoveResult.CANCELLED);
+    }
+
+    private void finishMove(MoveResult result) {
         this.moveTarget = null;
-        this.moveRepathCooldown = 0;
-        this.moveFailed = false;
-        this.stopInPlace();      // 原版：停导航 + 清 xxa / yya / speed(连带 zza)
+        this.moveResult = result;
+        this.resetMoveProgress();
+        this.stopOwnMotion();
+        if (result == MoveResult.ARRIVED) {
+            // Keep gravity/vertical momentum for ground movement. A flying NPC should hover at its stopping point.
+            this.setDeltaMovement(0.0D, this.isFlying() ? 0.0D : this.getDeltaMovement().y, 0.0D);
+        }
+    }
+
+    private void stopOwnMotion() {
+        // Mob.stopInPlace() follows getNavigation(), which can return a controlled vehicle's navigation.
+        this.navigation.stop();
+        this.setXxa(0.0F);
+        this.setYya(0.0F);
+        this.setSpeed(0.0F);
+        if (this.moveControl.hasWanted()) {
+            // The controller still runs after customServerAiStep, even if navigation just stopped.
+            this.moveControl.setWantedPosition(this.getX(), this.getY(), this.getZ(), 0.0D);
+        }
     }
 
     /**
-     * 移动指令的持续续路 —— <b>这是 walk / {@link #flyTo} 能真正抵达远距离目标点的关键</b>。
+     * 地面和飞行的单点指令与数据路线复用这里的续路。
      * <p>
      * 地面与飞行<b>共用这一套</b>，而且**必须**共用：{@code FlyingPathNavigation} 同样继承
      * {@code PathNavigation}，下面那条距离上限在飞行上会**一模一样**地复现。
@@ -1663,14 +1723,13 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.isPassenger()) {
             // 只暂停自身寻路，保留移动目标，避免操作载具可能持有的导航。
             this.navigation.stop();
+            this.resetMoveProgress();
             return;
         }
         if (this.moveTarget == null) {
             return;
         }
-        // 已经判定不可达：在收到新指令（setMoveTarget）之前不再重寻路。
-        // 没有这一句，"放弃 ⇒ 路线 goal 下一 tick 补发 ⇒ 立刻再放弃"会变成每 tick 一次路径搜索。
-        if (this.moveFailed) {
+        if (this.navigation instanceof NpcGroundPathNavigation ground && !ground.canPlanMovement()) {
             return;
         }
 
@@ -1688,36 +1747,61 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         final double distSqr = flying ? dx * dx + dy * dy + dz * dz : dx * dx + dz * dz;
         final double arriveDistance = flying ? FLY_ARRIVE_DISTANCE : MOVE_ARRIVE_DISTANCE;
 
-        if (distSqr <= arriveDistance * arriveDistance) {
-            this.moveTarget = null;
-            this.getNavigation().stop();
+        if (distSqr <= arriveDistance * arriveDistance || this.passedMoveTarget(flying, arriveDistance)) {
+            this.finishMove(MoveResult.ARRIVED);
             return;
         }
 
         if (this.moveRepathCooldown > 0) {
             --this.moveRepathCooldown;
         }
-        // 两个续路时机：路径已经走完（含被 nav.stop() 抹掉），或节流到期
-        if (this.moveRepathCooldown > 0 && !this.getNavigation().isDone()) {
+        // 让原版跟完整条路径。突然丢路或规划失败必须遵守冷却，已走完并缩短距离的短路径可立即接续。
+        if (!this.navigation.isDone()) {
+            return;
+        }
+        Path finishedPath = this.navigation.getPath();
+        boolean improved = distSqr < this.moveBestDistSqr - 1.0E-4D;
+        if (this.moveRepathCooldown > 0 && (finishedPath == null || !improved)) {
             return;
         }
 
-        // 有界失败：连续若干次续路都没有更靠近目标 ⇒ 判定不可达，放弃
-        if (distSqr < this.moveBestDistSqr - 1.0E-4D) {
+        // 单点移动有界失败。数据路线保持本路点低频重试，障碍消失后可继续。
+        if (improved) {
             this.moveBestDistSqr = distSqr;
             this.moveNoProgressCount = 0;
-        } else if (++this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
+        } else if (!this.routeMove && ++this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
             BeLoongCore.LOGGER.debug(
                     "[BeLoong] npc move target unreachable, giving up at {} for {}",
                     this.blockPosition(), this.moveTarget);
-            this.moveFailed = true;
-            this.moveTarget = null;
-            this.getNavigation().stop();
+            this.finishMove(MoveResult.FAILED);
             return;
         }
 
         this.moveRepathCooldown = MOVE_REPATH_INTERVAL;
-        this.getNavigation().moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D);
+        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D)) {
+            this.navigation.stop();
+        }
+    }
+
+    /** 最终目标的地面/飞行半径不变。也接受一个真实位移横穿该范围的情形。 */
+    private boolean passedMoveTarget(boolean flying, double radius) {
+        Vec3 from = this.previousMovementPosition();
+        if (from == null) {
+            return false;
+        }
+        Vec3 delta = this.position().subtract(from);
+        Vec3 offset = this.moveTarget.subtract(from);
+        if (!flying) {
+            delta = delta.multiply(1.0D, 0.0D, 1.0D);
+            offset = offset.multiply(1.0D, 0.0D, 1.0D);
+        }
+        double lengthSquared = delta.lengthSqr();
+        if (lengthSquared == 0.0D) {
+            return false;
+        }
+        double projection = offset.dot(delta) / lengthSquared;
+        return projection > 0.0D && projection < 1.0D
+                && offset.subtract(delta.scale(projection)).lengthSqr() <= radius * radius;
     }
 
     /** 供 {@link NpcAttackGoal} 查询是否被下令攻击。 */

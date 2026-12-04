@@ -36,7 +36,7 @@ import java.util.Map;
  * 客户端在**每次重新追踪**时都会重新收到实体数据 ⇒ 会**再申报一次**。
  * 如果用"现在 + 长度"，玩家在末旁边来回走就会把清除时刻**无限推后** ⇒ **永远清不掉**，
  * 而且这种错误在实机上表现为"时好时坏"，极难察觉。
- * 用服务端自己记的 {@link NpcEntity#emoteSetAt()}（= 最后一次 {@code setEmote} 的时刻）则**重复申报结果恒等**。
+ * 到期从服务端记录的 {@link NpcEntity#emoteSetAt()} 起算。重新追踪后的重复申报不替换首次计划。
  *
  * <h2>两道防线</h2>
  * <ol>
@@ -52,7 +52,7 @@ import java.util.Map;
 public final class NpcEmoteExpiryHandler {
 
     /**
-     * 待清计划。**每个实体最多一条**（{@link #schedule} 直接覆盖）⇒ 天然有界；
+     * 待清计划。**每个实体最多一条**，同次播放只记录第一份有效申报。
      * 到点、实体被移除、或 {@link #cancel} 时删除 ⇒ 无泄漏。
      * <p>
      * 以**实体引用**为键：{@code NpcEntity} 未重写 {@code equals} / {@code hashCode} ⇒ 天然身份语义。
@@ -86,11 +86,19 @@ public final class NpcEmoteExpiryHandler {
      * @param deadline 到期时刻，单位 tick，与 {@code npc.level().getGameTime()} 同一时基
      */
     public static void schedule(NpcEntity npc, String name, int revision, long deadline) {
-        PENDING.put(npc, new Entry(name, revision, deadline));
+        if (PENDING.putIfAbsent(npc, new Entry(name, revision, deadline)) != null) {
+            return;
+        }
         // 这一行是实机验收第 1 项的唯一可观测点：字段本身在游戏里看不到。
         BeLoongCore.LOGGER.info(
                 "[BeLoong] emote '{}' on {} will be cleared in {} ticks",
                 name, npc.getType(), deadline - npc.level().getGameTime());
+    }
+
+    /** Once the CG lets go, an accepted report can still finish the animation on its own clock. */
+    public static boolean hasSchedule(NpcEntity npc, int revision) {
+        Entry entry = PENDING.get(npc);
+        return entry != null && entry.revision() == revision;
     }
 
     /**

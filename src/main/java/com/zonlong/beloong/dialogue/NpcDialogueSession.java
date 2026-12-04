@@ -1,29 +1,17 @@
 package com.zonlong.beloong.dialogue;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * 「这次打开的对话」的服务端会话（**内存态、不落盘**）。
- * <p>
- * 为什么需要它：回复包只带"实体 id + 回复下标"时，服务端无法区分
- * "界面还开着时点的" 与 "界面早已关闭、旧包/改包后来才到的"。于是加了
- * {@code openId}（每次打开对话自增）＋"打开时的可见项快照"：
- * <ul>
- *   <li>旧 {@code openId} ⇒ 直接丢弃（关闭界面/重开对话/重进世界都会让它失效）；</li>
- *   <li>只接受快照里出现过的下标 ⇒ 服务端下发之外的下标一律无效；</li>
- *   <li>快照存的是回复的**内容签名**⇒ {@code /reload} 改了同一下标的回复后，旧包不会误触发新回复；</li>
- *   <li>TTL + 距离（8 格）兜住"开着界面走出去"与"忘了关"。</li>
- * </ul>
- * 会话只保留"每位玩家最近一次"—— 与原界面"同时只有一个"的事实一致。
- */
+/** 服务端主线程上的临时对话会话。每位玩家只保留最近一次打开及实际可见的回复。 */
 public final class NpcDialogueSession {
 
     /** 会话有效期（tick）。界面正常不会开这么久；超时视为陈旧包。 */
@@ -32,15 +20,9 @@ public final class NpcDialogueSession {
     /** 允许回包的最大距离（格²）：8 格，略宽于原版交互距离，避免边界抖动误杀。 */
     private static final double MAX_DISTANCE_SQR = 64.0D;
 
-    /**
-     * 一次打开的快照。
-     *
-     * @param npc            被右键实体的 UUID（不是网络 id —— 网络 id 会随重加载变化）
-     * @param openId         本次打开的编号，客户端回传后逐字比对
-     * @param openedAt       打开时刻（游戏时间）
-     * @param replySignature 可见回复：数据下标 → 内容签名
-     */
-    public record Open(UUID npc, int openId, long openedAt, Map<Integer, String> replySignature) {}
+    /** 保留每个可见下标的完整不可变回复值，供数据重载后比较。 */
+    record Open(UUID npc, ResourceKey<Level> dimension, int openId, long openedAt,
+                Map<Integer, NpcDialogueEntry.Reply> replies) {}
 
     private static final Map<UUID, Open> CURRENT = new HashMap<>();
     private static int nextOpenId = 1;
@@ -49,33 +31,20 @@ public final class NpcDialogueSession {
     }
 
     /** 登记一次打开；返回下发给客户端的 {@code openId}。同一位玩家的旧会话被覆盖。 */
-    static int open(ServerPlayer player, Entity npc, NpcDialogueEntry entry, java.util.List<Integer> visibleIndices) {
-        Map<Integer, String> signatures = new LinkedHashMap<>();
+    static int open(ServerPlayer player, Entity npc, NpcDialogueEntry entry, List<Integer> visibleIndices) {
+        Map<Integer, NpcDialogueEntry.Reply> replies = new HashMap<>();
         for (int index : visibleIndices) {
-            signatures.put(index, signature(entry.replies().get(index)));
+            replies.put(index, entry.replies().get(index));
         }
         int openId = nextOpenId++;
-        CURRENT.put(player.getUUID(), new Open(npc.getUUID(), openId, player.serverLevel().getGameTime(),
-                signatures));
+        CURRENT.put(player.getUUID(), new Open(npc.getUUID(), player.serverLevel().dimension(), openId,
+                player.serverLevel().getGameTime(), Map.copyOf(replies)));
         return openId;
     }
 
-    /** 回复的内容签名：任一字段变了（含热重载换掉回复），旧下标就不该再触发。 */
-    static String signature(NpcDialogueEntry.Reply reply) {
-        return reply.text() + "|" + reply.chatbox() + "|" + reply.group() + "|"
-                + reply.index().orElse(0) + "|"
-                + reply.startAdvancement().map(ResourceLocation::toString).orElse("") + "|"
-                + reply.endAdvancement().map(ResourceLocation::toString).orElse("") + "|"
-                + reply.stopEmote();
-    }
-
-    /**
-     * 校验一个回包是否属于当前会话；通过返回会话（并顺带确认实体就是会话里那只）。
-     * <p>
-     * 失败一律返回 {@code null}，调用方静默丢弃（载荷是客户端可控输入）。
-     */
+    /** 匹配本次打开的实体、维度和距离，并清理已过期的会话。 */
     @Nullable
-    static Open match(ServerPlayer player, int entityId, int openId) {
+    static Open match(ServerPlayer player, Entity npc, int openId) {
         Open session = CURRENT.get(player.getUUID());
         if (session == null || session.openId() != openId) {
             return null;
@@ -86,17 +55,27 @@ public final class NpcDialogueSession {
             CURRENT.remove(player.getUUID());
             return null;
         }
-        Entity npc = player.serverLevel().getEntity(entityId);
-        if (npc == null || !npc.getUUID().equals(session.npc())) {
-            return null;
-        }
-        if (player.distanceToSqr(npc) > MAX_DISTANCE_SQR) {
+        if (!session.dimension().equals(player.serverLevel().dimension()) || !session.npc().equals(npc.getUUID())
+                || player.distanceToSqr(npc) > MAX_DISTANCE_SQR) {
             return null;
         }
         return session;
     }
 
-    /** 玩家下线/关闭时清掉（TTL 之外的确定性清理）。 */
+    /** 所有回复验证通过后消费会话，确保副作用只执行一次。 */
+    static boolean consume(ServerPlayer player, Open session) {
+        return CURRENT.remove(player.getUUID(), session);
+    }
+
+    /** 界面关闭只清理对应的会话，防止延迟的取消请求关闭新对话。 */
+    static void cancel(ServerPlayer player, int openId) {
+        Open session = CURRENT.get(player.getUUID());
+        if (session != null && session.openId() == openId) {
+            consume(player, session);
+        }
+    }
+
+    /** 玩家下线时清理会话。 */
     static void clear(ServerPlayer player) {
         CURRENT.remove(player.getUUID());
     }

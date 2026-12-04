@@ -153,6 +153,12 @@ public abstract class CgAnimation {
                     this.name(), viewer.getGameProfile().getName());
             return 0;
         }
+        NpcEntity actor = target instanceof NpcEntity npc ? npc : null;
+        if (actor != null && CgCompletionHandler.actorIsBusy(actor, viewer)) {
+            BeLoongCore.LOGGER.warn("[BeLoong] cg '{}': actor {} is already in another cutscene",
+                    this.name(), actor.getUUID());
+            return 0;
+        }
 
         CgContext ctx = CgContext.of(viewer, target, viewOrigin);
         if (ctx == null) {
@@ -171,26 +177,19 @@ public abstract class CgAnimation {
         }
 
         String animation = this.animationName();
-        NpcEntity actor = target instanceof NpcEntity npc ? npc : null;
         if (!animation.isEmpty() && actor == null) {
             return this.fail(viewer, opening, "declared an animation for a target that is not an NPC");
         }
 
         try {
             // 先暂停自动注视及其上次的请求，再触发表情和相机。
-            CgCompletionHandler.begin(viewer, sessionId, this.name(), data.getCutsceneTime(),
-                    this.completionAdvancement(), actor, opening);
+            if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), data.getCutsceneTime(),
+                    this.completionAdvancement(), actor, opening)) {
+                return 0;
+            }
             if (actor != null && !animation.isEmpty()) {
-                if (CgCompletionHandler.hasActiveEmote(actor)) {
-                    // 这只 NPC 的表情已被另一场演出接管（表情是共享的，谁先开演谁占着）。
-                    // 跳过动画、也不 holdEmote —— 否则本场会被当成"接管了表情"，结束时会错误清掉。
-                    BeLoongCore.LOGGER.warn(
-                            "[BeLoong] cg '{}': skipping animation '{}' — actor {} is already driven by another cutscene",
-                            this.name(), animation, actor.getUUID());
-                } else {
-                    actor.setEmote(animation);
-                    CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
-                }
+                actor.setEmote(animation);
+                CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
             }
             this.applyViewerInvisibility(viewer);
 

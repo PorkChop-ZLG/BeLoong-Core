@@ -9,6 +9,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
@@ -16,13 +17,14 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 原神式 NPC 对话屏。
  * <p>
- * 交互与渲染全部本地完成、不暂停世界、也**不回发任何包**：内容由服务端在玩家右键命中时
- * 经 {@link NpcDialogueOpenPayload} 一次性送达（入口见 {@link #open}），此后打字机 / 翻页 /
- * 选项都是纯本地状态机。世界保持清晰可见，只有屏幕下方一段渐变压暗 ——
+ * 打字机、翻页和渲染在本地执行，选择回复或关闭时才通知服务端。
+ * 内容经 {@link NpcDialogueOpenPayload} 一次性下发（入口见 {@link #open}）。
+ * 界面不暂停世界，只有屏幕下方一段渐变压暗。
  * 因此{@link #renderBackground} 必须留空（见该方法说明）。
  * <p>
  * <b>交互状态机</b>（详见 {@code docs/plans/2026-09-20-npc-dialogue-design.md} §3.4）：
@@ -31,7 +33,7 @@ import java.util.List;
  *        点击 ⇒ 本页立刻全显示 ⇒ WAIT_CLICK
  * WAIT_CLICK --点击且非末页--&gt; 第 i+1 页(TYPING, n=0)
  *            --点击且末页---&gt; SHOWING_OPTIONS（箭头隐藏、右侧弹出选项）
- * SHOWING_OPTIONS --点选项--&gt; 执行动作（v1 只有"离开" ⇒ 关闭）
+ * SHOWING_OPTIONS --点选项--&gt; 提交回复或关闭
  * 任意状态 --ESC--&gt; 关闭
  * </pre>
  * <p>
@@ -112,8 +114,9 @@ public class NpcDialogueScreen extends Screen {
      * 客户端不持有进度 id，也无法自行决定可见性（阶段闸门只在服务端；见 {@code NpcDialogueStage}）。
      */
     private final List<NpcDialogueOpenPayload.VisibleReply> replies;
-    /** 本次打开的会话编号（服务端下发）：点回复时原样回传，用于丢弃关闭界面后才到的旧包。 */
+    /** 选择回复与关闭都回传本次会话编号。 */
     private final int openId;
+    private boolean replySubmitted;
     /** 选项溢出屏幕时的滚动窗口起点（可见回复下标）。 */
     private int optionScroll;
 
@@ -312,26 +315,31 @@ public class NpcDialogueScreen extends Screen {
         return true;
     }
 
-    /**
-     * 点了某个回复：先关掉自己（**与点「离开」完全等价**），再回发"哪个实体、哪个回复"。
-     * <p>
-     * 回传的是该回复在数据 {@code replies[]} 里的**原始下标**（不是可见列表下标）—— 界面上显示的顺序
-     * 可能因为阶段闸门而缺项，用可见下标会在状态变化后点错回复（设计 D2）。
-     * <p>
-     * 客户端**不知道**这条回复会跳到哪段 ChatBox 对话，也**不判断**阶段 —— 两者都由服务端解析/复检
-     * （设计 D1）。
-     */
+    /** 提交数据中的原始选项下标，由服务端复检阶段与跳转目标。 */
     private void onReply(int replyIndex) {
-        if (this.minecraft != null) {
-            this.minecraft.setScreen(null);
+        if (this.replySubmitted || this.minecraft == null || this.minecraft.getConnection() == null) {
+            return;
         }
-        PacketDistributor.sendToServer(new NpcDialogueReplyPayload(this.entityId, replyIndex, this.openId));
+        // setScreen 会同步调用 removed，先标记回复，防止发送取消。
+        this.replySubmitted = true;
+        this.minecraft.setScreen(null);
+        PacketDistributor.sendToServer(new NpcDialogueReplyPayload(this.entityId, this.openId, Optional.of(replyIndex)));
     }
 
     @Override
     public void onClose() {
         if (this.minecraft != null) {
             this.minecraft.setScreen(null);
+        }
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        // Esc、离开和被其他界面替换都经过这里。断线时由服务端清理会话。
+        ClientPacketListener listener = this.minecraft == null ? null : this.minecraft.getConnection();
+        if (!this.replySubmitted && listener != null && listener.getConnection().isConnected()) {
+            PacketDistributor.sendToServer(new NpcDialogueReplyPayload(this.entityId, this.openId, Optional.empty()));
         }
     }
 

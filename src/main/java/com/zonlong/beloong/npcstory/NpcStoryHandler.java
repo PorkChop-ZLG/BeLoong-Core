@@ -7,18 +7,19 @@ import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.CriterionProgress;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -75,7 +76,7 @@ import java.util.Map;
  *   clear_on_logout ∧ 玩家退出             ⇒ 清理 + 未完成则撤回
  *   在线玩家已完成 ∧ keep_after_finish=false ⇒ 只删分身，保留完成记录
  *   在线玩家已完成 ∧ keep_after_finish=true  ⇒ 保留分身和完成记录
- *   同一玩家有多个分身                        ⇒ 保留最近出生（并列时最近）的、其余删除 + WARN
+ *   同一玩家有多个分身                        ⇒ 优先保留持久登记的当前演员，旧存档等待在线确认
  * </pre>
  * ⚠️ <b>绝不拿"扫不到"当"不存在"</b>：实体查询只覆盖**已加载区块**
  * （{@code getAllEntities()} 只看已追踪实体，被区块卸载的实体不在其中）。
@@ -102,53 +103,129 @@ public class NpcStoryHandler {
      * **不给它们生成分身**（计划 T9 要求的 fail-closed），只留那条 ERROR 让人去修数据。
      */
     private final Set<EntityType<?>> storiesWithMissingIds = new java.util.HashSet<>();
+    private final Set<UUID> warnedUnknownActors = new java.util.HashSet<>();
+
+    private record StoryOwner(UUID player, ResourceLocation story) {}
+
+    private static final Set<StoryOwner> WARNED_LEGACY_PENDING = new java.util.HashSet<>();
+    private static final Set<StoryOwner> REVOKING = new java.util.HashSet<>();
 
     @SubscribeEvent
-    public void onAdvancementEarned(AdvancementEvent.AdvancementEarnEvent event) {
+    public void onServerStopped(ServerStoppedEvent event) {
+        WARNED_LEGACY_PENDING.clear();
+        REVOKING.clear();
+        this.warnedUnknownActors.clear();
+    }
+
+    @SubscribeEvent
+    public void onAdvancementProgress(AdvancementEvent.AdvancementProgressEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        // 总开关关闭时整套剧情系统不工作 —— 进度事件也不能例外（否则关掉后仍会生成/续约分身）。
+        // 普通对话也读取进度；即使剧情关闭，授予和撤回仍应使其缓存失效。
+        NpcDialogueStage.invalidate(player);
+        boolean enabled = Config.NpcStory.enabled.get();
+        ResourceLocation changed = event.getAdvancement().id();
+        if (event.getProgressType() == AdvancementEvent.AdvancementProgressEvent.ProgressType.REVOKE) {
+            if (!event.getAdvancementProgress().isDone()) {
+                NpcStoryLoader.INSTANCE.all().forEach((type, story) -> {
+                    if (REVOKING.contains(storyOwner(player, type))) {
+                        return;
+                    }
+                    if (story.startAdvancement().equals(changed)) {
+                        PendingStoryRevoke.clearRound(player, type);
+                    } else if (story.endAdvancement().equals(changed)) {
+                        PendingStoryRevoke.setCompleted(player, type, false);
+                    }
+                });
+            }
+            return;
+        }
+        if (event.getProgressType() != AdvancementEvent.AdvancementProgressEvent.ProgressType.GRANT
+                || !wasJustCompleted(event)) {
+            return;
+        }
+
+        if (enabled) {
+            checkStoryIdsOnce(player.server);
+        }
+        for (Map.Entry<EntityType<?>, NpcStory> entry : NpcStoryLoader.INSTANCE.all().entrySet()) {
+            EntityType<?> type = entry.getKey();
+            NpcStory story = entry.getValue();
+            boolean finished = story.endAdvancement().equals(changed);
+            if (finished) {
+                // 进度本身可以在宿主外完成；即使演员在冷区块，也先记录这一事实。
+                PendingStoryRevoke.setCompleted(player, type, true);
+            }
+            // 关闭系统时照常记录既有轮次的进度变化，否则重新开启后的离线巡检可能使用过时状态。
+            if (!enabled || this.storiesWithMissingIds.contains(type)) {
+                continue;
+            }
+            if (finished) {
+                PendingStoryRevoke.clearWaiting(player, type);
+                PendingStoryRevoke.clearDeferred(player, type);
+            }
+            boolean start = story.startAdvancement().equals(changed);
+            if (!isInHost(player, story)) {
+                if (start && !PendingStoryRevoke.isWaiting(player, type)
+                        && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                    PendingStoryRevoke.deferCreation(player, type, story.startAdvancement());
+                }
+                continue;
+            }
+            if (start && !PendingStoryRevoke.isWaiting(player, type)
+                    && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                ensureStartedActor(player, type, story);
+            }
+            renewLeaseIfMilestone(player, type, story, changed);
+        }
+    }
+
+    /** ProgressEvent 同时覆盖无 display 的进度，也会在已经完成后添加 OR 条件时触发。 */
+    private static boolean wasJustCompleted(AdvancementEvent.AdvancementProgressEvent event) {
+        AdvancementProgress progress = event.getAdvancementProgress();
+        if (!progress.isDone()) {
+            return false;
+        }
+        return !event.getAdvancement().value().requirements().test(criterion -> {
+            CriterionProgress value = progress.getCriterion(criterion);
+            return !criterion.equals(event.getCriterionName()) && value != null && value.isDone();
+        });
+    }
+
+    private static boolean isInHost(ServerPlayer player, NpcStory story) {
+        return story.requiredDimension().map(player.level().dimension().location()::equals).orElse(true);
+    }
+
+    private static void ensureStartedActor(ServerPlayer player, EntityType<?> type, NpcStory story) {
+        if (PendingStoryRevoke.current(player.server, player.getUUID(), type) != null) {
+            // 已登记的演员可能在冷区块，不能用已加载索引的缺席判定需要重建。
+            PendingStoryRevoke.clearDeferred(player, type);
+            return;
+        }
+        NpcEntity actor = spawnDouble(player, player.serverLevel(), type, story);
+        if (actor != null) {
+            PendingStoryRevoke.registerActor(player, type, actor.getUUID(), false);
+        }
+    }
+
+    private void processDeferredCreation(ServerPlayer player) {
         if (!Config.NpcStory.enabled.get()) {
             return;
         }
-        ResourceLocation earned = event.getAdvancement().id();
-        ServerLevel level = player.serverLevel();
-
-        // ★ 审查 3：进度一被授予就让 S2 状态缓存立刻失效。这里是**最全**的一处失效点 ——
-        // ChatBox 的 `advancement grant`（1_1 / 2_1 就是数据授予的）与原版触发器等**不经过我们的包装**，
-        // 若只靠那三处显式失效，`reconcilePlayer` 读到的 finished(=2_1) 最长会陈旧 20 tick；
-        // 而那一刻若恰好租约到期，就会把**刚刚通关**的记录整条撤掉（正是要避免的事）。
-        NpcDialogueStage.invalidate(player);
-
-        for (Map.Entry<EntityType<?>, NpcStory> entry : NpcStoryLoader.INSTANCE.all().entrySet()) {
-            NpcStory story = entry.getValue();
-            if (story.endAdvancement().equals(earned)) {
-                PendingStoryRevoke.clearWaiting(player, entry.getKey());
-                // 通关且 keep_after_finish=true ⇒ 在分身上打持久标记；离线到期分支据此不删（否则会被永久删掉）。
-                if (story.keepAfterFinish()) {
-                    markKeptAfterFinish(player, entry.getKey());
-                }
-            }
-            // ★ 租约续约（D10/D11，2026-10-14）：这条进度若算"里程碑"，就把**该剧情那只分身**的租约
-            // 重置为完整一段。它在"是不是起点"的判断**之前** —— 里程碑与起点是两回事。
-            renewLeaseIfMilestone(player, entry.getKey(), story, earned);
-            if (!story.startAdvancement().equals(earned)) {
+        for (Map.Entry<ResourceLocation, ResourceLocation> entry : PendingStoryRevoke.deferredFor(player).entrySet()) {
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(entry.getKey()).orElse(null);
+            NpcStory story = type == null ? null : NpcStoryLoader.INSTANCE.get(type);
+            if (story == null || this.storiesWithMissingIds.contains(type)) {
                 continue;
             }
-            // fail-closed：进度 id 不存在的剧情不生成分身（见 storiesWithMissingIds 的注释）
-            if (this.storiesWithMissingIds.contains(entry.getKey())) {
-                continue;
+            if (!entry.getValue().equals(story.startAdvancement()) || PendingStoryRevoke.isWaiting(player, type)
+                    || !NpcDialogueStage.isEarned(player, story.startAdvancement())
+                    || NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                PendingStoryRevoke.clearDeferred(player, type);
+            } else if (isInHost(player, story)) {
+                ensureStartedActor(player, type, story);
             }
-
-            // 宿主维度存在的剧情只在宿主维度里生成（进度可能在别的维度被外部授予）；
-            // 进了宿主维度后由对账器兜底生成。
-            if (story.requiredDimension().isPresent()
-                    && !level.dimension().location().equals(story.requiredDimension().get())) {
-                continue;
-            }
-
-            ensureDouble(player, level, entry.getKey(), story);
         }
     }
 
@@ -187,9 +264,38 @@ public class NpcStoryHandler {
 
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        MinecraftServer server = event.getEntity().getServer();
-        if (server != null) {
-            reconcileAll(server);
+        if (Config.NpcStory.enabled.get() && event.getEntity() instanceof ServerPlayer player) {
+            checkStoryIdsOnce(player.server);
+            NpcDialogueStage.invalidate(player);
+            settleOfflineExpiry(player);
+            clearOrphanedRounds(player);
+            processDeferredCreation(player);
+            reconcileAll(player.server);
+        }
+    }
+
+    private void clearOrphanedRounds(ServerPlayer player) {
+        for (Map.Entry<EntityType<?>, NpcStory> entry : NpcStoryLoader.INSTANCE.all().entrySet()) {
+            EntityType<?> type = entry.getKey();
+            NpcStory story = entry.getValue();
+            PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
+            if (round != null && !this.storiesWithMissingIds.contains(type)
+                    && !PendingStoryRevoke.hasPending(player, type) && !PendingStoryRevoke.isWaiting(player, type)
+                    && !NpcDialogueStage.isEarned(player, story.startAdvancement())
+                    && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                PendingStoryRevoke.clearRound(player, type);
+                BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': cleared round '{}' for player '{}' without any"
+                                + " matching story progress; the player's advancements were left untouched",
+                        story.startAdvancement(), round.id(), player.getGameProfile().getName());
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (Config.NpcStory.enabled.get() && event.getEntity() instanceof ServerPlayer player) {
+            checkStoryIdsOnce(player.server);
+            processDeferredCreation(player);
         }
     }
 
@@ -210,6 +316,9 @@ public class NpcStoryHandler {
             return;
         }
         this.tickCounter = 0;
+        for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+            processDeferredCreation(player);
+        }
         reconcileAll(event.getServer());
     }
 
@@ -240,8 +349,15 @@ public class NpcStoryHandler {
             }
             // 通关闭环：未通关才撤回（与"租约到期"同款，D16；维度规则已于 2026-10-14 删除）。
             boolean finished = NpcDialogueStage.isEarned(player, story.endAdvancement());
-            for (NpcEntity npc : doublesOf(player, level, entry.getKey())) {
-                removeDouble(npc, story, player, "logout", !finished);
+            EntityType<?> type = entry.getKey();
+            PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
+            for (NpcEntity npc : doublesOf(player, level, type)) {
+                if (round == null && !finished) {
+                    warnUnknownActor(npc, story);
+                    continue;
+                }
+                boolean revoke = !finished && round.actor().equals(npc.getUUID());
+                removeDouble(npc, story, player, "logout", revoke);
             }
         }
         // ⚠️ 退出时也要做一次"通关即回收"：对账器只遍历**在线**玩家，
@@ -276,11 +392,7 @@ public class NpcStoryHandler {
     /**
      * 对一条剧情做一次全量对账。
      * <p>
-     * 效率：**每个相关维度只遍历一次实体**，同时建 {@code owner → 分身} 映射与锚点计数；
-     * 再逐个在线玩家比对（O(实体 + 玩家)）。绝不在每个追踪周期都跑的代码里这么干。
-     * <p>
-     * ⚠️ <b>只在"要求维度"里扫</b>（有 dimension.host 时）：
-     * 退而求其次去扫"每个在线玩家所在维度"会顺带扫主世界，5 秒一次，代价与收益不成比例。
+     * 只遍历已加载 NPC 索引。没有指定宿主的剧情也要检查离线玩家留在常加载区块的分身。
      */
     private void reconcileStory(MinecraftServer server, EntityType<?> type, NpcStory story) {
         // 进度 id 缺失的剧情**整条跳过**：它已是 dead on arrival（见 storiesWithMissingIds 的注释）。
@@ -289,31 +401,12 @@ public class NpcStoryHandler {
         if (this.storiesWithMissingIds.contains(type)) {
             return;
         }
-        Set<ServerLevel> levels = new LinkedHashSet<>();
-        if (story.requiredDimension().isPresent()) {
-            ServerLevel level = server.getLevel(
-                    ResourceKey.create(Registries.DIMENSION, story.requiredDimension().get()));
-            if (level == null) {
-                return;
-            }
-            levels.add(level);
-        } else {
-            // 没有 dimension.host 的剧情：退化为"扫在线玩家当前所在维度"（分身通常就在那儿）。
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                levels.add(player.serverLevel());
-            }
-        }
-        if (levels.isEmpty()) {
-            return;
-        }
-
-        // 性能 S1（2026-10-14）：实体来源改为"已加载 NPC 索引"，不再遍历该维度的**全部**已加载实体
-        // （掉落物、弹射物、成群怪物都不在索引里）。顺带达成 A1：一次遍历覆盖所有剧情，
-        // 不再"每条剧情各扫一遍"（原来两条同维度剧情就是两次全维度扫描）。
         // ⚠️ 索引与 getAllEntities() 一样只含**已加载**实体 ⇒ "没扫到"依旧不等于"不存在"（设计 D2）。
+        ResourceLocation host = story.requiredDimension().orElse(null);
         Map<UUID, List<NpcEntity>> byOwner = new LinkedHashMap<>();
         for (NpcEntity npc : LoadedNpcIndex.loaded()) {
-            if (npc.getType() != type || npc.owner() == null || !levels.contains(npc.level())
+            if (npc.getType() != type || npc.owner() == null
+                    || (host != null && !host.equals(npc.level().dimension().location()))
                     || NpcPrologueHandler.isPreparing(npc)) {
                 continue;
             }
@@ -324,37 +417,10 @@ public class NpcStoryHandler {
         for (UUID owner : List.copyOf(byOwner.keySet())) {
             ServerPlayer online = server.getPlayerList().getPlayer(owner);
             if (online != null) {
-                reconcilePlayer(online, story, byOwner.get(owner));
+                reconcilePlayer(online, type, story, byOwner.get(owner));
             } else {
-                // ★ 方案"乙"（用户 2026-10-14 裁定）：主人**离线**时租约到期 ⇒
-                //   **当场把过期分身删掉**（世界保持干净），并把"回来时要撤进度"记进服务器级待撤回表。
-                //   为什么不能在这里直接撤：撤进度需要在线玩家（PlayerAdvancements 只在 ServerPlayer 上）。
-                //   ⚠️ 于是"删"与"撤"在离线这条路径上不是同一刻 —— 玩家离线 ⇒ 不可观测；
-                //   极端窗口（删除后、登录前崩溃且待撤回表未落盘）会让该玩家停在"有 root、无分身"，
-                //   需管理员手工撤一次进度（见设计 §三 的 2026-10-14 补注）。
-                // 离线也要去重：只对"最新出生"的那只判租约，旧分身直接清掉且**不 mark**
-                // （mark 是"进度待结算"的凭据，旧分身无权写它；否则会误撤仍在进行的新剧情）。
-                List<NpcEntity> offline = new ArrayList<>(byOwner.get(owner));
-                offline.sort(Comparator.comparingLong(NpcEntity::bornAt).reversed());
-                NpcEntity keep = offline.get(0);
-                for (NpcEntity extra : offline.subList(1, offline.size())) {
-                    BeLoongCore.LOGGER.warn(
-                            "[BeLoong] npc story '{}': offline player '{}' has duplicate doubles —"
-                                    + " discarding the older one",
-                            story.startAdvancement(), owner);
-                    extra.discard();
-                }
-                long now = keep.level() instanceof ServerLevel level ? level.getGameTime() : 0L;
-                // 通关且 keep_after_finish=true 的分身：在线分支永不回收 ⇒ 离线也不判租约。
-                // 双保险：新存档靠实体上的 keptAfterFinish 标记；旧存档（标记还没写上去）靠剧情声明 ——
-                // 离线时拿不到进度，宁可不删，等主人上线交给在线分支判定。
-                if (!keep.keptAfterFinish() && !story.keepAfterFinish() && keep.hasExpired(now)) {
-                    PendingStoryRevoke.mark(server, owner, type);
-                    keep.discard();
-                }
+                reconcileOffline(server, owner, type, story, byOwner.get(owner));
             }
-            // （主人离线这条分支已移到上面的 else 里：方案"乙"会当场删分身 + 记待撤回，
-            //   不再是 2026-10-14 早先那版"纯乙：什么都不做"。）
         }
         // ⚠️ 审查 I1：这里原来还有一段"在线玩家**没有**分身时也要巡检"——
         // 它对应的是已删除的 D21 分支，而 {@code mine.isEmpty()} 现在什么都不做，
@@ -363,46 +429,81 @@ public class NpcStoryHandler {
         // 整段已删除：本对账器只处理"此刻**有**分身的主人"。
     }
 
-    private void reconcilePlayer(ServerPlayer player, NpcStory story, List<NpcEntity> mine) {
+    private void reconcileOffline(MinecraftServer server, UUID owner, EntityType<?> type, NpcStory story,
+                                  List<NpcEntity> loaded) {
+        PendingStoryRevoke.Round round = PendingStoryRevoke.current(server, owner, type);
+        for (NpcEntity npc : loaded) {
+            boolean expired = npc.hasExpired(npc.level().getGameTime());
+            if (round == null) {
+                // 旧 NBT 的 false 也可能来自缺字段的旧数据。离线时先保留实体，等玩家上线确认。
+                if (expired && !npc.keptAfterFinish()) {
+                    warnUnknownActor(npc, story);
+                }
+            } else if (!round.actor().equals(npc.getUUID())) {
+                discardStaleActor(npc, story);
+            } else if (round.completed()) {
+                if (!story.keepAfterFinish()) {
+                    npc.discard();
+                }
+            } else if (expired && PendingStoryRevoke.markExpired(server, owner, type, npc.getUUID())) {
+                npc.discard();
+            }
+        }
+    }
+
+    private void warnUnknownActor(NpcEntity npc, NpcStory story) {
+        if (this.warnedUnknownActors.add(npc.getUUID())) {
+            BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': preserving legacy double '{}' for player '{}'"
+                            + " until its current round can be confirmed; check the save if it remains expired",
+                    story.startAdvancement(), npc.getUUID(), npc.owner());
+        }
+    }
+
+    private static void discardStaleActor(NpcEntity npc, NpcStory story) {
+        BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': discarding a double from an inactive round for player '{}'",
+                story.startAdvancement(), npc.owner());
+        npc.discard();
+    }
+
+    private void reconcilePlayer(ServerPlayer player, EntityType<?> type, NpcStory story, List<NpcEntity> mine) {
         boolean started = NpcDialogueStage.isEarned(player, story.startAdvancement());
         boolean finished = NpcDialogueStage.isEarned(player, story.endAdvancement());
-
-        if (mine.isEmpty()) {
-            // ⚠️ **这里刻意什么都不做**（设计 D2，2026-10-14）。曾有一条"扫不到分身 ⇒ 撤回整条链"的
-            // D21 分支，实机证明它必然造成"进度与分身分家"：区块未加载时 {@code getAllEntities()}
-            // 看不到那只实体，于是它**撤得掉进度、却删不掉分身**（日志里 6 次误撤的直接成因）。
-            // 现在唯一会撤回进度的路径是"租约到期"，而它**手里一定有实体** ⇒ 撤与删永远成对。
-            // 代价：分身若真的消失（例如被 /kill），玩家会停在"已开始、无分身、锚点不显示"的状态，
-            // 需人工处理（撤回进度让他重新开场）—— 见设计 §九"保留风险"。
+        if (!started && !finished) {
+            PendingStoryRevoke.clearRound(player, type);
+            for (NpcEntity npc : mine) {
+                removeDouble(npc, story, player, "orphan", false);
+            }
             return;
         }
 
-        // 重复分身：保留最近出生的那个；bornAt 并列（含旧实体的 0）时保留**离玩家最近**的那个，
-        // 避免把玩家真正在用的那一只删掉。
-        if (mine.size() > 1) {
-            List<NpcEntity> sorted = new ArrayList<>(mine);
-            sorted.sort(Comparator
-                    .comparingLong(NpcEntity::bornAt).reversed()
-                    .thenComparingDouble(player::distanceToSqr));
-            NpcEntity keep = sorted.get(0);
-            for (NpcEntity extra : sorted.subList(1, sorted.size())) {
-                BeLoongCore.LOGGER.warn(
-                        "[BeLoong] npc story '{}': player '{}' has {} doubles — keeping the newest"
-                                + " (and nearest), removing the rest",
-                        story.startAdvancement(), player.getGameProfile().getName(), mine.size());
-                removeDouble(extra, story, player, "duplicate", false);
+        PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
+        if (round == null) {
+            // 已加载的旧分身不能证实轮次，即使查询结果只有一只。继续保留旧剧情的交互和续约。
+            for (NpcEntity npc : mine) {
+                if (finished && !story.keepAfterFinish()) {
+                    removeDouble(npc, story, player, "finished", false);
+                } else if (finished) {
+                    npc.setKeptAfterFinish(true);
+                } else if (npc.hasExpired(npc.level().getGameTime())) {
+                    warnUnknownActor(npc, story);
+                }
             }
-            mine = List.of(keep);
+            if (finished) {
+                PendingStoryRevoke.clearWaiting(player, type);
+            }
+            return;
         }
-
-        NpcEntity npc = mine.get(0);
-
-        if (!started) {
-            // 孤儿：剧情已回到"未开始"（手动撤回 / 存档回档）却还留着分身 ⇒ 删掉，别让它继续可见。
-            BeLoongCore.LOGGER.warn(
-                    "[BeLoong] npc story '{}': player '{}' has a double but has not started — removing it",
-                    story.startAdvancement(), player.getGameProfile().getName());
-            removeDouble(npc, story, player, "orphan", false);
+        NpcEntity npc = null;
+        for (NpcEntity candidate : mine) {
+            if (round.actor().equals(candidate.getUUID())) {
+                npc = candidate;
+            } else {
+                discardStaleActor(candidate, story);
+            }
+        }
+        PendingStoryRevoke.setCompleted(player, type, finished);
+        if (npc == null) {
+            // 当前演员可能仍在未加载的区块，不能据此创建补位演员或撤回。
             return;
         }
 
@@ -481,7 +582,7 @@ public class NpcStoryHandler {
      * @param revoke 是否同时撤回整条剧情链
      */
     private boolean removeDouble(NpcEntity npc, NpcStory story, ServerPlayer player, String reason, boolean revoke) {
-        if (revoke && !revokeStory(player, story)) {
+        if (revoke && !revokeStory(player, npc.getType(), story)) {
             BeLoongCore.LOGGER.error(
                     "[BeLoong] npc story '{}': could not revoke the story for player '{}' (reason: {})"
                             + " — the double was kept; check the advancement chain",
@@ -489,6 +590,7 @@ public class NpcStoryHandler {
             return false;
         }
         if (revoke) {
+            PendingStoryRevoke.clearRound(player, npc.getType());
             CgCompletionHandler.cancelRevokedStory(player, npc);
         }
         npc.discard();
@@ -499,29 +601,22 @@ public class NpcStoryHandler {
     }
 
     /**
-     * 一次"找自己的分身 / 找最近锚点"的扫描结果（S1：候选可由索引或全量实体提供）。
+     * 一次找最近锚点的扫描结果（候选可由已加载 NPC 索引或全量实体提供）。
      *
-     * @param existing 该玩家已有的分身（幂等复用；非 null 时优先）
      * @param anchor   最近的无主锚点（新分身生成在它处）
      * @param anchors  锚点个数（&gt;1 说明世界被摆错，调用方会 WARN）
      */
-    private record AnchorScan(NpcEntity existing, NpcEntity anchor, int anchors) {
+    private record AnchorScan(NpcEntity anchor, int anchors) {
     }
 
-    /** 在给定候选里找"我的分身"（优先）与"最近的锚点"。 */
-    private static AnchorScan scanForDouble(ServerPlayer player, EntityType<?> type,
+    private static AnchorScan scanForAnchor(ServerPlayer player, EntityType<?> type,
                                             Iterable<? extends Entity> candidates) {
-        NpcEntity existing = null;
         NpcEntity anchor = null;
         double anchorDistance = Double.MAX_VALUE;
         int anchors = 0;
         for (Entity entity : candidates) {
             if (entity.getType() != type || !(entity instanceof NpcEntity npc)) {
                 continue;
-            }
-            if (player.getUUID().equals(npc.owner())) {
-                existing = npc;
-                break;      // 幂等优先：找到自己的分身就不必再找锚点了
             }
             if (npc.owner() == null) {
                 anchors++;
@@ -532,19 +627,7 @@ public class NpcStoryHandler {
                 }
             }
         }
-        return new AnchorScan(existing, anchor, anchors);
-    }
-
-    /**
-     * 通关且 {@code keep_after_finish=true} ⇒ 给该玩家该类型的分身打持久标记。
-     * 离线到期分支据此跳过租约判定，避免"存档里明明标着保留、下线后却被删掉"。
-     */
-    private static void markKeptAfterFinish(ServerPlayer player, EntityType<?> type) {
-        for (NpcEntity npc : LoadedNpcIndex.loaded()) {
-            if (npc.getType() == type && player.getUUID().equals(npc.owner())) {
-                npc.setKeptAfterFinish(true);
-            }
-        }
+        return new AnchorScan(anchor, anchors);
     }
 
     // ===================== 租约续约（设计 D10 / D11，2026-10-14）=====================
@@ -570,10 +653,10 @@ public class NpcStoryHandler {
             return;
         }
         // 里程碑只可能通过与分身交互拿到 ⇒ 它就在玩家当前维度里。先查索引（S1），再回退一次全量扫描。
-        NpcEntity target = findOwnDouble(player, type, player.serverLevel());
-        if (target == null) {
-            target = findOwnDoubleInScan(player, type);
-        }
+        PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
+        Entity entity = round == null ? findLegacyRenewalTarget(player, type) : player.serverLevel().getEntity(round.actor());
+        NpcEntity target = entity instanceof NpcEntity npc && npc.getType() == type
+                && player.getUUID().equals(npc.owner()) ? npc : null;
         if (target == null) {
             BeLoongCore.LOGGER.warn(
                     "[BeLoong] npc story '{}': milestone '{}' earned by '{}' but their double was not found"
@@ -590,26 +673,21 @@ public class NpcStoryHandler {
                 target.expireAt());
     }
 
-    /** 该玩家在该维度里、该类型的私有分身（索引优先，S1）。 */
-    private static NpcEntity findOwnDouble(ServerPlayer player, EntityType<?> type, ServerLevel level) {
-        for (NpcEntity npc : LoadedNpcIndex.loadedIn(level)) {
-            if (npc.getType() == type && player.getUUID().equals(npc.owner())) {
-                return npc;
+    /** 续约只延长租约。即使旧分身可继续用，也不能借此给它授予撤回进度的权限。 */
+    @Nullable
+    private static NpcEntity findLegacyRenewalTarget(ServerPlayer player, EntityType<?> type) {
+        NpcEntity candidate = null;
+        for (NpcEntity npc : LoadedNpcIndex.loadedIn(player.serverLevel())) {
+            if (npc.getType() == type && player.getUUID().equals(npc.owner()) && !NpcPrologueHandler.isPreparing(npc)) {
+                if (candidate != null) {
+                    return null;
+                }
+                candidate = npc;
             }
         }
-        return null;
+        return candidate;
     }
 
-    /** 索引没命中时的回退：扫玩家当前维度（罕用，见调用点注释）。 */
-    private static NpcEntity findOwnDoubleInScan(ServerPlayer player, EntityType<?> type) {
-        for (Entity entity : player.serverLevel().getAllEntities()) {
-            if (entity.getType() == type && entity instanceof NpcEntity npc
-                    && player.getUUID().equals(npc.owner())) {
-                return npc;
-            }
-        }
-        return null;
-    }
 
     /**
      * 这条剧情的"里程碑"集合：显式列表优先；否则推导为**剧情链上 start 与 end 之间**的全部进度。
@@ -691,24 +769,38 @@ public class NpcStoryHandler {
 
     /** 分身已于离线时移除。序章先结算这条记录，再判断玩家能否自动开场。 */
     static void settleOfflineExpiry(ServerPlayer player) {
-        for (ResourceLocation storyId : PendingStoryRevoke.pendingFor(player)) {
+        for (ResourceLocation storyId : PendingStoryRevoke.legacyPendingFor(player)) {
+            if (WARNED_LEGACY_PENDING.add(new StoryOwner(player.getUUID(), storyId))) {
+                BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': retained a legacy expiry record for player '{}'"
+                                + " without an actor or round ID; verify the save before resetting their story",
+                        storyId, player.getGameProfile().getName());
+            }
+        }
+        for (var entry : PendingStoryRevoke.pendingFor(player).entrySet()) {
+            ResourceLocation storyId = entry.getKey();
+            PendingStoryRevoke.Removal removal = entry.getValue();
             EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(storyId).orElse(null);
             NpcStory story = type == null ? null : NpcStoryLoader.INSTANCE.get(type);
             if (story == null || player.server.getAdvancements().get(story.startAdvancement()) == null
                     || player.server.getAdvancements().get(story.endAdvancement()) == null) {
                 continue;
             }
+            PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
+            if (round == null || !round.matches(removal)) {
+                PendingStoryRevoke.settlePending(player, type, removal, false);
+                BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': ignored an expiry for player '{}' from round '{}'"
+                                + " because it did not match the saved current round",
+                        storyId, player.getGameProfile().getName(), removal.round());
+                continue;
+            }
             if (NpcDialogueStage.isEarned(player, story.endAdvancement())) {
-                PendingStoryRevoke.settlePending(player, type, false);
+                PendingStoryRevoke.setCompleted(player, type, true);
+                PendingStoryRevoke.settlePending(player, type, removal, false);
                 PendingStoryRevoke.clearWaiting(player, type);
                 continue;
             }
-            if (!NpcDialogueStage.isEarned(player, story.startAdvancement())) {
-                PendingStoryRevoke.settlePending(player, type, false);
-                continue;
-            }
-            if (revokeStory(player, story)) {
-                PendingStoryRevoke.settlePending(player, type, true);
+            if (!NpcDialogueStage.isEarned(player, story.startAdvancement()) || revokeStory(player, type, story)) {
+                PendingStoryRevoke.settlePending(player, type, removal, true);
                 player.serverLevel().getChunkSource().move(player);
                 BeLoongCore.LOGGER.info("[BeLoong] npc story '{}': settled offline expiry for player '{}'"
                         + " (waiting to restart)", storyId, player.getGameProfile().getName());
@@ -717,14 +809,20 @@ public class NpcStoryHandler {
     }
 
     /** 先确认从终点能沿父链走到起点，再逐条撤回。 */
-    private static boolean revokeStory(ServerPlayer player, NpcStory story) {
+    private static boolean revokeStory(ServerPlayer player, EntityType<?> type, NpcStory story) {
         AdvancementHolder holder = player.server.getAdvancements().get(story.endAdvancement());
         List<AdvancementHolder> chain = new ArrayList<>();
         for (int step = 0; holder != null && step < MAX_CHAIN_STEPS; step++) {
             chain.add(holder);
             if (holder.id().equals(story.startAdvancement())) {
-                CgCompletionHandler.cancelRevokedAdvancements(player, chain);
-                chain.forEach(advancement -> revokeWholeAdvancement(player, advancement));
+                StoryOwner key = storyOwner(player, type);
+                REVOKING.add(key);
+                try {
+                    CgCompletionHandler.cancelRevokedAdvancements(player, chain);
+                    chain.forEach(advancement -> revokeWholeAdvancement(player, advancement));
+                } finally {
+                    REVOKING.remove(key);
+                }
                 return true;
             }
             holder = holder.value().parent().map(player.server.getAdvancements()::get).orElse(null);
@@ -735,6 +833,10 @@ public class NpcStoryHandler {
                         + " — nothing was revoked",
                 story.startAdvancement(), story.endAdvancement(), story.startAdvancement());
         return false;
+    }
+
+    private static StoryOwner storyOwner(ServerPlayer player, EntityType<?> type) {
+        return new StoryOwner(player.getUUID(), BuiltInRegistries.ENTITY_TYPE.getKey(type));
     }
 
     /** 撤回一个进度的全部已完成 criterion（原版 {@code /advancement revoke} 同款）。 */
@@ -751,29 +853,23 @@ public class NpcStoryHandler {
     }
 
 
-    /** 供序章处理器准备演出分身。生成失败时返回 null。 */
+    /** 序章生成的是临时分身。现有正式轮次无论是否加载，都不能被准备阶段替换。 */
     @Nullable
-    static NpcEntity ensureDoubleFor(ServerPlayer player, EntityType<?> type, NpcStory story) {
-        return ensureDouble(player, player.serverLevel(), type, story);
+    static NpcEntity prepareOpeningActor(ServerPlayer player, EntityType<?> type, NpcStory story) {
+        if (PendingStoryRevoke.current(player.server, player.getUUID(), type) != null) {
+            return null;
+        }
+        return spawnDouble(player, player.serverLevel(), type, story);
     }
 
     /**
-     * 幂等确保"该玩家的私有分身"存在。
-     * <p>
-     * 一次 {@code getAllEntities()} 同时完成两件事：查重（已有 ⇒ 直接复用）与找锚点
-     * （{@code owner == null} 的同类实例，多个取离玩家最近的那个）。事件路径很少触发，
-     * 这里 O(实体数) 是可接受的；**每个追踪周期都会跑的 {@code visibleTo} 里绝不能这么做**。
-     *
-     * @return 现有分身或新建的分身。建不出来时返回 null。
+     * 为明确的新剧情轮次或开场准备生成分身。旧实体由轮次对账回收。
      */
     @Nullable
-    private static NpcEntity ensureDouble(ServerPlayer player, ServerLevel level, EntityType<?> type, NpcStory story) {
+    private static NpcEntity spawnDouble(ServerPlayer player, ServerLevel level, EntityType<?> type, NpcStory story) {
         // 性能 S1（2026-10-14）：先用"已加载 NPC 索引"（通常个位数）——
         // 这里原来一次遍历该维度**全部**已加载实体，而只为找两只 NPC。
-        AnchorScan scan = scanForDouble(player, type, LoadedNpcIndex.loadedIn(level));
-        if (scan.existing() != null) {
-            return scan.existing();
-        }
+        AnchorScan scan = scanForAnchor(player, type, LoadedNpcIndex.loadedIn(level));
         if (scan.anchor() == null) {
             // ⚠️ 回退：索引只含**已加载**实体，而"锚点"决定新分身生成在哪里 ⇒ 宁可慢一次，也不许漏锚点。
             // 只在"索引里一个锚点都没找到"时执行（正常世界锚点就在入口，索引里一定有）。
@@ -781,10 +877,7 @@ public class NpcStoryHandler {
                     "[BeLoong] npc story: no anchor for '{}' in the loaded-npc index — falling back to a full"
                             + " entity scan of {} (expected only right after a world/chunk reload)",
                     type, level.dimension().location());
-            scan = scanForDouble(player, type, level.getAllEntities());
-            if (scan.existing() != null) {
-                return scan.existing();
-            }
+            scan = scanForAnchor(player, type, level.getAllEntities());
         }
         NpcEntity anchor = scan.anchor();
         int anchors = scan.anchors();

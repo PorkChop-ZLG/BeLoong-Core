@@ -228,8 +228,12 @@ public class NpcStoryLoader extends SimpleJsonResourceReloadListener {
                             file.getKey());
                     return;
                 }
-                // 缺 CG 的剧情无法开场（序章在 beginOpening 里必然拿不到 cutscene）⇒ 加载期就拒绝整文件，
-                // 不要放一个"能触发但永远演不了"的剧情进来。列表给出全部已注册的 CG 名，便于当场改对。
+                // 有序章的剧情必须声明 CG，其他剧情允许没有演出。
+                if (NpcPrologueHandler.requiresOpeningCg(maybeType.get()) && story.cg().isEmpty()) {
+                    BeLoongCore.LOGGER.error("npc story file '{}': a registered 'cg' is required for the opening"
+                            + " — file rejected (registered: {})", file.getKey(), String.join(", ", CgRegistry.names()));
+                    return;
+                }
                 if (story.cg().filter(name -> !CgRegistry.names().contains(name)).isPresent()) {
                     BeLoongCore.LOGGER.error(
                             "npc story file '{}': cg '{}' is not registered — file rejected"

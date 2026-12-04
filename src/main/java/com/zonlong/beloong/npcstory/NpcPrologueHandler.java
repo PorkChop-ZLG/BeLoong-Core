@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -78,8 +79,12 @@ public final class NpcPrologueHandler {
         return opening != null && opening.actor == npc;
     }
 
+    static boolean requiresOpeningCg(EntityType<?> type) {
+        return type == ModEntities.MO.get();
+    }
+
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
-        return Config.NpcStory.enabled.get() && anchor.getType() == ModEntities.MO.get()
+        return Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
                 && !anchor.isPrivate() && anchor.level() == player.level() && isInStoryDimension(player, story)
                 && !OPENINGS.containsKey(player.getUUID())
                 && PendingStoryRevoke.isWaiting(player, anchor.getType())
@@ -102,9 +107,6 @@ public final class NpcPrologueHandler {
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         resetPlayer(event.getEntity().getUUID());
-        if (event.getEntity() instanceof ServerPlayer player && Config.NpcStory.enabled.get()) {
-            NpcStoryHandler.settleOfflineExpiry(player);
-        }
     }
 
     @SubscribeEvent
@@ -210,7 +212,8 @@ public final class NpcPrologueHandler {
     }
 
     private static boolean beginOpening(ServerPlayer player, NpcStory story, boolean retry) {
-        if (CgCompletionHandler.isPlaying(player)) {
+        if (CgCompletionHandler.isPlaying(player)
+                || PendingStoryRevoke.current(player.server, player.getUUID(), ModEntities.MO.get()) != null) {
             // 仍在看指令触发的 CG 时，等播放结束后再开始序章。
             return false;
         }
@@ -218,8 +221,9 @@ public final class NpcPrologueHandler {
         DimensionTransition target = DimensionTeleport.toTarget(player,
                 TeleportTarget.toLoongPalace(player.serverLevel()), entity -> entity.fallDistance = 0);
         if (cutscene == null || target == null || !hasAdvancements(player, story)) {
-            BeLoongCore.LOGGER.warn("[BeLoong] npc prologue: could not prepare opening for player '{}'",
-                    player.getGameProfile().getName());
+            BeLoongCore.LOGGER.warn("[BeLoong] npc prologue: could not prepare opening for player '{}'"
+                            + " (cg: {}, entrance found: {})",
+                    player.getGameProfile().getName(), story.cg().orElse("<missing>"), target != null);
             return false;
         }
         Opening opening = new Opening(player, story, cutscene, target.pos(), retry);
@@ -259,12 +263,7 @@ public final class NpcPrologueHandler {
             if (!opening.level.areEntitiesLoaded(new ChunkPos(BlockPos.containing(opening.landing)).toLong())) {
                 return;
             }
-            for (NpcEntity npc : LoadedNpcIndex.loadedIn(opening.level)) {
-                if (npc.getType() == ModEntities.MO.get() && player.getUUID().equals(npc.owner())) {
-                    npc.discard();
-                }
-            }
-            opening.actor = NpcStoryHandler.ensureDoubleFor(player, ModEntities.MO.get(), opening.story);
+            opening.actor = NpcStoryHandler.prepareOpeningActor(player, ModEntities.MO.get(), opening.story);
             if (opening.actor == null) {
                 abort(opening, "could not create the opening double", true);
                 return;
@@ -297,13 +296,17 @@ public final class NpcPrologueHandler {
             return;
         }
 
-        if (!hasAdvancements(player, opening.story) || !CgCompletionHandler.confirmOpeningStarted(player, id)) {
+        EntityType<?> type = opening.actor.getType();
+        if (!hasAdvancements(player, opening.story)
+                || PendingStoryRevoke.current(player.server, player.getUUID(), type) != null
+                || !CgCompletionHandler.confirmOpeningStarted(player, id)) {
             abort(opening, "opening could not be committed", true);
             return;
         }
-        // 先提交 root，再退出准备态，分身在追踪和对账中就不会失去归属。
+        // 先登记本轮演员，授予 root 触发的进度事件才不会再生成一只分身。
+        PendingStoryRevoke.registerActor(player, type, opening.actor.getUUID(), false);
         awardStart(player, opening.story.startAdvancement());
-        PendingStoryRevoke.clearWaiting(player, opening.actor.getType());
+        PendingStoryRevoke.clearWaiting(player, type);
         OPENINGS.remove(player.getUUID());
         BeLoongCore.LOGGER.info("[BeLoong] npc prologue: committed opening for player '{}'",
                 player.getGameProfile().getName());

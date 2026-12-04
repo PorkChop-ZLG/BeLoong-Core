@@ -3,6 +3,7 @@ package com.zonlong.beloong.cg;
 import com.finderfeed.fdlib.FDLibCalls;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
+import com.zonlong.beloong.emote.NpcEmoteExpiryHandler;
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.entity.ai.NpcLookControl;
 import net.minecraft.advancements.AdvancementHolder;
@@ -16,10 +17,8 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** 记录正在播放的 CG，统一处理完成进度、演出表情和自动注视的生命周期。 */
@@ -56,30 +55,43 @@ public final class CgCompletionHandler {
         }
     }
 
-    // FDLib 每位观众只有一个活动镜头。同一个 NPC 可以被不同观众用作演出主体。
+    // FDLib 每位观众只有一个活动镜头，NPC 的表情和朝向也只能由一场演出驱动。
     private static final Map<UUID, Playback> BY_VIEWER = new HashMap<>();
-    private static final Map<UUID, Set<Playback>> BY_ACTOR = new HashMap<>();
+    private static final Map<UUID, Playback> BY_ACTOR = new HashMap<>();
 
     static boolean canPlay(ServerPlayer viewer, boolean opening) {
         Playback active = BY_VIEWER.get(viewer.getUUID());
         return active == null || (!opening && !active.awaitingOpeningConfirmation);
     }
 
-    static void begin(ServerPlayer viewer, UUID id, String name, int durationTicks,
-                      @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+    static boolean actorIsBusy(NpcEntity actor, ServerPlayer viewer) {
+        Playback active = BY_ACTOR.get(actor.getUUID());
+        return active != null && !active.viewer.equals(viewer.getUUID());
+    }
+
+    static boolean begin(ServerPlayer viewer, UUID id, String name, int durationTicks,
+                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+        if (!canPlay(viewer, opening) || (actor != null && actorIsBusy(actor, viewer))) {
+            return false;
+        }
         Playback active = BY_VIEWER.get(viewer.getUUID());
         if (active != null) {
             finish(active, viewer, "replaced by another cutscene", false);
+            // 旧演出的进度奖励可能触发新的命令。保留奖励处理期间已经开始的演出。
+            if (BY_VIEWER.containsKey(viewer.getUUID()) || (actor != null && actorIsBusy(actor, viewer))) {
+                return false;
+            }
         }
 
         Playback playback = new Playback(viewer, id, name, durationTicks, advancement, actor, opening);
         BY_VIEWER.put(playback.viewer, playback);
         if (actor != null) {
-            BY_ACTOR.computeIfAbsent(actor.getUUID(), unused -> new HashSet<>()).add(playback);
+            BY_ACTOR.put(actor.getUUID(), playback);
             if (actor.getLookControl() instanceof NpcLookControl control) {
                 control.clearAutomaticLook();
             }
         }
+        return true;
     }
 
     static void holdEmote(ServerPlayer viewer, UUID sessionId, int revision) {
@@ -103,24 +115,19 @@ public final class CgCompletionHandler {
     }
 
     public static boolean ownsEmote(NpcEntity npc) {
-        Set<Playback> playbacks = BY_ACTOR.get(npc.getUUID());
-        if (playbacks == null) {
-            return false;
-        }
-        int revision = npc.emoteRevision();
-        return playbacks.stream().anyMatch(playback -> playback.emoteRevision != null
-                && playback.emoteRevision == revision);
+        Playback playback = BY_ACTOR.get(npc.getUUID());
+        return playback != null && playback.emoteRevision != null && playback.emoteRevision == npc.emoteRevision();
     }
 
-    /**
-     * 该 NPC 当前是否有**任何**演出接管了它的表情动画。
-     * <p>
-     * 同一 NPC 可以被不同观众同时用作演出主体（见 {@link #BY_ACTOR} 注释）；此时表情动画是共享的，
-     * 后开演的一方不能把先看者正在看的动画重置掉（2026-12-04 修）。
-     */
-    public static boolean hasActiveEmote(NpcEntity npc) {
-        Set<Playback> playbacks = BY_ACTOR.get(npc.getUUID());
-        return playbacks != null && playbacks.stream().anyMatch(playback -> playback.emoteRevision != null);
+    /** 演出中只接收本场观众的时长，普通私有分身只接收主人的时长。追踪关系由载荷入口验证。 */
+    public static boolean canReportEmoteDuration(NpcEntity npc, ServerPlayer player) {
+        Playback playback = BY_ACTOR.get(npc.getUUID());
+        UUID sender = player.getUUID();
+        if (playback != null) {
+            return sender.equals(playback.viewer);
+        }
+        UUID owner = npc.owner();
+        return owner == null || sender.equals(owner);
     }
 
     public static boolean confirmOpeningStarted(ServerPlayer viewer, UUID sessionId) {
@@ -192,12 +199,10 @@ public final class CgCompletionHandler {
         if (actor == null) {
             return;
         }
-        Set<Playback> playbacks = BY_ACTOR.get(actor.getUUID());
-        if (playbacks != null && playbacks.remove(playback) && playbacks.isEmpty()) {
-            BY_ACTOR.remove(actor.getUUID());
-        }
-        if (clearEmote && playback.emoteRevision != null && actor.emoteRevision() == playback.emoteRevision
-                && !actor.isRemoved() && !ownsEmote(actor)) {
+        boolean releasedActor = BY_ACTOR.remove(actor.getUUID(), playback);
+        if (releasedActor && playback.emoteRevision != null && !actor.isRemoved()
+                && actor.emoteRevision() == playback.emoteRevision
+                && (clearEmote || !NpcEmoteExpiryHandler.hasSchedule(actor, playback.emoteRevision))) {
             actor.clearEmote();
         }
     }
