@@ -17,12 +17,9 @@ import java.util.Set;
  */
 public class NpcRouteGoal extends Goal {
 
-    /** Data uses block positions, while entity Y is the sole height. */
-    private static final double Y_TOLERANCE = 2.0D;
     private static final Set<ResourceLocation> WARNED_MISSING = new HashSet<>();
 
     private final NpcEntity npc;
-    private final Set<Integer> warnedWaypoints = new HashSet<>();
     private NpcRoute assignedRoute;
     private long routeRevision;
     private long moveRevision;
@@ -74,7 +71,6 @@ public class NpcRouteGoal extends Goal {
         Vec3 target = route.waypoint(index);
         if (route != this.assignedRoute || assignment != this.routeRevision) {
             this.stop();
-            this.warnedWaypoints.clear();
             this.assignedRoute = route;
             this.routeRevision = assignment;
         }
@@ -84,17 +80,18 @@ public class NpcRouteGoal extends Goal {
             this.issueWaypoint(index, target);
             return;
         }
+        if (result == NpcEntity.MoveResult.FAILED) {
+            BeLoongCore.LOGGER.warn("[BeLoong] npc '{}' stopped route '{}' after no progress toward waypoint {} at {}",
+                    this.npc.getUUID(), this.npc.routeName(), index + 1, target);
+            this.npc.clearRoute();
+            this.stop();
+            return;
+        }
 
         boolean last = index == route.size() - 1;
         boolean arrived = result == NpcEntity.MoveResult.ARRIVED;
-        if (!arrived && (last || result != NpcEntity.MoveResult.ACTIVE || !this.withinWaypoint(route, target))) {
+        if (!arrived && (last || !this.withinWaypoint(route, target))) {
             return;
-        }
-        if (arrived && !this.npc.isFlying() && Math.abs(this.npc.getY() - target.y) > Y_TOLERANCE
-                && this.warnedWaypoints.add(index)) {
-            BeLoongCore.LOGGER.warn(
-                    "[BeLoong] npc '{}' reached route '{}' waypoint {} horizontally, but its Y is {} (waypoint Y: {})",
-                    this.npc.getUUID(), this.npc.routeName(), index, this.npc.getY(), target.y);
         }
 
         this.npc.advanceRouteIndex();
@@ -108,7 +105,7 @@ public class NpcRouteGoal extends Goal {
 
     private boolean withinWaypoint(NpcRoute route, Vec3 target) {
         Vec3 offset = this.npc.position().subtract(target);
-        if (Math.abs(offset.y) > Y_TOLERANCE) {
+        if (Math.abs(offset.y) > NpcEntity.ROUTE_WAYPOINT_Y_TOLERANCE) {
             return false;
         }
         double radius = Math.max(route.arrivalRadius(), NpcEntity.groundArriveDistance() + 0.5D);

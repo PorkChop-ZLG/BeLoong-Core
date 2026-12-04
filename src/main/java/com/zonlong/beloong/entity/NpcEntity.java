@@ -537,6 +537,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /** 到位判定（水平距离，格）。与寻路 {@code accuracy=1} 的口径一致。 */
     private static final double MOVE_ARRIVE_DISTANCE = 1.0D;
 
+    /** 路线的路点用方块坐标，允许脚底和目标高度相差两格。 */
+    public static final double ROUTE_WAYPOINT_Y_TOLERANCE = 2.0D;
+
     /**
      * 重新寻路的节流间隔（tick）。
      * <p>
@@ -544,12 +547,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final int MOVE_REPATH_INTERVAL = 20;
 
-    /**
-     * 连续多少次重新寻路都没更靠近目标就判定"不可达"并放弃。
-     * <p>
-     * 5 次 × 20 tick ≈ 5 秒。这是刻意的**有界失败**：目标点在虚空 / 墙里 / 无路可达时，
-     * 不能让 NPC 永远每 20 tick 白跑一次寻路。
-     */
+    /** 路线连续 5 次续路未取得进展时失败。单点指令沿用原有失败阈值。 */
     private static final int MOVE_MAX_NO_PROGRESS = 5;
 
     /**
@@ -1734,9 +1732,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         // 到位判定的口径**按状态分叉**：
-        //  · 地面：只看水平。因为寻路会把 Y 规整到可站立面
-        //    （GroundPathNavigation#createPath:54-84 会找地面或抬到方块上方），
-        //    拿 Y 参与比较只会因为落差错判。
+        //  · 地面单点指令：只看水平。原版地面导航会把 Y 规整到可站立面。
+        //  · 地面路线：允许正常脚底落差，但不能把高空路点正下方算作到位。
         //  · 空中：必须三维。FlyingPathNavigation **没有**那套吸附
         //    （它不覆写 createPath(BlockPos)），Y 本身就是目标的一部分 ——
         //    "起飞"这件事就是靠 Y 完成的。
@@ -1744,10 +1741,13 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         final double dy = this.moveTarget.y - this.getY();
         final double dz = this.moveTarget.z - this.getZ();
         final boolean flying = this.isFlying();
-        final double distSqr = flying ? dx * dx + dy * dy + dz * dz : dx * dx + dz * dz;
+        final double horizontalDistSqr = dx * dx + dz * dz;
+        final double arrivalDistSqr = flying ? horizontalDistSqr + dy * dy : horizontalDistSqr;
         final double arriveDistance = flying ? FLY_ARRIVE_DISTANCE : MOVE_ARRIVE_DISTANCE;
+        final boolean heightReached = flying || !this.routeMove || Math.abs(dy) <= ROUTE_WAYPOINT_Y_TOLERANCE;
 
-        if (distSqr <= arriveDistance * arriveDistance || this.passedMoveTarget(flying, arriveDistance)) {
+        if (heightReached && (arrivalDistSqr <= arriveDistance * arriveDistance
+                || this.passedMoveTarget(flying, arriveDistance))) {
             this.finishMove(MoveResult.ARRIVED);
             return;
         }
@@ -1760,19 +1760,22 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         Path finishedPath = this.navigation.getPath();
-        boolean improved = distSqr < this.moveBestDistSqr - 1.0E-4D;
+        // 路线的爬升也算进展，即使水平距离暂时没有变小。
+        double remainingDistSqr = this.routeMove ? horizontalDistSqr + dy * dy : arrivalDistSqr;
+        boolean improved = remainingDistSqr < this.moveBestDistSqr - 1.0E-4D;
         if (this.moveRepathCooldown > 0 && (finishedPath == null || !improved)) {
             return;
         }
 
-        // 单点移动有界失败。数据路线保持本路点低频重试，障碍消失后可继续。
+        int failureLimit = this.routeMove ? MOVE_MAX_NO_PROGRESS : MOVE_MAX_NO_PROGRESS + 1;
         if (improved) {
-            this.moveBestDistSqr = distSqr;
+            this.moveBestDistSqr = remainingDistSqr;
             this.moveNoProgressCount = 0;
-        } else if (!this.routeMove && ++this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
-            BeLoongCore.LOGGER.debug(
-                    "[BeLoong] npc move target unreachable, giving up at {} for {}",
-                    this.blockPosition(), this.moveTarget);
+        } else if (++this.moveNoProgressCount >= failureLimit) {
+            if (!this.routeMove) {
+                BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
+                        this.blockPosition(), this.moveTarget);
+            }
             this.finishMove(MoveResult.FAILED);
             return;
         }
