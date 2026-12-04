@@ -1,187 +1,270 @@
 package com.zonlong.beloong.cg;
 
+import com.finderfeed.fdlib.FDLibCalls;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import com.zonlong.beloong.entity.NpcEntity;
+import com.zonlong.beloong.entity.ai.NpcLookControl;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
-/**
- * <b>「CG 播完 ⇒ 授予某个进度」的计时器</b>（2026-10-14）。
- * <p>
- * 为什么不在 {@link CgAnimation} 里做：那个类的契约是"<b>刻意不持有任何运行期状态</b>"
- * （服务端在一个 tick 内烘轨迹、发两个包就撒手），而"等 CG 放完再授予"恰恰是个定时状态
- * ⇒ 它只能住在外面。CG 类只负责<b>声明</b>要授予什么（{@link CgAnimation#completionAdvancement()}）。
- *
- * <h2>语义（用户裁定，方案"甲"）</h2>
- * <b>只要 CG 被"开始过"，进度就一定拿到</b>：
- * <ul>
- *   <li>正常播完 ⇒ {@code cutsceneTime} 之后授予（{@link #grantLater}）；</li>
- *   <li>没播成（预检未过 / 发包失败）⇒ {@code CgAnimation#play} 里<b>当场</b>调用 {@link #grantNow}；</li>
- *   <li>播放途中<b>掉线</b> ⇒ 本类在 {@link PlayerEvent.PlayerLoggedOutEvent} 里立刻补授 + WARN。</li>
- * </ul>
- * 目的：剧情流程永远不会卡在"有起点进度、却没有完成标志"上（那会让第一段对话永远打不开）。
- * <p>
- * ⚠️ 服务器**关停**时待授予项会丢（内存表）⇒ 下次登录由序章处理器按"有 root 却没有 1_0"补授
- * （见 {@code NpcPrologueHandler}）。
- */
+/** 记录正在播放的 CG，统一处理完成进度、演出表情和自动注视的生命周期。 */
 public final class CgCompletionHandler {
+    private static final int COMPLETION_GRACE_TICKS = 200;
 
-    /** 待授予的一条：谁、哪个进度、到什么时候（gameTime）授予、哪条 CG 留下的。 */
-    private record Pending(UUID player, ResourceLocation advancement, long deadline, String cg) {}
+    private static final class Playback {
+        private final UUID id;
+        private final UUID viewer;
+        private final ServerLevel level;
+        private final String name;
+        private final int durationTicks;
+        @Nullable private final ResourceLocation advancement;
+        @Nullable private final NpcEntity actor;
+        private boolean awaitingOpeningConfirmation;
+        private long deadline;
+        @Nullable private Integer emoteRevision;
 
-    /** ⚠️ 只在服务端主线程访问（服务端 tick / 事件回调）⇒ 不需要并发容器。 */
-    private static final List<Pending> PENDING = new ArrayList<>();
+        private Playback(ServerPlayer viewer, UUID id, String name, int durationTicks,
+                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+            this.id = id;
+            this.viewer = viewer.getUUID();
+            this.level = viewer.serverLevel();
+            this.name = name;
+            this.durationTicks = durationTicks;
+            this.advancement = advancement;
+            this.actor = actor;
+            this.awaitingOpeningConfirmation = opening;
+            this.refreshDeadline();
+        }
 
-    /** 延迟授予：{@code delayTicks} 之后（以该玩家当前维度的 gameTime 计）。 */
-    public static void grantLater(ServerPlayer player, ResourceLocation advancement, int delayTicks, String cg) {
-        long deadline = player.serverLevel().getGameTime() + Math.max(1, delayTicks);
-        PENDING.add(new Pending(player.getUUID(), advancement, deadline, cg));
+        private void refreshDeadline() {
+            this.deadline = this.level.getGameTime() + this.durationTicks + COMPLETION_GRACE_TICKS;
+        }
     }
 
-    /**
-     * 该玩家此刻是否有一条**待授予**的完成结算（用于序章判断"CG 是不是正在播"）。
-     * <p>
-     * ⚠️ 序章的 {@code 1_0} 补授分支必须先用它挡一下：那条分支本意是救"CG 被服务器关停打断"，
-     * 而"CG 正常播放中"也满足 {@code 有 root ∧ 无 1_0} ⇒ 不挡就会在 CG 开始后 1 秒就把 {@code 1_0}
-     * 发出去（实机日志里出现过 5 次）。
-     */
-    public static boolean hasPending(ServerPlayer player, ResourceLocation advancement) {
-        for (Pending p : PENDING) {
-            if (p.player().equals(player.getUUID()) && p.advancement().equals(advancement)) {
-                return true;
+    // FDLib 每位观众只有一个活动镜头。同一个 NPC 可以被不同观众用作演出主体。
+    private static final Map<UUID, Playback> BY_VIEWER = new HashMap<>();
+    private static final Map<UUID, Set<Playback>> BY_ACTOR = new HashMap<>();
+
+    static boolean canPlay(ServerPlayer viewer, boolean opening) {
+        Playback active = BY_VIEWER.get(viewer.getUUID());
+        return active == null || (!opening && !active.awaitingOpeningConfirmation);
+    }
+
+    static void begin(ServerPlayer viewer, UUID id, String name, int durationTicks,
+                      @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+        Playback active = BY_VIEWER.get(viewer.getUUID());
+        if (active != null) {
+            finish(active, viewer, "replaced by another cutscene", false);
+        }
+
+        Playback playback = new Playback(viewer, id, name, durationTicks, advancement, actor, opening);
+        BY_VIEWER.put(playback.viewer, playback);
+        if (actor != null) {
+            BY_ACTOR.computeIfAbsent(actor.getUUID(), unused -> new HashSet<>()).add(playback);
+            if (actor.getLookControl() instanceof NpcLookControl control) {
+                control.clearAutomaticLook();
             }
         }
-        return false;
     }
 
-    /**
-     * <b>被过场占用的表情</b>：NPC 的 UUID → 押后到哪个 gameTime 为止（F3，2026-10-14）。
-     * <p>
-     * 为什么需要：一次性表情的清除由<b>服务端</b>按"客户端申报的时长"到期执行，
-     * 而 CG 期间客户端可能还在播（实机日志里出现过"只剩 44 ticks"就被清掉 ⇒
-     * 动画播一半就停、而 CG 运镜还在）。所以过场一开始就把这只 NPC 的表情清除**押后**，
-     * 由 CG 结束（客户端上报会提前，最迟 {@code cutsceneTime + 200} 兜底到期）后自然解除。
-     * <p>
-     * ⚠️ 用"限时押后"而不是"注册/注销配对"：本表的生命周期不依赖任何结算路径是否走到，
-     * 到点即失效 ⇒ 不存在"忘了解锁"导致表情永不清除的风险。
-     */
-    private static final Map<UUID, Long> CG_EMOTE_HOLD = new HashMap<>();
-
-    /** 把某只 NPC 的表情清除押后到 {@code untilGameTime}（过场开始时调用）。 */
-    public static void holdEmote(net.minecraft.world.entity.Entity npc, int extraTicks) {
-        long now = npc.level() instanceof net.minecraft.server.level.ServerLevel level ? level.getGameTime() : 0L;
-        CG_EMOTE_HOLD.put(npc.getUUID(), now + Math.max(1, extraTicks));
+    static void holdEmote(ServerPlayer viewer, UUID sessionId, int revision) {
+        Playback playback = find(viewer, sessionId);
+        if (playback != null) {
+            playback.emoteRevision = revision;
+        }
     }
 
-    /**
-     * 这只 NPC 的表情是否正被某段过场押后（表情到期处理器据此**跳过**清除）。
-     * <p>
-     * 顺带清掉已过期的条目 ⇒ 本表自然有界，不需要额外的生命周期钩子。
-     */
+    public static boolean hasPending(ServerPlayer player, ResourceLocation advancement) {
+        Playback playback = BY_VIEWER.get(player.getUUID());
+        return playback != null && advancement.equals(playback.advancement);
+    }
+
+    public static boolean isPlaying(ServerPlayer player) {
+        return BY_VIEWER.containsKey(player.getUUID());
+    }
+
+    public static boolean suppressesPlayerLook(NpcEntity npc) {
+        return BY_ACTOR.containsKey(npc.getUUID());
+    }
+
     public static boolean ownsEmote(NpcEntity npc) {
-        long now = npc.level() instanceof net.minecraft.server.level.ServerLevel level ? level.getGameTime() : 0L;
-        Long until = CG_EMOTE_HOLD.get(npc.getUUID());
-        if (until == null) {
+        Set<Playback> playbacks = BY_ACTOR.get(npc.getUUID());
+        if (playbacks == null) {
             return false;
         }
-        if (now >= until) {
-            CG_EMOTE_HOLD.remove(npc.getUUID());
+        int revision = npc.emoteRevision();
+        return playbacks.stream().anyMatch(playback -> playback.emoteRevision != null
+                && playback.emoteRevision == revision);
+    }
+
+    public static boolean confirmOpeningStarted(ServerPlayer viewer, UUID sessionId) {
+        Playback playback = find(viewer, sessionId);
+        if (playback == null || !playback.awaitingOpeningConfirmation || !hasValidActors(playback, viewer)) {
             return false;
         }
+        playback.awaitingOpeningConfirmation = false;
+        playback.refreshDeadline();
         return true;
     }
 
-    /**
-     * <b>客户端上报"过场播完了"</b>（{@link CgFinishedPayload} 的落点）。
-     * <p>
-     * 只对"该玩家此刻确有待结算项、且 CG 名对得上"的条目生效 ⇒ 立刻授予并移出待结算表；
-     * 其余一律静默忽略（**幂等**：重复上报、过期上报都不会有副作用）。
-     * <p>
-     * ⚠️ 授予的进度**取自待结算项自己**（客户端只提供"播完了"这个时机，不提供任何进度内容）。
-     */
-    public static void settleFromClient(ServerPlayer player, String cgName) {
-        for (Iterator<Pending> it = PENDING.iterator(); it.hasNext(); ) {
-            Pending p = it.next();
-            if (!p.player().equals(player.getUUID()) || !p.cg().equals(cgName)) {
-                continue;
+    public static void cancelOpening(ServerPlayer viewer, UUID sessionId) {
+        Playback playback = find(viewer, sessionId);
+        if (playback != null && playback.awaitingOpeningConfirmation) {
+            abort(playback, viewer);
+        }
+    }
+
+    /** 剧情已撤回，尚未结束的演出不能再补授该轮进度。 */
+    public static void cancelRevokedStory(ServerPlayer viewer, NpcEntity actor) {
+        Playback playback = BY_VIEWER.get(viewer.getUUID());
+        if (playback != null && playback.actor == actor) {
+            abort(playback, viewer);
+        }
+    }
+
+    public static void cancelRevokedAdvancements(ServerPlayer viewer, List<AdvancementHolder> chain) {
+        Playback playback = BY_VIEWER.get(viewer.getUUID());
+        if (playback != null && playback.advancement != null
+                && chain.stream().anyMatch(advancement -> advancement.id().equals(playback.advancement))) {
+            abort(playback, viewer);
+        }
+    }
+
+    static void cancelFailedSend(ServerPlayer viewer, UUID sessionId) {
+        Playback playback = find(viewer, sessionId);
+        if (playback != null) {
+            abort(playback, viewer);
+        }
+    }
+
+    public static void settleFromClient(ServerPlayer viewer, UUID sessionId) {
+        Playback playback = find(viewer, sessionId);
+        if (playback != null && !playback.awaitingOpeningConfirmation) {
+            finish(playback, viewer, "client reported the cutscene finished", false);
+        }
+    }
+
+    @Nullable
+    private static Playback find(ServerPlayer viewer, UUID sessionId) {
+        Playback playback = BY_VIEWER.get(viewer.getUUID());
+        return playback != null && playback.id.equals(sessionId) ? playback : null;
+    }
+
+    private static boolean hasValidActors(Playback playback, ServerPlayer viewer) {
+        return viewer.isAlive() && viewer.serverLevel() == playback.level
+                && (playback.actor == null || (playback.actor.isAlive() && playback.actor.level() == playback.level));
+    }
+
+    private static void abort(Playback playback, ServerPlayer viewer) {
+        release(playback, true);
+        stopCamera(playback, viewer);
+    }
+
+    private static void release(Playback playback, boolean clearEmote) {
+        BY_VIEWER.remove(playback.viewer, playback);
+        NpcEntity actor = playback.actor;
+        if (actor == null) {
+            return;
+        }
+        Set<Playback> playbacks = BY_ACTOR.get(actor.getUUID());
+        if (playbacks != null && playbacks.remove(playback) && playbacks.isEmpty()) {
+            BY_ACTOR.remove(actor.getUUID());
+        }
+        if (clearEmote && playback.emoteRevision != null && actor.emoteRevision() == playback.emoteRevision
+                && !actor.isRemoved() && !ownsEmote(actor)) {
+            actor.clearEmote();
+        }
+    }
+
+    private static void finish(Playback playback, ServerPlayer viewer, String why, boolean stopCamera) {
+        release(playback, stopCamera);
+        if (stopCamera) {
+            stopCamera(playback, viewer);
+        }
+        if (!playback.awaitingOpeningConfirmation && playback.advancement != null) {
+            grantNow(viewer, playback.advancement, playback.name, why);
+        }
+    }
+
+    private static void stopCamera(Playback playback, ServerPlayer viewer) {
+        try {
+            FDLibCalls.stopCutsceneForPlayer(viewer);
+        } catch (RuntimeException e) {
+            BeLoongCore.LOGGER.warn("[BeLoong] cg '{}': could not stop the cutscene for {}: {}",
+                    playback.name, viewer.getGameProfile().getName(), e.toString());
+        }
+    }
+
+    static void grantNow(ServerPlayer player, ResourceLocation advancement, String cg, String why) {
+        try {
+            AdvancementHolder holder = player.server.getAdvancements().get(advancement);
+            if (holder == null) {
+                BeLoongCore.LOGGER.error("[BeLoong] cg completion: advancement '{}' does not exist", advancement);
+                return;
             }
-            it.remove();
-            grantNow(player, p.advancement(), p.cg(), "client reported the cutscene finished");
-            return;
+            for (String criterion : holder.value().criteria().keySet()) {
+                player.getAdvancements().award(holder, criterion);
+            }
+            NpcDialogueStage.invalidate(player);
+            BeLoongCore.LOGGER.info("[BeLoong] cg '{}': granted advancement '{}' to {} ({})",
+                    cg, advancement, player.getGameProfile().getName(), why);
+        } catch (RuntimeException e) {
+            BeLoongCore.LOGGER.warn("[BeLoong] cg '{}': could not grant advancement '{}' to {}: {}",
+                    cg, advancement, player.getGameProfile().getName(), e.toString());
         }
-    }
-
-    /** 当场授予（没播成、或掉线补授）。永不抛异常 —— 调用方在 {@code play} 的关键路径上。 */
-    public static void grantNow(ServerPlayer player, ResourceLocation advancement, String cg, String why) {
-        award(player, advancement);
-        BeLoongCore.LOGGER.info(
-                "[BeLoong] cg '{}': granted advancement '{}' to {} ({})",
-                cg, advancement, player.getGameProfile().getName(), why);
-    }
-
-    /** 授予一个进度的**全部** criterion（我们的进度都只有一个；写全是为了不依赖命名约定）。 */
-    private static void award(ServerPlayer player, ResourceLocation advancement) {
-        AdvancementHolder holder = player.server.getAdvancements().get(advancement);
-        if (holder == null) {
-            BeLoongCore.LOGGER.error(
-                    "[BeLoong] cg completion: advancement '{}' does not exist — nothing was granted", advancement);
-            return;
-        }
-        for (String criterion : holder.value().criteria().keySet()) {
-            player.getAdvancements().award(holder, criterion);
-        }
-        // 性能 S2：发放后让进度状态缓存立刻失效（否则序章/对账器/可见性最长会看到 1 秒前的旧值）。
-        NpcDialogueStage.invalidate(player);
     }
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        if (PENDING.isEmpty()) {
+        if (BY_VIEWER.isEmpty()) {
             return;
         }
-        for (Iterator<Pending> it = PENDING.iterator(); it.hasNext(); ) {
-            Pending p = it.next();
-            ServerPlayer player = event.getServer().getPlayerList().getPlayer(p.player());
-            if (player == null) {
-                it.remove();    // 掉线由 onPlayerLoggedOut 处理；这里只是兜底清理
+        for (Playback playback : List.copyOf(BY_VIEWER.values())) {
+            if (BY_VIEWER.get(playback.viewer) != playback) {
                 continue;
             }
-            if (player.serverLevel().getGameTime() >= p.deadline()) {
-                it.remove();
-                grantNow(player, p.advancement(), p.cg(), "cutscene finished");
+            ServerPlayer viewer = event.getServer().getPlayerList().getPlayer(playback.viewer);
+            if (viewer == null) {
+                release(playback, true);
+            } else if (!hasValidActors(playback, viewer)) {
+                finish(playback, viewer, "the cutscene was interrupted", true);
+            } else if (playback.level.getGameTime() >= playback.deadline) {
+                finish(playback, viewer, "cutscene completion timed out", true);
             }
         }
     }
 
-    /** 播放途中掉线 ⇒ 立刻补授（"开始过就一定拿到"）+ WARN，免得玩家下次进来卡在第一段对话之前。 */
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-        for (Iterator<Pending> it = PENDING.iterator(); it.hasNext(); ) {
-            Pending p = it.next();
-            if (!p.player().equals(player.getUUID())) {
-                continue;
+        if (event.getEntity() instanceof ServerPlayer viewer) {
+            Playback playback = BY_VIEWER.get(viewer.getUUID());
+            if (playback != null) {
+                release(playback, true);
+                if (!playback.awaitingOpeningConfirmation && playback.advancement != null) {
+                    grantNow(viewer, playback.advancement, playback.name, "the player logged out during the cutscene");
+                }
             }
-            it.remove();
-            grantNow(player, p.advancement(), p.cg(), "the player logged out before the cutscene finished");
-            BeLoongCore.LOGGER.warn(
-                    "[BeLoong] cg '{}': {} logged out before it finished — advancement '{}' was granted anyway "
-                            + "(so the prologue flow can continue on their next login)",
-                    p.cg(), player.getGameProfile().getName(), p.advancement());
         }
+    }
+
+    @SubscribeEvent
+    public void onServerStopped(ServerStoppedEvent event) {
+        BY_VIEWER.clear();
+        BY_ACTOR.clear();
     }
 }

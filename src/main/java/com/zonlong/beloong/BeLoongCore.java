@@ -14,6 +14,9 @@ import com.zonlong.beloong.entity.NpcDebugView;
 import com.zonlong.beloong.npcstory.LoadedNpcIndex;
 import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
 import com.zonlong.beloong.npcstory.NpcPrologueHandler;
+import com.zonlong.beloong.npcstory.NpcOpeningPreparePayload;
+import com.zonlong.beloong.npcstory.NpcOpeningSignalPayload;
+import com.zonlong.beloong.npcstory.NpcOpeningReleasePayload;
 import com.zonlong.beloong.command.CgCommand;
 import com.zonlong.beloong.command.CleanDeadCommand;
 import com.zonlong.beloong.command.EssenceCommand;
@@ -226,14 +229,18 @@ public class BeLoongCore {
                 NpcClientReadyPayload.TYPE,
                 NpcClientReadyPayload.STREAM_CODEC,
                 NpcClientReadyPayload::handleServer);
-        // 客户端"这段过场播完了"（F2，2026-10-14）：服务端据此立刻结算（自己的钟降级为兜底）——
-        // 否则服务端按自己的 tick 宣布播完，会把客户端还在播的一次性动画中途清掉。
-        // 服务端 → 客户端："这段过场开始了、长 N tick"（F2 的客户端起表点）。
-        registrar.playToClient(
+        registrar.playToClient(NpcOpeningPreparePayload.TYPE, NpcOpeningPreparePayload.STREAM_CODEC,
+                NpcOpeningPreparePayload::handleClient);
+        registrar.playToServer(NpcOpeningSignalPayload.TYPE, NpcOpeningSignalPayload.STREAM_CODEC,
+                NpcOpeningSignalPayload::handleServer);
+        registrar.playToClient(NpcOpeningReleasePayload.TYPE, NpcOpeningReleasePayload.STREAM_CODEC,
+                NpcOpeningReleasePayload::handleClient);
+        // CG 开播和结束包用同一个实例编号配对。
+        registrar.versioned("2").playToClient(
                 CgStartedPayload.TYPE,
                 CgStartedPayload.STREAM_CODEC,
                 CgStartedPayload::handleClient);
-        registrar.playToServer(
+        registrar.versioned("2").playToServer(
                 CgFinishedPayload.TYPE,
                 CgFinishedPayload.STREAM_CODEC,
                 CgFinishedPayload::handleServer);

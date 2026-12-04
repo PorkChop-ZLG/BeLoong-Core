@@ -2,96 +2,158 @@ package com.zonlong.beloong.npcstory;
 
 import com.zonlong.beloong.BeLoongCore;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.saveddata.SavedData;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * <b>服务器级"待撤回剧情"表</b>（用户 2026-10-14 裁定，方案"乙"）。
- *
- * <h2>它存在的唯一理由</h2>
- * 撤回进度需要一个**在线的** {@code ServerPlayer}（{@code PlayerAdvancements} 只存在于在线玩家的内存里），
- * 而"删分身"不需要 —— 所以主人**离线**时租约到期，我们能做到的只有：<b>当场删掉那只分身</b>，
- * 然后把"这个人回来时要撤进度"记在这里，等他下次登录时消费。
- * <p>
- * ⚠️ 不记会怎样：玩家上线时手里只剩"有 {@code root}、却找不到分身"这一条判据 ⇒
- * 而"找不到"≠"不存在"（分身可能在**没加载的区块**里）⇒ 会**误撤正在正常玩的人** ——
- * 那正是已被删除的 D21 的原罪。本表就是把"是我们删的"这件事**显式记住**，从而不必去猜。
- *
- * <h2>⚠️ 已知窗口（写进设计文档，不掩盖）</h2>
- * 若在"离线删除之后、玩家登录之前"服务器崩溃，且本表**尚未落盘** ⇒ 该玩家会停在
- * "有 {@code root}、无分身、锚点又不显示"的状态 ⇒ 需管理员手工撤一次进度
- * （{@code /advancement revoke} 整条链）。本表用主世界存储（最早且最频繁落盘）+ 每次改动
- * 立刻 {@code setDirty()} 把窗口压到最小。
- *
- * <h2>消费口径</h2>
- * 登录后被消费时**再判一次**"该剧情已开始 ∧ 未通关"才撤 —— 与既有规则一致：
- * 通关玩家的进度**永不被误撤**。
- */
+/** 服务端持久化记录。待撤回表示离线时删除了分身，等待重开表示进度已撤回。 */
 public final class PendingStoryRevoke extends SavedData {
-
     private static final String FILE_ID = "beloong_pending_story_revoke";
-    private static final String KEY = "players";
+    private static final String PENDING_KEY = "pending";
+    private static final String WAITING_KEY = "waiting";
+    private static final ResourceLocation LEGACY_STORY = ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "mo");
+    private static final SavedData.Factory<PendingStoryRevoke> FACTORY =
+            new SavedData.Factory<>(PendingStoryRevoke::new, PendingStoryRevoke::load, null);
 
-    private final Set<UUID> pending = new HashSet<>();
-
-    public static SavedData.Factory<PendingStoryRevoke> factory() {
-        return new SavedData.Factory<>(PendingStoryRevoke::new, PendingStoryRevoke::load, null);
-    }
+    private final Map<UUID, Set<ResourceLocation>> pending = new HashMap<>();
+    private final Map<UUID, Set<ResourceLocation>> waiting = new HashMap<>();
 
     private static PendingStoryRevoke load(CompoundTag tag, HolderLookup.Provider registries) {
         PendingStoryRevoke data = new PendingStoryRevoke();
-        ListTag list = tag.getList(KEY, Tag.TAG_STRING);
-        for (int i = 0; i < list.size(); i++) {
+        readStories(tag.getCompound(PENDING_KEY), data.pending);
+        readStories(tag.getCompound(WAITING_KEY), data.waiting);
+
+        // 旧存档只有 UUID，原先内置的唯一剧情是末。下次保存时统一写出按剧情区分的格式。
+        ListTag legacy = tag.getList("players", Tag.TAG_STRING);
+        for (int i = 0; i < legacy.size(); i++) {
             try {
-                data.pending.add(UUID.fromString(list.getString(i)));
+                UUID player = UUID.fromString(legacy.getString(i));
+                data.pending.computeIfAbsent(player, ignored -> new HashSet<>()).add(LEGACY_STORY);
             } catch (IllegalArgumentException ignored) {
-                // 坏档不崩：忽略这一条（它是"待撤回"的提示，不是权威数据）
+                // 跳过损坏的 UUID。
             }
+        }
+        if (!legacy.isEmpty()) {
+            data.setDirty();
         }
         return data;
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
-        ListTag list = new ListTag();
-        for (UUID id : this.pending) {
-            list.add(StringTag.valueOf(id.toString()));
-        }
-        tag.put(KEY, list);
+        tag.put(PENDING_KEY, writeStories(this.pending));
+        tag.put(WAITING_KEY, writeStories(this.waiting));
         return tag;
     }
 
-    /** 记一条"该玩家回来时要撤进度"（主人离线时租约到期用）。 */
-    public static void mark(MinecraftServer server, UUID player) {
-        PendingStoryRevoke data = get(server);
-        if (data.pending.add(player)) {
-            data.setDirty();
-            BeLoongCore.LOGGER.info(
-                    "[BeLoong] npc story: player '{}' is offline and their double expired — the double was"
-                            + " removed now, and the story will be revoked when they log back in",
-                    player);
+    private static void readStories(CompoundTag tag, Map<UUID, Set<ResourceLocation>> destination) {
+        for (String key : tag.getAllKeys()) {
+            UUID player;
+            try {
+                player = UUID.fromString(key);
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            ListTag ids = tag.getList(key, Tag.TAG_STRING);
+            for (int i = 0; i < ids.size(); i++) {
+                ResourceLocation story = ResourceLocation.tryParse(ids.getString(i));
+                if (story != null) {
+                    destination.computeIfAbsent(player, ignored -> new HashSet<>()).add(story);
+                }
+            }
         }
     }
 
-    /** 消费一条：返回 true 表示"这次登录确实有待撤回的事要做"。 */
-    public static boolean consume(MinecraftServer server, UUID player) {
-        PendingStoryRevoke data = get(server);
-        if (!data.pending.remove(player)) {
-            return false;
+    private static CompoundTag writeStories(Map<UUID, Set<ResourceLocation>> stories) {
+        CompoundTag tag = new CompoundTag();
+        stories.forEach((player, storyIds) -> {
+            ListTag ids = new ListTag();
+            for (ResourceLocation story : storyIds) {
+                ids.add(StringTag.valueOf(story.toString()));
+            }
+            tag.put(player.toString(), ids);
+        });
+        return tag;
+    }
+
+    static void mark(MinecraftServer server, UUID player, EntityType<?> type) {
+        PendingStoryRevoke data = getOrCreate(server);
+        ResourceLocation story = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        if (data.pending.computeIfAbsent(player, ignored -> new HashSet<>()).add(story)) {
+            data.setDirty();
+            BeLoongCore.LOGGER.info("[BeLoong] npc story '{}': player '{}' is offline and their double expired"
+                    + " (queued settlement for the next login)", story, player);
+        }
+    }
+
+    static Set<ResourceLocation> pendingFor(ServerPlayer player) {
+        PendingStoryRevoke data = get(player.server);
+        return data == null ? Set.of() : Set.copyOf(data.pending.getOrDefault(player.getUUID(), Set.of()));
+    }
+
+    static void settlePending(ServerPlayer player, EntityType<?> type, boolean eligibleToRestart) {
+        PendingStoryRevoke data = get(player.server);
+        UUID playerId = player.getUUID();
+        ResourceLocation story = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        if (data == null || !remove(data.pending, playerId, story)) {
+            return;
+        }
+        if (eligibleToRestart) {
+            data.waiting.computeIfAbsent(playerId, ignored -> new HashSet<>()).add(story);
         }
         data.setDirty();
+    }
+
+    static void markWaiting(ServerPlayer player, EntityType<?> type) {
+        PendingStoryRevoke data = getOrCreate(player.server);
+        ResourceLocation story = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        if (data.waiting.computeIfAbsent(player.getUUID(), ignored -> new HashSet<>()).add(story)) {
+            data.setDirty();
+        }
+    }
+
+    public static boolean isWaiting(ServerPlayer player, EntityType<?> type) {
+        PendingStoryRevoke data = get(player.server);
+        return data != null && data.waiting.getOrDefault(player.getUUID(), Set.of())
+                .contains(BuiltInRegistries.ENTITY_TYPE.getKey(type));
+    }
+
+    public static void clearWaiting(ServerPlayer player, EntityType<?> type) {
+        PendingStoryRevoke data = get(player.server);
+        if (data != null && remove(data.waiting, player.getUUID(), BuiltInRegistries.ENTITY_TYPE.getKey(type))) {
+            data.setDirty();
+        }
+    }
+
+    private static boolean remove(Map<UUID, Set<ResourceLocation>> entries, UUID player, ResourceLocation story) {
+        Set<ResourceLocation> stories = entries.get(player);
+        if (stories == null || !stories.remove(story)) {
+            return false;
+        }
+        if (stories.isEmpty()) {
+            entries.remove(player);
+        }
         return true;
     }
 
     private static PendingStoryRevoke get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(factory(), FILE_ID);
+        return server.overworld().getDataStorage().get(FACTORY, FILE_ID);
+    }
+
+    private static PendingStoryRevoke getOrCreate(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_ID);
     }
 }

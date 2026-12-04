@@ -7,6 +7,9 @@ import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
+import com.zonlong.beloong.entity.ai.NpcLookControl;
+import com.zonlong.beloong.entity.ai.NpcPlayerLookGoal;
+import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import com.zonlong.beloong.npcstory.NpcStory;
 import com.zonlong.beloong.npcstory.NpcStoryLoader;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
@@ -517,6 +520,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     protected NpcEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
+        this.lookControl = new NpcLookControl(this);
         // 与下面两个覆写并存：让字段本身与保存出的 NBT 一致；语义由覆写保证。
         setInvulnerable(true);
         setPersistenceRequired();
@@ -686,7 +690,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.goalSelector.addGoal(4, new NpcRouteGoal(this));
         // probability 给 1.0：默认的 0.02 会让它平均 2.5 秒才看你一眼。
         // lookTime 40~80 tick 一轮、到期立刻重启 ⇒ 实际是持续跟随。
-        this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, facePlayerDistance(), 1.0F));
+        this.goalSelector.addGoal(5, new NpcPlayerLookGoal(this, facePlayerDistance()));
     }
 
     /**
@@ -1313,9 +1317,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ 它与 {@link #visibleTo} <b>刻意不同</b>：调试视角只改"看得见"，<b>不改"能交互"</b>
      * （用户 2026-10-14 的 D9 裁定）。规则：
      * <ul>
-     *   <li><b>无主</b>：只有**没有剧情声明**的公共 NPC（地黄龙等）可对话；
-     *       有剧情声明的<b>公共锚点永不</b>可对话 —— 它只是"私有分身生成的位置模板"（设计 D8）。</li>
-     *   <li><b>有主</b>：只有主人本人可对话（别人的私有分身一律拒绝）。</li>
+     *   <li><b>无主</b>：没有剧情声明的公共 NPC 可以对话。剧情锚点的右键重开单独受理。</li>
+     *   <li><b>有主</b>：已结束开场准备的分身可与主人对话。</li>
      * </ul>
      * <p>
      * ⚠️ 2026-10-14 修：原实现只在右键路径拒绝"非本人私有分身"，于是**开启调试视角后可以右键
@@ -1325,7 +1328,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.owner == null) {
             return NpcStoryLoader.INSTANCE.get(this.getType()) == null;
         }
-        return player.getUUID().equals(this.owner);
+        return player.getUUID().equals(this.owner) && !NpcPrologueHandler.isPreparing(this);
     }
 
     /**
@@ -1342,9 +1345,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *       玩家只看到锚点，分身随后由对账器删掉）。
      *       ⚠️ 后者是 {@code keep_after_finish=false} 的观感面：通关后分身即将被回收，
      *       此刻起就让玩家看到**公共锚点**（它就在剧情结尾把 NPC 送回去的位置上）⇒ 观感连续。</li>
-     *   <li><b>无主人</b>（公共锚点）：本类型没有剧情声明 ⇒ 恒可见
-     *       —— 地黄龙等既有 NPC 行为一字不变；有声明 ⇒ 对"尚未获得起点进度"或
-     *       "已完成且要回收"的玩家可见。</li>
+     *   <li><b>无主人</b>：普通 NPC 恒可见。剧情锚点对正在等待重开的玩家可见。</li>
      * </ul>
      * 判定只依赖实体自身的归属 + 该玩家的进度 ⇒ O(1)，不需要任何实体搜索。
      * <p>
@@ -1375,18 +1376,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
             // ⚠️ && 的短路是有意的：没开始过的玩家连"是否已完成"都不必查
             // （少一次进度查询，也少一条懒建的空进度记录）。
-            return NpcDialogueStage.isEarned(player, story.startAdvancement())
-                    && !finishedAndReaped(player, story);
+            return NpcPrologueHandler.isPreparing(this)
+                    || (NpcDialogueStage.isEarned(player, story.startAdvancement())
+                    && !finishedAndReaped(player, story));
         }
-        // 无主人：公共锚点。
-        // ⚠️ 2026-10-14（设计 D8）起，**有剧情声明的锚点永不显示给任何玩家** ——
-        // 它只作为"私有分身生成的位置模板"（{@code NpcStoryHandler#ensureDouble} 拿它的坐标与朝向），
-        // 以及调试视角下的校对对象。玩家该看到的永远是自己那只分身。
-        // 没有剧情声明的 NPC（地黄龙等）**保持恒可见** —— 既有行为一字不变。
-        if (story == null) {
-            return true;
-        }
-        return false;
+        // 公共锚点同时是该剧情超时后的重开入口。
+        return story == null || NpcPrologueHandler.canSeeRetryAnchor(player, this, story);
     }
 
     /**

@@ -3,6 +3,8 @@
   "package": "com.zonlong.beloong.mixin",
   "refmap": "beloong.refmap.json",
   "client": [
+    "minecraft.NpcOpeningMouseMixin",
+    "fdlib.StartCutscenePacketMixin",
     "dragonsurvival.AbilityButtonMixin",
     "dragonsurvival.AbilityAndPenaltyTooltipRendererMixin",
     "dragonsurvival.ClientFlightHandlerMixin",
@@ -14,6 +16,7 @@
     "healthbars.GuiRenderingHandlerMixin"
   ],
   "mixins": [
+    "minecraft.NpcOpeningPlayerMovementMixin",
     "dragonsurvival.DragonDestructionHandlerMixin",
     "dragonsurvival.BlockBreakEffectMixin",
     "dragonsurvival.BlockConversionEffectMixin",

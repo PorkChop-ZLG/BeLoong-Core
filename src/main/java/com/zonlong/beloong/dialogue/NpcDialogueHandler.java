@@ -2,6 +2,7 @@ package com.zonlong.beloong.dialogue;
 
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.Config;
+import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -71,18 +72,16 @@ public class NpcDialogueHandler {
             return;
         }
 
-        if (!Config.NpcDialogue.enabled.get()) {
-            return;
-        }
-        if (event.getHand() != InteractionHand.MAIN_HAND) {
+        if (!(player instanceof ServerPlayer serverPlayer) || event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
 
         Entity target = event.getTarget();
-        // 交互闸门：统一走 NpcEntity#isTalkableBy —— 私有分身只认主人；**有剧情声明的公共锚点永不**可对话
-        // （调试视角只改"看得见"，不改"能交互"）。正常玩家看不到别人的分身（NpcEntity#visibleTo），
-        // 所以走不到这里；但改包/去同步的客户端可以凭实体 id 直接发交互 ⇒ 服务端必须自己判一次。
-        if (target instanceof NpcEntity npc && !npc.isTalkableBy(player)) {
+        if (target instanceof NpcEntity npc && NpcPrologueHandler.tryRestart(serverPlayer, npc)) {
+            return;
+        }
+        // 普通对话与锚点重开各自验证权限。调试可见性不授予任何一种交互权限。
+        if (!Config.NpcDialogue.enabled.get() || (target instanceof NpcEntity npc && !npc.isTalkableBy(player))) {
             return;
         }
         NpcDialogueEntry entry = NpcDialogueLoader.INSTANCE.get(target.getType());
@@ -94,10 +93,6 @@ public class NpcDialogueHandler {
         //（保住"手持铁锭右键铁傀儡 = 修血"的原版语义）；ANY 则不看手持。
         // 有意不做潜行判断 —— 隐式规则越少越不容易踩坑。
         if (entry.trigger() == NpcDialogueEntry.Trigger.EMPTY_HAND && !player.getMainHandItem().isEmpty()) {
-            return;
-        }
-
-        if (!(player instanceof ServerPlayer serverPlayer)) {
             return;
         }
 
