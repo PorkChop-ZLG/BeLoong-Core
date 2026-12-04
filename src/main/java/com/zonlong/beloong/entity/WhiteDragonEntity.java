@@ -8,4 +8,9 @@ public final class WhiteDragonEntity extends NpcEntity {
     public WhiteDragonEntity(EntityType<? extends WhiteDragonEntity> type, Level level) {
         super(type, level);
     }
+
+    @Override
+    protected boolean blendsBackAfterAttack() {
+        return true;
+    }
 }
