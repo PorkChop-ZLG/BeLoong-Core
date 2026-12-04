@@ -193,7 +193,13 @@ public record NpcStory(ResourceLocation startAdvancement, ResourceLocation endAd
      * 否则改数据里的时长会追溯影响已经存在的分身，设计 D14 的承诺就失效了。
      */
     public long expiryAt(long now) {
-        return this.isPermanent() ? Long.MAX_VALUE : now + this.lease.ticks();
+        if (this.isPermanent()) {
+            return Long.MAX_VALUE;
+        }
+        long ticks = this.lease.ticks();
+        long expiry = now + ticks;
+        // 防御性饱和：loader 已把 ticks 限到 int 范围，这里保证"加出负数"也不会变成永不到期。
+        return expiry < now ? Long.MAX_VALUE : expiry;
     }
 
     /** 分身存活时长的人类可读描述（日志用；日志一律英文）。 */

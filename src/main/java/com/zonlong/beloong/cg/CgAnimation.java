@@ -181,8 +181,16 @@ public abstract class CgAnimation {
             CgCompletionHandler.begin(viewer, sessionId, this.name(), data.getCutsceneTime(),
                     this.completionAdvancement(), actor, opening);
             if (actor != null && !animation.isEmpty()) {
-                actor.setEmote(animation);
-                CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
+                if (CgCompletionHandler.hasActiveEmote(actor)) {
+                    // 这只 NPC 的表情已被另一场演出接管（表情是共享的，谁先开演谁占着）。
+                    // 跳过动画、也不 holdEmote —— 否则本场会被当成"接管了表情"，结束时会错误清掉。
+                    BeLoongCore.LOGGER.warn(
+                            "[BeLoong] cg '{}': skipping animation '{}' — actor {} is already driven by another cutscene",
+                            this.name(), animation, actor.getUUID());
+                } else {
+                    actor.setEmote(animation);
+                    CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
+                }
             }
             this.applyViewerInvisibility(viewer);
 

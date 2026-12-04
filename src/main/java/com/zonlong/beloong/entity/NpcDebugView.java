@@ -53,9 +53,16 @@ public final class NpcDebugView {
 
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && player.getPersistentData().getBoolean(KEY)) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        boolean wants = player.getPersistentData().getBoolean(KEY);
+        // 调试视角是 OP 能力，权限被撤掉后不能凭持久数据恢复 —— 否则一旦开启就再也收不回来
+        // （关它的命令同样是 OP2）。
+        if (wants && player.hasPermissions(2)) {
             ON.add(player.getUUID());
+        } else if (wants) {
+            player.getPersistentData().putBoolean(KEY, false);
         }
     }
 

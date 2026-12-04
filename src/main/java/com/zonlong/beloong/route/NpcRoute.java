@@ -39,6 +39,22 @@ public record NpcRoute(ResourceLocation dimension, List<Vec3> waypoints, double 
     /** 抵达判定半径的缺省值（格）。 */
     public static final double DEFAULT_ARRIVAL_RADIUS = 2.0D;
 
+    /** 抵达半径的合法范围（格）：负值会被移动层下限折成 1.5，过大的值会一次吞掉多个路点。 */
+    public static final double MIN_ARRIVAL_RADIUS = 0.5D;
+    public static final double MAX_ARRIVAL_RADIUS = 32.0D;
+
+    /** 统一按范围收敛，避免数据外的构造路径（测试/命令）留下非法半径。 */
+    public NpcRoute {
+        arrivalRadius = Math.max(MIN_ARRIVAL_RADIUS, Math.min(MAX_ARRIVAL_RADIUS, arrivalRadius));
+    }
+
+    private static DataResult<Double> validateArrivalRadius(double value) {
+        return value >= MIN_ARRIVAL_RADIUS && value <= MAX_ARRIVAL_RADIUS
+                ? DataResult.success(value)
+                : DataResult.error(() -> "arrival_radius must be within ["
+                        + MIN_ARRIVAL_RADIUS + ", " + MAX_ARRIVAL_RADIUS + "], got " + value);
+    }
+
     /**
      * 单个路点：{@code [x, y, z]}。
      * <p>
@@ -58,7 +74,8 @@ public record NpcRoute(ResourceLocation dimension, List<Vec3> waypoints, double 
     public static final Codec<NpcRoute> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("dimension").forGetter(NpcRoute::dimension),
             WAYPOINT_CODEC.listOf().fieldOf("waypoints").forGetter(NpcRoute::waypoints),
-            Codec.DOUBLE.optionalFieldOf("arrival_radius", DEFAULT_ARRIVAL_RADIUS)
+            Codec.DOUBLE.validate(NpcRoute::validateArrivalRadius)
+                    .optionalFieldOf("arrival_radius", DEFAULT_ARRIVAL_RADIUS)
                     .forGetter(NpcRoute::arrivalRadius),
             Codec.STRING.optionalFieldOf("end_emote").forGetter(NpcRoute::endEmote)
     ).apply(instance, NpcRoute::new));

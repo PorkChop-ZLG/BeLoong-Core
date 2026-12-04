@@ -112,6 +112,10 @@ public class NpcDialogueScreen extends Screen {
      * 客户端不持有进度 id，也无法自行决定可见性（阶段闸门只在服务端；见 {@code NpcDialogueStage}）。
      */
     private final List<NpcDialogueOpenPayload.VisibleReply> replies;
+    /** 本次打开的会话编号（服务端下发）：点回复时原样回传，用于丢弃关闭界面后才到的旧包。 */
+    private final int openId;
+    /** 选项溢出屏幕时的滚动窗口起点（可见回复下标）。 */
+    private int optionScroll;
 
     private State state = State.TYPING;
     private int pageIndex;
@@ -124,12 +128,13 @@ public class NpcDialogueScreen extends Screen {
     private int tickCount;
 
     public NpcDialogueScreen(Component speakerName, List<NpcDialogueEntry.Page> pages,
-                             int entityId, List<NpcDialogueOpenPayload.VisibleReply> replies) {
+                             int entityId, List<NpcDialogueOpenPayload.VisibleReply> replies, int openId) {
         super(Component.empty());
         this.speakerName = speakerName;
         this.pages = pages;
         this.entityId = entityId;
         this.replies = replies;
+        this.openId = openId;
     }
 
     /**
@@ -164,7 +169,7 @@ public class NpcDialogueScreen extends Screen {
                         : Component.translatable(payload.fallbackNameKey()));
 
         minecraft.setScreen(new NpcDialogueScreen(
-                name, payload.pages(), payload.entityId(), payload.replies()));
+                name, payload.pages(), payload.entityId(), payload.replies(), payload.openId()));
     }
 
     // ===================== 生命周期 =====================
@@ -265,15 +270,46 @@ public class NpcDialogueScreen extends Screen {
                 x, bottom - OPTION_HEIGHT, width, OPTION_HEIGHT,
                 Component.translatable(LEAVE_KEY), this::onClose));
 
-        // 往上依次是**可见的**回复选项（第 0 条最靠近「离开」）
-        for (int i = 0; i < this.replies.size(); i++) {
-            int y = bottom - OPTION_HEIGHT * (i + 2) - OPTION_GAP * (i + 1);
+        // 往上依次是**可见的**回复选项（第 0 条最靠近「离开」）。
+        // 选项多到一屏放不下时开滚动窗口 —— 否则整列会顶出屏幕（小窗口 / 多回复）。
+        int maxVisible = maxVisibleReplies();
+        this.optionScroll = Math.max(0, Math.min(this.optionScroll, Math.max(0, this.replies.size() - maxVisible)));
+        for (int slot = 0; slot < Math.min(maxVisible, this.replies.size()); slot++) {
+            int i = this.optionScroll + slot;
+            int y = bottom - OPTION_HEIGHT * (slot + 2) - OPTION_GAP * (slot + 1);
             NpcDialogueOpenPayload.VisibleReply reply = this.replies.get(i);
             addRenderableWidget(new NpcDialogueOptionButton(
                     x, y, width, OPTION_HEIGHT,
                     Component.translatable(reply.text()),
                     () -> this.onReply(reply.dataIndex())));
         }
+    }
+
+    /** 屏幕纵向能放下多少颗回复（「离开」占最下一颗，故从它上方算起）。 */
+    private int maxVisibleReplies() {
+        int bottom = (int) (this.height * OPTION_BOTTOM);
+        int usable = Math.max(0, bottom - OPTION_HEIGHT - 4);
+        return Math.max(1, usable / (OPTION_HEIGHT + OPTION_GAP));
+    }
+
+    /** 选项过多时用滚轮翻页（滚轮上 = 往前翻，滚轮下 = 往后翻）。 */
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (this.state != State.SHOWING_OPTIONS) {
+            return false;
+        }
+        int maxScroll = Math.max(0, this.replies.size() - maxVisibleReplies());
+        if (maxScroll == 0) {
+            return false;
+        }
+        int next = Math.max(0, Math.min(maxScroll, this.optionScroll + (scrollY > 0 ? -1 : 1)));
+        if (next == this.optionScroll) {
+            return true;
+        }
+        this.optionScroll = next;
+        this.clearWidgets();   // 换绑点击语义 ⇒ 整列重建，比逐颗改 y 更不容易错
+        showOptions();
+        return true;
     }
 
     /**
@@ -289,7 +325,7 @@ public class NpcDialogueScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.setScreen(null);
         }
-        PacketDistributor.sendToServer(new NpcDialogueReplyPayload(this.entityId, replyIndex));
+        PacketDistributor.sendToServer(new NpcDialogueReplyPayload(this.entityId, replyIndex, this.openId));
     }
 
     @Override

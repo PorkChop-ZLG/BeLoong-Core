@@ -11,6 +11,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.List;
+
 /**
  * NPC 对话的右键受理（**纯服务端**）。
  * <p>
@@ -99,14 +101,19 @@ public class NpcDialogueHandler {
         // 记下"该玩家最近对话过的 NPC" —— ChatBox 的选项 click 只能以玩家身份执行命令，
         // 命令里选不出"正在对话的那个 NPC"，所以由这里记、由 /beloong route <名> 用（设计 D2）。
         LastDialogueNpc.remember(serverPlayer, target);
+        // 只把**当前可见**的回复发下去，且带"它在 replies[] 里的原始下标"；
+        // 目标（chatbox RL / 组 / 页号）留在服务端（设计 D1），阶段判定见 NpcDialogueStage。
+        List<Integer> visibleIndices = NpcDialogueStage.visibleIndices(serverPlayer, entry);
+        // openId：这次打开的会话编号，回复时必须原样带回（2026-12-04 修 —— 用它区分"界面还开着时
+        // 点的" 与 "关闭后旧包/改包补发的"；同时登记下发的可见项签名）。
+        int openId = NpcDialogueSession.open(serverPlayer, target, entry, visibleIndices);
         PacketDistributor.sendToPlayer(serverPlayer, new NpcDialogueOpenPayload(
                 entry.name(),
                 target.getType().getDescriptionId(),
                 entry.pages(),
                 target.getId(),
-                // 只把**当前可见**的回复发下去，且带"它在 replies[] 里的原始下标"；
-                // 目标（chatbox RL / 组 / 页号）留在服务端（设计 D1），阶段判定见 NpcDialogueStage。
-                NpcDialogueStage.visibleIndices(serverPlayer, entry).stream()
+                openId,
+                visibleIndices.stream()
                         .map(i -> new NpcDialogueOpenPayload.VisibleReply(
                                 entry.replies().get(i).text(), i))
                         .toList()));

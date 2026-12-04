@@ -143,6 +143,18 @@ public class NpcRouteGoal extends Goal {
         if (route == null || target == null) {
             return;
         }
+        // 移动层已判"不可达"：这条路线走不下去了。终止它 —— 绝不能把"放弃"当成"到位"
+        // （否则会在错误高度播终点表情，并把 route 当成已完成）。
+        if (this.npc.moveFailed()) {
+            if (this.warnedWaypoints.add(this.npc.routeIndex())) {
+                BeLoongCore.LOGGER.error(
+                        "[BeLoong] npc '{}': route '{}' waypoint {} is unreachable at {} — aborting the route",
+                        this.npc.getUUID(), this.npc.routeName(), this.npc.routeIndex(), target);
+            }
+            this.npc.clearRoute();
+            this.npc.stopMoving();     // 清移动目标与失败标志，避免下一 tick 又补发
+            return;
+        }
         double horizontal = Math.hypot(this.npc.getX() - target.x, this.npc.getZ() - target.z);
         // 抵达半径取"路线声明值"与"移动层到位半径 + 0.5"的较大者：
         // 若路线的值更小，移动层会先判到位并清掉目标，而这里又判没到、立刻补发 ⇒ 每 tick 打架
@@ -150,7 +162,7 @@ public class NpcRouteGoal extends Goal {
         double effective = Math.max(route.arrivalRadius(), NpcEntity.groundArriveDistance() + 0.5D);
         final boolean within = horizontal <= effective;
         // ⚠️ 移动层"已经把目标放下"= 它自己判了到位（`moveTarget` 被清成 null）。
-        final boolean stopped = this.npc.moveTarget() == null;
+        final boolean stopped = this.npc.moveTarget() == null && !this.npc.moveFailed();
         // 抵达 = 水平在半径内，且（高度合适 **或** 移动层已判到位）。
         //
         // ⚠️ 后半句是 2026-10-01 收尾审查抓到的 **Critical**，别删：移动层对**地面** NPC 的到位判定
@@ -201,7 +213,14 @@ public class NpcRouteGoal extends Goal {
     /** 只停寻路、**不清路线** —— 见类注释。 */
     @Override
     public void stop() {
-        if (!this.npc.isPassenger()) {
+        if (this.npc.isPassenger()) {
+            return;
+        }
+        // 只在"当前移动目标仍是路线当前路点"时才停：否则会把命令层刚下的 move 一并擦掉
+        // （goal 仲裁发生在指令执行之后，旧路线收尾不能清掉新指令）。
+        Vec3 target = this.npc.routeWaypoint();
+        Vec3 current = this.npc.moveTarget();
+        if (target != null && current != null && current.distanceToSqr(target) <= 1.0E-6D) {
             this.npc.stopMoving();
         }
     }

@@ -38,17 +38,19 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * @param entityId   被右键的那个实体的**网络 id**（服务端据此拿回实体与实体类型）
  * @param replyIndex 第几个回复选项 —— 是它在 {@link NpcDialogueEntry#replies()} 里的**原始下标**
  *                   （不是界面上"可见列表"的下标；界面上可能因阶段闸门而缺项）
+ * @param openId     **这次**打开对话的会话编号（服务端下发、客户端原样回传）。旧编号一律丢弃。
  */
-public record NpcDialogueReplyPayload(int entityId, int replyIndex) implements CustomPacketPayload {
+public record NpcDialogueReplyPayload(int entityId, int replyIndex, int openId) implements CustomPacketPayload {
 
     public static final Type<NpcDialogueReplyPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_dialogue_reply"));
 
-    /** 两个 {@code VAR_INT}，无分支、无查表 ⇒ 全函数。 */
+    /** 三个 {@code VAR_INT}，无分支、无查表 ⇒ 全函数。 */
     public static final StreamCodec<RegistryFriendlyByteBuf, NpcDialogueReplyPayload> STREAM_CODEC =
             StreamCodec.composite(
                     ByteBufCodecs.VAR_INT, NpcDialogueReplyPayload::entityId,
                     ByteBufCodecs.VAR_INT, NpcDialogueReplyPayload::replyIndex,
+                    ByteBufCodecs.VAR_INT, NpcDialogueReplyPayload::openId,
                     NpcDialogueReplyPayload::new
             ).mapStream(buf -> (ByteBuf) buf);
 
@@ -66,6 +68,14 @@ public record NpcDialogueReplyPayload(int entityId, int replyIndex) implements C
      */
     public static void handleServer(NpcDialogueReplyPayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) {
+            return;
+        }
+
+        // ★ 会话校验（2026-12-04 修）：只有「刚刚真的打开了这次对话」的玩家、回包带的就是那一次的
+        //   openId、实体就是会话里那只、下标出现在下发快照里 —— 才算有效的点击。
+        //   关闭界面后的旧包、改包、走出去后补发、/reload 后同一下标指向别的回复，全部在这里丢掉。
+        NpcDialogueSession.Open session = NpcDialogueSession.match(player, payload.entityId(), payload.openId());
+        if (session == null) {
             return;
         }
 
@@ -91,6 +101,12 @@ public record NpcDialogueReplyPayload(int entityId, int replyIndex) implements C
 
         NpcDialogueEntry.Reply reply = entry.replies().get(index);
 
+        // 快照复检：界面打开时下发的就是这一条；热重载改了同一下标的回复 ⇒ 这次点击作废。
+        String sentSignature = session.replySignature().get(index);
+        if (sentSignature == null || !sentSignature.equals(NpcDialogueSession.signature(reply))) {
+            return;
+        }
+
         // 复检阶段闸门：界面打开期间玩家可能已从别处拿到了结束进度 ⇒ 这条回复此刻可能已不该显示。
         // 静默丢弃 —— 界面早已关闭，没有可提示的对象（与下标越界同一种处理）。
         if (!NpcDialogueStage.visible(player, reply)) {
@@ -109,6 +125,8 @@ public record NpcDialogueReplyPayload(int entityId, int replyIndex) implements C
         if (reply.stopEmote() && entity instanceof NpcEntity npc) {
             npc.clearEmote();
         }
+        // 路线目标以"这次真正点了的 NPC"为准（旧实现只在右键时记，中途换了对话对象会指错）。
+        LastDialogueNpc.remember(player, entity);
         ChatBoxBridge.open(player, reply.chatbox(), reply.group(), page);
     }
 }

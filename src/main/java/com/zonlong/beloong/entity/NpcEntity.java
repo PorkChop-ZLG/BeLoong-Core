@@ -461,6 +461,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private int moveNoProgressCount;
 
     /**
+     * 上一次移动目标已被判定"不可达"并放弃（瞬态）。
+     * <p>
+     * 给路线 goal 一个可区分的失败信号：{@code moveTarget == null} 既可能是到位、也可能是放弃，
+     * 只有本标志能区分。{@link #setMoveTarget(Vec3)} 会清掉它；置位期间 {@link #tickMoveCommand()}
+     * 不再重寻路（否则"放弃 ⇒ 立刻补发 ⇒ 再放弃"会变成每 tick 一次路径搜索）。
+     */
+    private boolean moveFailed;
+
+    /** 通关后按 {@code keep_after_finish=true} 保留的分身（持久化；离线到期分支据此不删）。 */
+    private boolean keptAfterFinish;
+
+    /**
      * 进入飞行**之前**那个原版 {@code PathNavigation} 实例。
      * <b>非 {@code null} 即表示"当前处于飞行模式"</b>（{@link #switchState} 用它判断要不要先退出飞行）。
      * <p>
@@ -1114,7 +1126,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 与这里换对象是两件事、缺一不可 —— 详见该方法的 javadoc。
      */
     private void disableFlight() {
-        this.clearMotionCommands();      // moveTarget=null + 清冷却 + stopInPlace（含清输入字段）
+        // 只清"输入字段 + 寻路"，**保留 moveTarget**：状态切换承诺的是"移动指令保留、按新模式重新执行"
+        // （见 NpcState 的类注释）。若连目标一起清掉，飞行中下的 move 会在落地后凭空消失。
+        this.stopInPlace();              // 清 xxa / yya / speed（含 zza），但不碰 moveTarget
+        this.moveRepathCooldown = 0;     // 下一 tick 立刻按地面寻路续路
+        this.moveFailed = false;
         this.setNoGravity(false);
 
         this.moveControl = new MoveControl(this);
@@ -1242,6 +1258,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.moveRepathCooldown = 0;
         this.moveBestDistSqr = Double.MAX_VALUE;
         this.moveNoProgressCount = 0;
+        this.moveFailed = false;
     }
 
     /**
@@ -1429,6 +1446,24 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.expireAt > 0L && this.expireAt != Long.MAX_VALUE && now > this.expireAt;
     }
 
+    /** 通关且 {@code keep_after_finish=true} 的分身：离线到期分支不删它。 */
+    public boolean keptAfterFinish() {
+        return this.keptAfterFinish;
+    }
+
+    /** 打/清"通关保留"标记。**只在服务端生效**（与 {@link #setLease} 同构）。 */
+    public void setKeptAfterFinish(boolean kept) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.keptAfterFinish = kept;
+    }
+
+    /** 上一个移动目标是否因"不可达"被放弃（瞬态；路线 goal 用来区分放弃与到位）。 */
+    public boolean moveFailed() {
+        return this.moveFailed;
+    }
+
 
     /**
      * 状态落盘用的 NBT 键。
@@ -1471,6 +1506,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final String EXPIRE_AT_NBT_KEY = "BeloongExpireAt";
 
+    /** 通关保留标记（见 {@link #keptAfterFinish}）；只在私有分身上写。 */
+    private static final String KEPT_AFTER_FINISH_NBT_KEY = "BeloongKeptAfterFinish";
+
     /**
      * 状态落盘。
      * <p>
@@ -1494,6 +1532,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             compound.putUUID(OWNER_NBT_KEY, this.owner);
             compound.putLong(BORN_AT_NBT_KEY, this.bornAt);
             compound.putLong(EXPIRE_AT_NBT_KEY, this.expireAt);
+            compound.putBoolean(KEPT_AFTER_FINISH_NBT_KEY, this.keptAfterFinish);
         }
     }
 
@@ -1529,6 +1568,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 租约同理向后兼容：旧存档没有这几个键 ⇒ getLong 返回 0 ⇒ 无租约（不会被误判成已过期）。
         this.bornAt = compound.getLong(BORN_AT_NBT_KEY);
         this.expireAt = compound.getLong(EXPIRE_AT_NBT_KEY);
+        this.keptAfterFinish = compound.getBoolean(KEPT_AFTER_FINISH_NBT_KEY);
         // 下标 clamp：路线数据是**热的**（/reload 可改），两次加载之间它可能变短。
         // 此刻若该路线已加载 ⇒ 直接 clamp 并提示；尚未加载 ⇒ 原样保留，等它可用时
         // routeFinished() 会按"越界即已完成"处理（坏数据不崩）。
@@ -1579,6 +1619,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private void clearMotionCommands() {
         this.moveTarget = null;
         this.moveRepathCooldown = 0;
+        this.moveFailed = false;
         this.stopInPlace();      // 原版：停导航 + 清 xxa / yya / speed(连带 zza)
     }
 
@@ -1627,6 +1668,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.moveTarget == null) {
             return;
         }
+        // 已经判定不可达：在收到新指令（setMoveTarget）之前不再重寻路。
+        // 没有这一句，"放弃 ⇒ 路线 goal 下一 tick 补发 ⇒ 立刻再放弃"会变成每 tick 一次路径搜索。
+        if (this.moveFailed) {
+            return;
+        }
 
         // 到位判定的口径**按状态分叉**：
         //  · 地面：只看水平。因为寻路会把 Y 规整到可站立面
@@ -1664,6 +1710,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             BeLoongCore.LOGGER.debug(
                     "[BeLoong] npc move target unreachable, giving up at {} for {}",
                     this.blockPosition(), this.moveTarget);
+            this.moveFailed = true;
             this.moveTarget = null;
             this.getNavigation().stop();
             return;

@@ -49,6 +49,7 @@ public record NpcDialogueOpenPayload(
         String fallbackNameKey,
         List<NpcDialogueEntry.Page> pages,
         int entityId,
+        int openId,
         List<VisibleReply> replies
 ) implements CustomPacketPayload {
 
@@ -87,6 +88,7 @@ public record NpcDialogueOpenPayload(
                     ByteBufCodecs.STRING_UTF8, NpcDialogueOpenPayload::fallbackNameKey,
                     NpcDialogueEntry.Page.STREAM_CODEC.apply(ByteBufCodecs.list()), NpcDialogueOpenPayload::pages,
                     ByteBufCodecs.VAR_INT, NpcDialogueOpenPayload::entityId,
+                    ByteBufCodecs.VAR_INT, NpcDialogueOpenPayload::openId,
                     VisibleReply.STREAM_CODEC.apply(ByteBufCodecs.list()), NpcDialogueOpenPayload::replies,
                     NpcDialogueOpenPayload::new
             ).mapStream(buf -> (ByteBuf) buf);

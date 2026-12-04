@@ -112,6 +112,17 @@ public final class CgCompletionHandler {
                 && playback.emoteRevision == revision);
     }
 
+    /**
+     * 该 NPC 当前是否有**任何**演出接管了它的表情动画。
+     * <p>
+     * 同一 NPC 可以被不同观众同时用作演出主体（见 {@link #BY_ACTOR} 注释）；此时表情动画是共享的，
+     * 后开演的一方不能把先看者正在看的动画重置掉（2026-12-04 修）。
+     */
+    public static boolean hasActiveEmote(NpcEntity npc) {
+        Set<Playback> playbacks = BY_ACTOR.get(npc.getUUID());
+        return playbacks != null && playbacks.stream().anyMatch(playback -> playback.emoteRevision != null);
+    }
+
     public static boolean confirmOpeningStarted(ServerPlayer viewer, UUID sessionId) {
         Playback playback = find(viewer, sessionId);
         if (playback == null || !playback.awaitingOpeningConfirmation || !hasValidActors(playback, viewer)) {

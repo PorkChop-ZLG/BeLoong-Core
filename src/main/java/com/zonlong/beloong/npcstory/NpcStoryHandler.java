@@ -108,6 +108,10 @@ public class NpcStoryHandler {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
+        // 总开关关闭时整套剧情系统不工作 —— 进度事件也不能例外（否则关掉后仍会生成/续约分身）。
+        if (!Config.NpcStory.enabled.get()) {
+            return;
+        }
         ResourceLocation earned = event.getAdvancement().id();
         ServerLevel level = player.serverLevel();
 
@@ -121,6 +125,10 @@ public class NpcStoryHandler {
             NpcStory story = entry.getValue();
             if (story.endAdvancement().equals(earned)) {
                 PendingStoryRevoke.clearWaiting(player, entry.getKey());
+                // 通关且 keep_after_finish=true ⇒ 在分身上打持久标记；离线到期分支据此不删（否则会被永久删掉）。
+                if (story.keepAfterFinish()) {
+                    markKeptAfterFinish(player, entry.getKey());
+                }
             }
             // ★ 租约续约（D10/D11，2026-10-14）：这条进度若算"里程碑"，就把**该剧情那只分身**的租约
             // 重置为完整一段。它在"是不是起点"的判断**之前** —— 里程碑与起点是两回事。
@@ -130,6 +138,13 @@ public class NpcStoryHandler {
             }
             // fail-closed：进度 id 不存在的剧情不生成分身（见 storiesWithMissingIds 的注释）
             if (this.storiesWithMissingIds.contains(entry.getKey())) {
+                continue;
+            }
+
+            // 宿主维度存在的剧情只在宿主维度里生成（进度可能在别的维度被外部授予）；
+            // 进了宿主维度后由对账器兜底生成。
+            if (story.requiredDimension().isPresent()
+                    && !level.dimension().location().equals(story.requiredDimension().get())) {
                 continue;
             }
 
@@ -317,12 +332,25 @@ public class NpcStoryHandler {
                 //   ⚠️ 于是"删"与"撤"在离线这条路径上不是同一刻 —— 玩家离线 ⇒ 不可观测；
                 //   极端窗口（删除后、登录前崩溃且待撤回表未落盘）会让该玩家停在"有 root、无分身"，
                 //   需管理员手工撤一次进度（见设计 §三 的 2026-10-14 补注）。
-                for (NpcEntity npc : byOwner.get(owner)) {
-                    long now = npc.level() instanceof ServerLevel level ? level.getGameTime() : 0L;
-                    if (npc.hasExpired(now)) {
-                        PendingStoryRevoke.mark(server, owner, type);
-                        npc.discard();
-                    }
+                // 离线也要去重：只对"最新出生"的那只判租约，旧分身直接清掉且**不 mark**
+                // （mark 是"进度待结算"的凭据，旧分身无权写它；否则会误撤仍在进行的新剧情）。
+                List<NpcEntity> offline = new ArrayList<>(byOwner.get(owner));
+                offline.sort(Comparator.comparingLong(NpcEntity::bornAt).reversed());
+                NpcEntity keep = offline.get(0);
+                for (NpcEntity extra : offline.subList(1, offline.size())) {
+                    BeLoongCore.LOGGER.warn(
+                            "[BeLoong] npc story '{}': offline player '{}' has duplicate doubles —"
+                                    + " discarding the older one",
+                            story.startAdvancement(), owner);
+                    extra.discard();
+                }
+                long now = keep.level() instanceof ServerLevel level ? level.getGameTime() : 0L;
+                // 通关且 keep_after_finish=true 的分身：在线分支永不回收 ⇒ 离线也不判租约。
+                // 双保险：新存档靠实体上的 keptAfterFinish 标记；旧存档（标记还没写上去）靠剧情声明 ——
+                // 离线时拿不到进度，宁可不删，等主人上线交给在线分支判定。
+                if (!keep.keptAfterFinish() && !story.keepAfterFinish() && keep.hasExpired(now)) {
+                    PendingStoryRevoke.mark(server, owner, type);
+                    keep.discard();
                 }
             }
             // （主人离线这条分支已移到上面的 else 里：方案"乙"会当场删分身 + 记待撤回，
@@ -383,6 +411,8 @@ public class NpcStoryHandler {
             PendingStoryRevoke.clearWaiting(player, npc.getType());
             if (!story.keepAfterFinish()) {
                 removeDouble(npc, story, player, "finished", false);
+            } else {
+                npc.setKeptAfterFinish(true);
             }
             return;
         }
@@ -503,6 +533,18 @@ public class NpcStoryHandler {
             }
         }
         return new AnchorScan(existing, anchor, anchors);
+    }
+
+    /**
+     * 通关且 {@code keep_after_finish=true} ⇒ 给该玩家该类型的分身打持久标记。
+     * 离线到期分支据此跳过租约判定，避免"存档里明明标着保留、下线后却被删掉"。
+     */
+    private static void markKeptAfterFinish(ServerPlayer player, EntityType<?> type) {
+        for (NpcEntity npc : LoadedNpcIndex.loaded()) {
+            if (npc.getType() == type && player.getUUID().equals(npc.owner())) {
+                npc.setKeptAfterFinish(true);
+            }
+        }
     }
 
     // ===================== 租约续约（设计 D10 / D11，2026-10-14）=====================

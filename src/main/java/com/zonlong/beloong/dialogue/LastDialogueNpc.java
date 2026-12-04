@@ -47,6 +47,9 @@ public final class LastDialogueNpc {
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         LAST.remove(event.getEntity().getUUID());
+        if (event.getEntity() instanceof ServerPlayer player) {
+            NpcDialogueSession.clear(player);
+        }
     }
 
     /** 记下"该玩家最近对话过的 NPC"。由 {@link NpcDialogueHandler} 在受理右键时调用。 */

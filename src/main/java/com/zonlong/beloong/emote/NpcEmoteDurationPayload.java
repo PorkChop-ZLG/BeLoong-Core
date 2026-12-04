@@ -76,6 +76,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 public record NpcEmoteDurationPayload(int entityId, String emoteName, int revision, int durationTicks)
         implements CustomPacketPayload {
 
+    /** 客户端申报的动画时长上限（tick）：10 分钟。载荷是客户端可控输入，不能无限信。 */
+    private static final int MAX_DURATION_TICKS = 12_000;
+
     public static final Type<NpcEmoteDurationPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_emote_duration"));
 
@@ -107,6 +110,12 @@ public record NpcEmoteDurationPayload(int entityId, String emoteName, int revisi
         if (!(entity instanceof NpcEntity npc)) {
             return;
         }
+        // ★ 授权（2026-12-04 修）：只有主人、或**看得到这只 NPC 的观察者**能申报到期。
+        //   否则任意玩家都能对别人（甚至不可见）的分身塞一条极长的清除计划。
+        boolean owner = player.getUUID().equals(npc.owner());
+        if (!owner && !npc.broadcastToPlayer(player)) {
+            return;
+        }
         // 旧播放的申报不能给同名新播放安排到期。
         if (npc.emoteRevision() != payload.revision() || !npc.emote().equals(payload.emoteName())) {
             return;
@@ -118,7 +127,12 @@ public record NpcEmoteDurationPayload(int entityId, String emoteName, int revisi
 
         // ★ 用 emoteSetAt（服务端自己记的"最后要求播它的时刻"），**不是 now** ——
         //   重新追踪会引发重复申报，用 now 会把清除无限推后。见类注释。
-        long deadline = npc.emoteSetAt() + (long) payload.durationTicks();
+        // 时长上限 12000 tick（10 分钟）：客户端可伪造任意 int，而这条计划是"唯一一条"。
+        int duration = Math.min(payload.durationTicks(), MAX_DURATION_TICKS);
+        long deadline = npc.emoteSetAt() + (long) duration;
+        if (deadline < npc.emoteSetAt()) {
+            deadline = Long.MAX_VALUE;   // 饱和，避免溢出成负数后"永不到期"
+        }
         NpcEmoteExpiryHandler.schedule(npc, payload.emoteName(), payload.revision(), deadline);
     }
 }
