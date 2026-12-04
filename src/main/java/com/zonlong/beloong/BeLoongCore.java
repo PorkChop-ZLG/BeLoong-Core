@@ -229,7 +229,7 @@ public class BeLoongCore {
                 NpcClientReadyPayload.TYPE,
                 NpcClientReadyPayload.STREAM_CODEC,
                 NpcClientReadyPayload::handleServer);
-        registrar.playToClient(NpcOpeningPreparePayload.TYPE, NpcOpeningPreparePayload.STREAM_CODEC,
+        registrar.versioned("2").playToClient(NpcOpeningPreparePayload.TYPE, NpcOpeningPreparePayload.STREAM_CODEC,
                 NpcOpeningPreparePayload::handleClient);
         registrar.playToServer(NpcOpeningSignalPayload.TYPE, NpcOpeningSignalPayload.STREAM_CODEC,
                 NpcOpeningSignalPayload::handleServer);

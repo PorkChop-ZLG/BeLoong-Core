@@ -15,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -77,11 +76,6 @@ public final class NpcPrologueHandler {
     public static boolean isPreparing(NpcEntity npc) {
         Opening opening = OPENINGS.get(npc.owner());
         return opening != null && opening.actor == npc;
-    }
-
-    public static boolean isInputLocked(ServerPlayer player) {
-        Opening opening = OPENINGS.get(player.getUUID());
-        return opening != null && opening.player == player && opening.level == player.serverLevel();
     }
 
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
@@ -234,8 +228,6 @@ public final class NpcPrologueHandler {
         }
 
         try {
-            // 先下发锁，在收到原版位置包之前就屏蔽输入。分身准备好后再补发其实体标识。
-            sendPreparation(opening);
             DimensionTransition facingNorth = new DimensionTransition(target.newLevel(), target.pos(), Vec3.ZERO,
                     ENTRANCE_YAW, 0, target.postDimensionTransition());
             if (player.changeDimension(facingNorth) == null) {
@@ -262,8 +254,6 @@ public final class NpcPrologueHandler {
             return;
         }
 
-        holdAtLanding(opening);
-
         if (opening.actor == null) {
             // 等原版加载入口区块的实体，避免把暂时未载入的锚点误判成缺失。
             if (!opening.level.areEntitiesLoaded(new ChunkPos(BlockPos.containing(opening.landing)).toLong())) {
@@ -279,22 +269,15 @@ public final class NpcPrologueHandler {
                 abort(opening, "could not create the opening double", true);
                 return;
             }
-            // 原版只在移动等事件触发时重算追踪资格，玩家此时正被锁定。
+            // 生成时开场记录尚未绑定实体，主动刷新一次跟踪资格。
             player.serverLevel().getChunkSource().move(player);
-            sendPreparation(opening);
+            player.connection.send(new NpcOpeningPreparePayload(opening.id, opening.actor.getId(),
+                    opening.actor.getUUID()));
         }
         if (opening.refreshActorTracking) {
             opening.refreshActorTracking = false;
             player.serverLevel().getChunkSource().move(player);
         }
-    }
-
-    private static void sendPreparation(Opening opening) {
-        NpcEntity actor = opening.actor;
-        Vec3 pos = opening.landing;
-        opening.player.connection.send(new NpcOpeningPreparePayload(opening.id,
-                actor == null ? -1 : actor.getId(), actor == null ? opening.id : actor.getUUID(),
-                pos.x, pos.y, pos.z, ENTRANCE_YAW, 0));
     }
 
     /** 两种确认都必须属于当前玩家、本轮开场与当前阶段。 */
@@ -306,10 +289,8 @@ public final class NpcPrologueHandler {
                 || playing != opening.cutsceneSent) {
             return;
         }
-        holdAtLanding(opening);
-
         if (!playing) {
-            opening.cutsceneSent = opening.cutscene.playOpening(player, opening.actor, id) > 0;
+            opening.cutsceneSent = opening.cutscene.playOpening(player, opening.actor, id, opening.landing) > 0;
             if (!opening.cutsceneSent) {
                 abort(opening, "opening cutscene could not start", true);
             }
@@ -326,17 +307,6 @@ public final class NpcPrologueHandler {
         OPENINGS.remove(player.getUUID());
         BeLoongCore.LOGGER.info("[BeLoong] npc prologue: committed opening for player '{}'",
                 player.getGameProfile().getName());
-    }
-
-    private static void holdAtLanding(Opening opening) {
-        ServerPlayer player = opening.player;
-        player.setDeltaMovement(Vec3.ZERO);
-        if (player.position().distanceToSqr(opening.landing) >= 1.0E-6
-                || Math.abs(Mth.wrapDegrees(player.getYRot() - ENTRANCE_YAW)) >= 0.01F
-                || Math.abs(player.getXRot()) >= 0.01F) {
-            Vec3 pos = opening.landing;
-            player.connection.teleport(pos.x, pos.y, pos.z, ENTRANCE_YAW, 0);
-        }
     }
 
     private static void abort(Opening opening, String reason, boolean notifyClient) {

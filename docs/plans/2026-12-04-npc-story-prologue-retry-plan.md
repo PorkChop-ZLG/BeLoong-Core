@@ -1,6 +1,6 @@
 # NPC 剧情开场与自动注视实施计划
 
-状态：已实施，待实机验收。
+状态：已实施，待实机验收。开场输入以文末修订为准。
 
 对应设计见 [开场、重开和自动注视](2026-12-04-npc-story-prologue-retry-design.md)。
 
@@ -12,3 +12,7 @@
 实施补充：结算时刷新实体追踪，使留在原地的玩家能看到锚点。开场时，目标区块发给客户端后也会刷新追踪，使客户端能确认看到演出分身。CG 开始与结束消息使用新的实例编号格式，联机双方需要使用同一版模组。
 
 升级 NeoForge 或 FDLib 后核对三个注入点及其参数：`MouseHandler.turnPlayer`、`ServerGamePacketListenerImpl.handleMovePlayer` 对 `updateAwaitingTeleport` 的调用、`StartCutscenePacket.clientAction` 的返回点。
+
+## 2026-12-04 修订（rev 1）｜移除开播前的输入锁
+
+步骤 2 的输入锁和上方的三个注入点均已删除。保留一次传送、一次分身就绪通知和 CG 实例结算。CG 开播由客户端 tick 查询 FDLib 的公开接口确认。开场通知改变了编码，联机双方需使用同一版模组。

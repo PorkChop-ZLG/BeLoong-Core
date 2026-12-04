@@ -11,22 +11,18 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
 
-/** 就绪、序章输入交接与实际演出结算，均在客户端主线程执行。 */
+/** 上报初次就绪、确认序章分身已加载并跟踪 FDLib 的演出。 */
 public final class NpcClientSyncHandler {
     private static final int READY_STREAK_TICKS = 20;
     private static final int OPENING_TIMEOUT_TICKS = 240;
     private static final int CG_START_TIMEOUT_TICKS = 200;
-    private static final double LANDING_TOLERANCE_SQUARED = 0.01;
-    private static final float VIEW_TOLERANCE = 0.5F;
 
     private static int readyStreak;
     private static boolean readyReported;
@@ -42,13 +38,6 @@ public final class NpcClientSyncHandler {
         }
 
         if (opening != null && opening.payload.openingId().equals(payload.openingId())) {
-            if (payload.npcId() >= 0) {
-                opening.payload = payload;
-            }
-            return;
-        }
-        // 后续实体报文只补全本轮锁。它不能在本轮超时或撤销后重新锁住玩家。
-        if (payload.npcId() >= 0) {
             return;
         }
         if (opening != null) {
@@ -70,24 +59,14 @@ public final class NpcClientSyncHandler {
         }
     }
 
-    public static boolean isOpeningInputLocked() {
-        return opening != null && isCurrentPlayer(Minecraft.getInstance(), opening.level, opening.player);
-    }
-
     public static void onCgStarted(UUID sessionId, String cgName, int durationTicks) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null || durationTicks <= 0) {
             return;
         }
         waitingCg = new CgNotice(sessionId, minecraft.level, minecraft.player, durationTicks,
+                CutsceneCameraHandler.getCutsceneExecutor(),
                 clientTick + CG_START_TIMEOUT_TICKS);
-    }
-
-    @SubscribeEvent
-    public void onMovementInput(MovementInputUpdateEvent event) {
-        if (isOpeningInputLocked() && event.getEntity() == opening.player) {
-            CutsceneCameraHandler.nullifyInput(opening.player);
-        }
     }
 
     @SubscribeEvent
@@ -100,10 +79,11 @@ public final class NpcClientSyncHandler {
         ++clientTick;
         this.reportClientReady(minecraft);
 
-        if (opening != null && (!isOpeningInputLocked() || clientTick >= opening.expiresAt)) {
+        if (opening != null && (!isCurrentPlayer(minecraft, opening.level, opening.player)
+                || clientTick >= opening.expiresAt)) {
             onOpeningRelease(opening.payload.openingId());
         }
-        updateCg(minecraft, false);
+        updateCg(minecraft);
         if (opening != null) {
             opening.reportIfReady(minecraft);
         }
@@ -128,12 +108,7 @@ public final class NpcClientSyncHandler {
         }
     }
 
-    /** 由 FDLib 应用开播包后调用，在另一段演出可能接管前记录本轮执行器。 */
-    public static void onFdLibStarted() {
-        updateCg(Minecraft.getInstance(), true);
-    }
-
-    private static void updateCg(Minecraft minecraft, boolean startApplied) {
+    private static void updateCg(Minecraft minecraft) {
         if (waitingCg == null && playingCg == null) {
             return;
         }
@@ -155,7 +130,8 @@ public final class NpcClientSyncHandler {
             onOpeningRelease(waitingCg.id());
             return;
         }
-        if (!startApplied || executor == null || !CutsceneCameraHandler.isCutsceneActive()
+        // 开播通知先于 FDLib 的播放包到达。只确认通知之后出现的新执行器。
+        if (executor == null || executor == waitingCg.previousExecutor() || !CutsceneCameraHandler.isCutsceneActive()
                 || executor.getData().getCutsceneTime() != waitingCg.durationTicks()) {
             return;
         }
@@ -199,7 +175,7 @@ public final class NpcClientSyncHandler {
     }
 
     private static final class Opening {
-        private NpcOpeningPreparePayload payload;
+        private final NpcOpeningPreparePayload payload;
         private final ClientLevel level;
         private final LocalPlayer player;
         private final long expiresAt = clientTick + OPENING_TIMEOUT_TICKS;
@@ -212,16 +188,11 @@ public final class NpcClientSyncHandler {
         }
 
         private void reportIfReady(Minecraft minecraft) {
-            if (this.readySent || this.payload.npcId() < 0 || isLoadingLevel(minecraft)) {
+            if (this.readySent || isLoadingLevel(minecraft)) {
                 return;
             }
             if (!(this.level.getEntity(this.payload.npcId()) instanceof NpcEntity npc)
                     || !npc.getUUID().equals(this.payload.npcUuid())) {
-                return;
-            }
-            if (this.player.distanceToSqr(this.payload.x(), this.payload.y(), this.payload.z()) > LANDING_TOLERANCE_SQUARED
-                    || Math.abs(Mth.wrapDegrees(this.player.getYRot() - this.payload.yaw())) > VIEW_TOLERANCE
-                    || Math.abs(this.player.getXRot() - this.payload.pitch()) > VIEW_TOLERANCE) {
                 return;
             }
             this.readySent = true;
@@ -229,7 +200,8 @@ public final class NpcClientSyncHandler {
         }
     }
 
-    private record CgNotice(UUID id, ClientLevel level, LocalPlayer player, int durationTicks, long expiresAt) {}
+    private record CgNotice(UUID id, ClientLevel level, LocalPlayer player, int durationTicks,
+                            CutsceneExecutor previousExecutor, long expiresAt) {}
 
     private record PlayingCg(UUID id, ClientLevel level, LocalPlayer player, CutsceneExecutor executor) {}
 }

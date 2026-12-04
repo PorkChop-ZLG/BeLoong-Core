@@ -10,7 +10,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.UUID;
 
-/** 服务器中止本轮开场，客户端只解除该轮占用的输入和镜头。 */
+/** 服务器中止本轮开场，客户端清理本轮就绪状态及仍在播放的对应镜头。 */
 public record NpcOpeningReleasePayload(UUID openingId) implements CustomPacketPayload {
     public static final Type<NpcOpeningReleasePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_opening_release"));

@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
@@ -138,22 +139,22 @@ public abstract class CgAnimation {
 
     /** 下发普通 CG，保留命令播放失败时补授进度的规则。 */
     public final int play(ServerPlayer viewer, Entity target) {
-        return this.play(viewer, target, UUID.randomUUID(), false);
+        return this.play(viewer, target, UUID.randomUUID(), viewer.position(), false);
     }
 
-    /** 下发序章 CG。收到客户端开播确认前，本次尝试不能结算进度。 */
-    public final int playOpening(ServerPlayer viewer, Entity target, UUID sessionId) {
-        return this.play(viewer, target, sessionId, true);
+    /** 下发序章 CG，以入口落点计算构图，并等待客户端开播确认。 */
+    public final int playOpening(ServerPlayer viewer, Entity target, UUID sessionId, Vec3 landing) {
+        return this.play(viewer, target, sessionId, landing, true);
     }
 
-    private int play(ServerPlayer viewer, Entity target, UUID sessionId, boolean opening) {
+    private int play(ServerPlayer viewer, Entity target, UUID sessionId, Vec3 viewOrigin, boolean opening) {
         if (!CgCompletionHandler.canPlay(viewer, opening)) {
             BeLoongCore.LOGGER.warn("[BeLoong] cg '{}': viewer {} already has a cutscene in progress",
                     this.name(), viewer.getGameProfile().getName());
             return 0;
         }
 
-        CgContext ctx = CgContext.of(viewer, target);
+        CgContext ctx = CgContext.of(viewer, target, viewOrigin);
         if (ctx == null) {
             return this.fail(viewer, opening, "viewer and target occupy the same horizontal position");
         }

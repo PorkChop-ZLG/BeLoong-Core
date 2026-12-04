@@ -10,9 +10,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.UUID;
 
-/** 服务器先锁定输入，再用同一编号下发演出分身。首次报文的实体 ID 为负数。 */
-public record NpcOpeningPreparePayload(UUID openingId, int npcId, UUID npcUuid,
-                                       double x, double y, double z, float yaw, float pitch)
+/** 下发本轮编号和演出分身，等待该玩家确认分身已加载。 */
+public record NpcOpeningPreparePayload(UUID openingId, int npcId, UUID npcUuid)
         implements CustomPacketPayload {
     public static final Type<NpcOpeningPreparePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_opening_prepare"));
@@ -24,16 +23,10 @@ public record NpcOpeningPreparePayload(UUID openingId, int npcId, UUID npcUuid,
         buf.writeUUID(this.openingId);
         buf.writeVarInt(this.npcId);
         buf.writeUUID(this.npcUuid);
-        buf.writeDouble(this.x);
-        buf.writeDouble(this.y);
-        buf.writeDouble(this.z);
-        buf.writeFloat(this.yaw);
-        buf.writeFloat(this.pitch);
     }
 
     private static NpcOpeningPreparePayload read(RegistryFriendlyByteBuf buf) {
-        return new NpcOpeningPreparePayload(buf.readUUID(), buf.readVarInt(), buf.readUUID(),
-                buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat());
+        return new NpcOpeningPreparePayload(buf.readUUID(), buf.readVarInt(), buf.readUUID());
     }
 
     @Override
