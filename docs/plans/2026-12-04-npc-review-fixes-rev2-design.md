@@ -2,7 +2,7 @@
 
 > 路线失败与地面路点高度以文末修订 rev 3 为准。
 
-已批准并实施，待游戏内验收。以提交 `0c8fb5beb45515ea32fcd69bedf5b6c665e69010` 为基准。本设计和配套计划接续第一次修复计划的实施记录，覆盖复核报告第 1～12 项及高速寻路回头。复核第 13、14 项保留现状。 [复核报告](../reviews/2026-12-04-npc-review-fixes-follow-up.md) · [第一次修复计划](2026-12-04-npc-review-fixes-plan.md) · [本轮实施计划](2026-12-04-npc-review-fixes-rev2-plan.md)
+已批准并实施，已通过作者实机验收（2026-12-05）。以提交 `0c8fb5beb45515ea32fcd69bedf5b6c665e69010` 为基准。本设计和配套计划接续第一次修复计划的实施记录，覆盖复核报告第 1～12 项及高速寻路回头。复核第 13、14 项保留现状。 [复核报告](../reviews/2026-12-04-npc-review-fixes-follow-up.md) · [第一次修复计划](2026-12-04-npc-review-fixes-plan.md) · [本轮实施计划](2026-12-04-npc-review-fixes-rev2-plan.md)
 
 ## 对话和演出
 
