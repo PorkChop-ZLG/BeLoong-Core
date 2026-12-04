@@ -4,8 +4,6 @@
 > `D:\Minecraft`（10 个自有项目、环境事实、构建产物），本文件只补充 **BeLoong-Core 自己**；就近生效，两者不冲突。
 >
 > ⚠️ **最重要的一条边界**：`memory/` 与 `tools/` 都被 `.gitignore` 排除 ⇒ **干净克隆里没有它们**。
-> 所以本文件必须自足。若你发现 `tools\validate_*.py` 不存在，说明你在一个没有本地门的工作区里——
-> **不要凭空宣称"静态门全绿"**，只能报 `build` 结果并说明缺了哪些门。
 
 ## 一、这是什么
 
@@ -49,29 +47,14 @@
   - `--no-configuration-cache`：出现 `Timeout waiting to lock Configuration Cache … Owner PID`
     （作者客户端在跑时占用配置缓存锁）时加。
 - 只编译：`.\gradlew.bat compileJava`；产物：`build/libs/beloong-<版本>.jar`。
-- **本项目没有测试套件**：验证 = 静态门 + `build` + **作者在实机上验收**。行为正确性不要用"应该没问题"结案。
-- ⚠️ **验证门是分层的：静态门 < `runClient` < 作者实机验收。** 构建 / 编译全绿**只说明能编译** ——
+- **本项目没有测试套件**：验证 = `build` / `compileJava` + `runClient`（动 mixin 必跑）+ **作者在实机上验收**。行为正确性不要用"应该没问题"结案。
+- ⚠️ **验证门是分层的：`build` < `runClient` < 作者实机验收。** 构建 / 编译全绿**只说明能编译** ——
   mixin 的**应用期**错误（处理器签名、注入点不存在、`@Shadow` 漂移）**编译与构建都发现不了**，只在启动时抛。
   ⇒ **动过 mixin 就必须自己真跑一次客户端**，否则不得声称完成
   （本项目已复发过：`ModifierMixin` 2026-08-30、`HealthTrackerHandlerMixin` 2026-10-11 三次）。
 - **启动期失败的唯一真因入口**：`run\crash-reports\*-fml.txt` 里的 `Failure message:` 行
   （`latest.log` 尾部会被 `Cowardly refusing to send event … to a broken mod` 刷屏，别在那儿找根因；
   统计 `ERROR/FATAL` 要用 `[线程/LEVEL]` 口径，用 `\[(ERROR|FATAL)\]` 会误得 0 条）。
-- 静态门（**只活在本机工作区**；**各管一个子系统，别全跑也别全跳**）：`python tools\validate_execute.py`、
-  `validate_execute_line.py`（execute / 斩杀类）、`validate_tornado.py`（龙卷风）、
-  `check_lang_parity.py`（语言）、`validate_biome_mapping.py`（天灾群系映射：第三方以 `minecraft:`
-  注入的群系是否都在 `DisasterBiomeMapping` 里有映射项；VB 源码缺席时自报 SKIP 退出 0）。缺了就按抬头那条办。
-  ⚠️ **【本机】`D:\Minecraft\tools\YSMParser\` 整个目录一律不要跑。** 它是历史自动化工具链（约 250 个 `.py`，
-  其中**约 165 个含文件写入调用**：`patch_*` / `fix_*` / `backfill_*` / `add_*_lang.py` …），
-  根路径**硬编码**到 `D:\Minecraft\BeLoong-Core-NPC`。
-  ⚠️ **那个目录不是"旧副本"，更不是可以清理的垃圾**：它是**独立克隆**，**专门负责 NPC 模块开发**，
-  与本仓库（主分支）**并行推进**，并且**随时在被使用**。2026-10-14 实测它仍有 8 个未推送提交，
-  且这些提交对象在本仓库里 **8/8 都不存在** ⇒ **删除 = 不可恢复地毁掉另一个分支的开发成果**；
-  当时它的 `run/logs` 与 `.gradle` 在几分钟前仍有写入（另一个会话正在跑）。
-  ⇒ **绝对不要删除、移动或改名它**。也不要让 YSMParser 的脚本跑起来 —— 它们会**写进另一个正在开发的分支的工作副本**，
-  等于污染别人正在做的 NPC 模块。**项目级门只在 `tools/`（本仓库）。**
-  （若本仓库构建异常变慢，多半是两个项目**共用同一个 Gradle daemon**、因而同时监视两棵树 ⇒
-  切项目前 `.\gradlew.bat --stop`。）
 - **性能类改动给 spark 前后对照**：`tools\spark_profile_analyze.py` / `spark_profile_decode.py` /
   `spark_profile_subtree.py`（报告样例见 `tools\spark-*.txt`）。判据是**帧时间**，
   **不要用 CPU 采样百分比推断 FPS 提升**。

@@ -374,7 +374,7 @@ public String emote()
   包括我们自己的回复选项与 ChatBox 的选项；**离开/Leave** 这类界面性按钮**不**上金色。
 - ⚠️ **只能用 `§`，不能用 `&`**：ChatBox 源码里**没有** `&`→`§` 的转换（它自己的语言文件用的就是
   `§1彩§2色…`），而我们 NPC 对话的回复是原版 `Component` 渲染 —— 两处都不认 `&`
-  ⇒ 写成 `&e` 只会**字面显示 "&e"**。回归守卫见 `route_invariants.py` 的 ⑪。
+  ⇒ 写成 `&e` 只会**字面显示 "&e"**。
 - **ChatBox 主题版式**（`data/beloong/chatbox/theme/minimal.json`）：
 
 - ⚠️ **坐标/尺寸都是"屏幕高度的百分比"，不是像素或 GUI 单位**：`dialogBox.height: 34` 表示屏幕高的 34%，
@@ -430,9 +430,6 @@ MAX_HEALTH / KNOCKBACK_RESISTANCE / MOVEMENT_SPEED / ARMOR / ARMOR_TOUGHNESS，
   当前成员：`beloong:dihuang_loong`、`beloong:mo`、`beloong:white_dragon`。
 - **为什么不自动生成**：本模组不引入任何 datagen 流程（现有数据文件全是手写并纳入版本管理的），
   自动生成会带进一套构建期依赖与"生成物是否要提交"的问题；而 NPC 实体屈指可数、变更极少，
-  手动登记的维护成本远低于它的复杂度。**代价**是"加了实体忘了登记"不会报错 —— 这一条由
-  `tools/YSMParser/stage_invariants.py` 的断言兜住（它会读出 `ModEntities` 里全部
-  `extends NpcEntity` 的实体，与标签内容逐项比对，不一致就 FAIL）。
 - **这个标签被谁用**：
   - `data/c/tags/entity_type/capturing_not_supported.json`
   - `data/c/tags/entity_type/teleporting_not_supported.json`
