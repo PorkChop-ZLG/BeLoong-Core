@@ -103,6 +103,9 @@ public class NpcRouteGoal extends Goal {
      */
     @Override
     public boolean canUse() {
+        if (this.npc.isPassenger()) {
+            return false;
+        }
         NpcRoute route = this.npc.route();
         if (route == null) {
             // 路线名还在、数据却不在（文件被改名/删除，或 /reload 之后消失）⇒ 挂起 + **每个名字一条 WARN**。
@@ -198,7 +201,9 @@ public class NpcRouteGoal extends Goal {
     /** 只停寻路、**不清路线** —— 见类注释。 */
     @Override
     public void stop() {
-        this.npc.stopMoving();
+        if (!this.npc.isPassenger()) {
+            this.npc.stopMoving();
+        }
     }
 
     /** 当前路点是不是这条路的最后一个。 */

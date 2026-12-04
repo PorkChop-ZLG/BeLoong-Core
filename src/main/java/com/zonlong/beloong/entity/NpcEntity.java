@@ -23,6 +23,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -245,6 +246,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return switch (state) {
             case FLYING -> this.flyAnimationName();
             case IDLE -> this.idleAnimationName();
+            case SIT -> "sit";
         };
     }
 
@@ -333,10 +335,22 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 .add(Attributes.MOVEMENT_SPEED, 0.3D)
                 // 飞行速度是**独立属性**：FlyingMoveControl.java:38 在空中读它，
                 // 而属性不存在会抛异常（与 ATTACK_DAMAGE 同一个坑）⇒ 必须显式 add。
-                // 0.6 的依据：本类**不重写 travel**，空中加速度 = 0.02 × FLYING_SPEED；
-                // 原版 Bee 用 0.6（Bee.java:544），Allay 用 0.1 但它自己重写了 travel 补偿
-                // （Allay.java:184 的 moveRelative(getSpeed())）。属一行可调。
+                // 原版飞行控制用此属性设置输入。水平加速度在 moveRelative 中独立调节。
                 .add(Attributes.FLYING_SPEED, 0.6D);
+    }
+
+    @Override
+    public void moveRelative(float amount, Vec3 relative) {
+        if (this.isFlying() && !this.isPassenger() && !this.onGround() && !this.isInWater() && !this.isInLava()) {
+            Vec3 before = this.getDeltaMovement();
+            super.moveRelative(amount, relative);
+            // 将原版已归一化的水平加速度提高至接近创造飞行，升降保持原来的加速度。
+            Vec3 acceleration = this.getDeltaMovement().subtract(before);
+            this.setDeltaMovement(before.add(acceleration.multiply(
+                    FLY_HORIZONTAL_ACCELERATION_FACTOR, 1.0D, FLY_HORIZONTAL_ACCELERATION_FACTOR)));
+            return;
+        }
+        super.moveRelative(amount, relative);
     }
 
     // ===================== 状态 =====================
@@ -492,6 +506,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 空中没有"贴地"这个约束，窄了会让 NPC 在目标点附近来回蹭。
      */
     private static final double FLY_ARRIVE_DISTANCE = 1.5D;
+    private static final double FLY_HORIZONTAL_ACCELERATION_FACTOR = 4.2D;
 
     /**
      * 飞行移动控制的转向速率（度/tick）。
@@ -906,11 +921,26 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     // ===================== 状态机 =====================
 
     /**
-     * 当前状态。<b>双端都可读</b> —— 值来自同步数据 {@link #DATA_STATE}，不是服务端独有字段。
-     * 这一点是刻意的：{@link #registerControllers} 的动画谓词在<b>客户端</b>读它。
+     * 当前有效状态。乘客关系由原版同步，基础移动模式由 {@link #DATA_STATE} 同步。
      */
     public NpcState state() {
+        Entity vehicle = this.getVehicle();
+        return vehicle != null && vehicle.shouldRiderSit() ? NpcState.SIT : this.movementState();
+    }
+
+    private NpcState movementState() {
         return NpcState.byId(this.entityData.get(DATA_STATE));
+    }
+
+    @Override
+    public boolean startRiding(Entity vehicle, boolean force) {
+        if (!super.startRiding(vehicle, force)) {
+            return false;
+        }
+        if (!this.level().isClientSide() && vehicle.shouldRiderSit()) {
+            this.clearEmote();
+        }
+        return true;
     }
 
     /** 是否处于飞行模式。便捷方法，等价于 {@code state() == NpcState.FLYING}。 */
@@ -932,11 +962,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 若把 {@code setNoGravity(false)} 只放在 {@link #disableFlight()} 里，
      * 那么处于脱钩状态的 NPC 执行本方法会变成**静默的 no-op**，只有 {@code reset} 能救。
      * <p>
-     * {@code final}：这是不变式 `noGravity ⟺ state == FLYING` 的唯一入口，子类不许改写它。
+     * 重力和导航由基础移动模式控制，坐姿由载具关系派生。
      * 子类要定制状态的**表现**（动画名）请覆写 {@link #stateAnimationName(NpcState)}。
      */
     public final void setState(NpcState next) {
-        if (this.level().isClientSide()) {
+        if (this.level().isClientSide() || next == NpcState.SIT) {
             return;
         }
         // 2026-09-29（用户裁定）：**任何 state 指令都清表情**。
@@ -948,7 +978,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (next != NpcState.FLYING) {
             this.setNoGravity(false);      // 先闭合不变式，再做幂等判断
         }
-        if (next == this.state()) {
+        if (next == this.movementState()) {
             return;
         }
         this.entityData.set(DATA_STATE, next.id());
@@ -1458,7 +1488,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
-        compound.putString(STATE_NBT_KEY, this.state().getSerializedName());
+        compound.putString(STATE_NBT_KEY, this.movementState().getSerializedName());
         // 有路线才写这两个键：没路线的 NPC 存档里不该出现它们（旧存档读到的就是"空" ⇒ 无路线 ✓）。
         if (this.routeName != null) {
             compound.putString(ROUTE_NBT_KEY, this.routeName.toString());
@@ -1594,6 +1624,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * （新契约下 {@code stopAttacking()} **不再**停寻路：攻击轴与移动轴是正交的。）
      */
     private void tickMoveCommand() {
+        if (this.isPassenger()) {
+            // 只暂停自身寻路，保留移动目标，避免操作载具可能持有的导航。
+            this.navigation.stop();
+            return;
+        }
         if (this.moveTarget == null) {
             return;
         }
