@@ -1,0 +1,16 @@
+{
+  "entity": "beloong:white_dragon",
+  "trigger": "any",
+  "name": "beloong.dialogue.white_dragon.name",
+  "pages": [
+    {
+      "text": "beloong.dialogue.white_dragon.p1"
+    }
+  ],
+  "replies": [
+    {
+      "text": "beloong.dialogue.white_dragon.shop",
+      "open_shop": "beloong"
+    }
+  ]
+}

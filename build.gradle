@@ -253,6 +253,13 @@ dependencies {
     compileOnly "curse.maven:building-wands-363392:8207219"
     localRuntime "curse.maven:building-wands-363392:8207219"
 
+    // ViScriptShop — 白龙对话开店的集成目标（required 依赖，插件内嵌 ViScriptLib）。
+    // 1.2.5 = CF 文件 9413061；LDLib2 2.2.47 = CF 文件 9786369（商店 JAR 内嵌 ViScriptLib，不单独声明）。
+    compileOnly "curse.maven:viscriptshop-1408178:9413061"
+    localRuntime "curse.maven:viscriptshop-1408178:9413061"
+    compileOnly "curse.maven:ldlib-626676:9786369"
+    localRuntime "curse.maven:ldlib-626676:9786369"
+
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.

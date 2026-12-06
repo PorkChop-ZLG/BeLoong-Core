@@ -157,28 +157,62 @@ public record NpcDialogueEntry(
      * 大多数回复不该打断 NPC 的姿态，尤其是路线终点用 {@code end_emote} 播出来的那个姿势。
      * 只在被对话的实体确实是 {@link NpcEntity} 时生效（对话表按实体类型挂，可以是任意实体类型）。
      *
+     * <p>
+     * <b>每条回复恰好声明一种动作</b>：要么打开 ChatBox 对话（{@code chatbox} + {@code group}），
+     * 要么打开商店（{@code open_shop}）。两者同时出现、或都没有、或给商店回复配
+     * {@code group}/{@code index}，都会在加载期被拒（文件级隔离）。
+     *
      * @param text             标签的翻译键
-     * @param chatbox          ChatBox 对话文件的 ResourceLocation（如 {@code beloong:mo}）
-     * @param group            该文件里的组名（如 {@code start}）
-     * @param index            页序号（0 基；缺省 0）
+     * @param chatbox          ChatBox 对话文件的 ResourceLocation（如 {@code beloong:mo}；与 open_shop 二选一）
+     * @param group            该文件里的组名（chatbox 必填，如 {@code start}）
+     * @param index            页序号（0 基；缺省 0，仅 chatbox 有效）
      * @param startAdvancement 开始进度（缺省无约束）
      * @param endAdvancement   结束进度（缺省无约束）
+     * @param openShop         服务端商店 ID（如 {@code beloong}；与 chatbox 二选一）
      * @param stopEmote        点击时是否停掉该 NPC 的表情动画（缺省 false = 不清）
      */
-    public record Reply(String text, ResourceLocation chatbox, String group, Optional<Integer> index,
+    public record Reply(String text, Optional<ResourceLocation> chatbox, Optional<String> group,
+                        Optional<Integer> index,
                         Optional<ResourceLocation> startAdvancement,
                         Optional<ResourceLocation> endAdvancement,
+                        Optional<String> openShop,
                         boolean stopEmote) {
-        public static final Codec<Reply> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        public static final Codec<Reply> CODEC = RecordCodecBuilder.<Reply>create(instance -> instance.group(
                 Codec.STRING.fieldOf("text").forGetter(Reply::text),
-                ResourceLocation.CODEC.fieldOf("chatbox").forGetter(Reply::chatbox),
-                Codec.STRING.fieldOf("group").forGetter(Reply::group),
+                ResourceLocation.CODEC.optionalFieldOf("chatbox").forGetter(Reply::chatbox),
+                Codec.STRING.optionalFieldOf("group").forGetter(Reply::group),
                 Codec.INT.optionalFieldOf("index").forGetter(Reply::index),
                 ResourceLocation.CODEC.optionalFieldOf("start_advancement").forGetter(Reply::startAdvancement),
                 ResourceLocation.CODEC.optionalFieldOf("end_advancement").forGetter(Reply::endAdvancement),
+                Codec.STRING.optionalFieldOf("open_shop").forGetter(Reply::openShop),
                 // 可选：缺省 false = 不清表情（与 arrival_radius 同款的"带默认值的 optionalFieldOf"）
                 Codec.BOOL.optionalFieldOf("stop_emote", false).forGetter(Reply::stopEmote)
-        ).apply(instance, Reply::new));
+        ).apply(instance, Reply::new)).validate(Reply::validate);
+
+        /** 恰好一种动作；ChatBox 必须有非空 group，商店回复不得混入 group/index。 */
+        private static DataResult<Reply> validate(Reply reply) {
+            boolean chatbox = reply.chatbox().isPresent();
+            boolean shop = reply.openShop().isPresent();
+            if (chatbox == shop) {
+                return DataResult.error(() -> chatbox
+                        ? "reply: chatbox and open_shop are mutually exclusive"
+                        : "reply: must declare either chatbox or open_shop");
+            }
+            if (chatbox) {
+                if (reply.group().isEmpty() || reply.group().get().isBlank()) {
+                    return DataResult.error(() -> "reply: chatbox requires a non-empty group");
+                }
+            } else if (reply.group().isPresent() || reply.index().isPresent()) {
+                return DataResult.error(() -> "reply: open_shop cannot be combined with group or index");
+            }
+            if (shop && reply.openShop().get().isBlank()) {
+                return DataResult.error(() -> "reply: open_shop must not be blank");
+            }
+            if (reply.index().isPresent() && reply.index().get() < 0) {
+                return DataResult.error(() -> "reply: index must be >= 0");
+            }
+            return DataResult.success(reply);
+        }
     }
 
     /**

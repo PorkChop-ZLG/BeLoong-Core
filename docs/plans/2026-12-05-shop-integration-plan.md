@@ -58,3 +58,16 @@
 | 关闭与空列表 | 分别关闭启动开关、保留开关但清空列表，再加载存档 | 启动时没有重载，旧定义与余量保留。验证时可关闭周期补货，或在周期未到时检查。 |
 | 触发时机 | 启动后登录、换维度、重复与白龙对话并执行 `/reload` | 白龙照常打开商店。启动重载日志不重复出现。 |
 | 原有对话 | 走完末和地黄龙的一条 ChatBox 回复 | 组、页、阶段筛选和路线目标照常。 |
+
+## 实施状态（2026-12-06）
+
+已按 A–F 全部实现，构建与开发环境启动通过，作者实机验收待做。
+
+- 依赖：`build.gradle` 增加 `viscriptshop-1408178:9413061`、`ldlib-626676:9786369`（各 `compileOnly` + `localRuntime`）；`neoforge.mods.toml` 增加 `viscript_shop` required `[1.2.5]`（AFTER / BOTH）。
+- 注入：`mixin/viscriptshop/ViScriptShopServerUtilMixin` 注入四参数 `serverOpenShop` 的 `getPlayerVisibleShopInfo` 调用点；`run/logs/debug.log` 已出现 `Mixing ... ViScriptShopServerUtilMixin ... into com.viscriptshop.util.ViScriptShopServerUtil`。
+- 补货/重载：`ShopRefreshData`（`beloong_shop_refresh`）、`ShopRefresh`、`ShopWorldReload` 落地；开发服务端实测 `[BeLoong] shop: reloaded 'beloong' from disk (8 categories, reset stocks: false)`。
+- 对话：`NpcDialogueEntry.Reply` 增加 `open_shop`，`chatbox`/`group` 改可选并校验"恰好一种动作"；`NpcDialogueReplyPayload` 先验目标与快照、一次性消费会话，再按 ChatBox / 开店分发；白龙对话与中英键已入模组资源。
+- **与设计的偏差（必要）**：`Shop` 实现 `IRuntimeFileProject`、`CategoryInfo`/`MerchantInfo` 实现 `StageRestricted`，这些接口来自商店 JAR 内嵌的 ViScriptLib，编译期不可见。因此 `ShopWorldReload` 的 `.shop` 解码与分类/商品遍历改为反射（`Shop.unwrapRuntimeTag`/`getRuntimeDataVersion`/`deserializeRuntimeInfo`），`.shop` 后缀与数据版本号在本地另抄常量；`ShopInfo` 与 `setShopInfo` 仍直接调用。运行时反射失败会 WARN 并保留旧定义，不影响其它店。
+- 证据：`.\gradlew.bat build --rerun-tasks --no-build-cache --offline --no-configuration-cache` 退出码 0；`runClient` 到主菜单，`latest.log` 无 BeLoong ERROR/FATAL；`runServer` 正常启动并停服。为验证重载，开发运行目录放了一份 `run/ldlib2/assets/viscript_shop/shop/beloong.shop`（`run/` 不入库）。
+- 未做：中英 `%s`/键集校验用脚本完成（`zh=en=397`，无单边键）；游戏内 10 条验收仍由作者在独立测试存档执行。
+

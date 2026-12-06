@@ -474,6 +474,31 @@ public class Config {
         public static ModConfigSpec.DoubleValue musicVolume;
     }
 
+    /**
+     * ViScriptShop 集成：白龙对话开店、周期补货、进入存档时重载。
+     *
+     * <p>实现见 {@code compat/viscriptshop/ShopRefresh.java}（补货）、
+     * {@code ShopWorldReload.java}（重载）、{@code ShopCompat.java}（对话开店）。
+     */
+    public static final class Shop {
+        private Shop() {}
+
+        /** 周期补货总开关（关闭后只开店、不自动补货）。 */
+        public static ModConfigSpec.BooleanValue autoRefreshEnabled;
+
+        /** 补货周期（小时）；0 关闭周期补货。 */
+        public static ModConfigSpec.DoubleValue refreshHours;
+
+        /** 进入存档时是否从 {@code .shop} 文件重读列出的商店。 */
+        public static ModConfigSpec.BooleanValue autoReloadOnWorldLoad;
+
+        /** 启动重载的商店 ID 列表（可留空；不带 {@code .shop} 后缀）。 */
+        public static ModConfigSpec.ConfigValue<List<? extends String>> reloadShops;
+
+        /** 启动重载时是否同时清空库存（等价于把 {@code .shop} 当新店装配）。 */
+        public static ModConfigSpec.BooleanValue resetStocksOnReload;
+    }
+
 
     static {
         // ========== npc_dialogue ==========
@@ -776,6 +801,45 @@ public class Config {
                 .defineInRange("musicVolume", 0.5, 0.0, 16.0);
 
         SERVER_BUILDER.pop(); // dread_king_ritual
+
+        // ========== shop ==========
+        // ViScriptShop 集成：周期补货 + 进入存档时重载。键见 assets/beloong/lang。
+        SERVER_BUILDER.push("shop");
+
+        Shop.autoRefreshEnabled = SERVER_BUILDER
+                .comment("Enable periodic restocking of ViScriptShop merchants (server only)",
+                        "启用 ViScriptShop 商店的周期补货（仅服务端生效）")
+                .translation("beloong.configuration.shopAutoRefreshEnabled")
+                .define("autoRefreshEnabled", true);
+
+        Shop.refreshHours = SERVER_BUILDER
+                .comment("Restocking interval in hours; 0 disables periodic restocking",
+                        "补货周期（小时）；0 = 不补货",
+                        "The first sighting of a shop/player only records the starting point; stock resets after a full period.",
+                        "首次见到某商店/玩家只记录起点；满一个完整周期后才重置库存。")
+                .translation("beloong.configuration.shopRefreshHours")
+                .defineInRange("refreshHours", 24.0D, 0.0D, 8760.0D);
+
+        Shop.autoReloadOnWorldLoad = SERVER_BUILDER
+                .comment("Reload the listed shops from their .shop files once when a world starts",
+                        "进入存档时从 .shop 文件重读列出的商店一次")
+                .translation("beloong.configuration.shopAutoReloadOnWorldLoad")
+                .define("autoReloadOnWorldLoad", true);
+
+        Shop.reloadShops = SERVER_BUILDER
+                .comment("Shop ids to reload on world start (empty disables; no .shop suffix)",
+                        "启动时重载的商店 ID 列表（留空则关闭；不带 .shop 后缀）")
+                .translation("beloong.configuration.shopReloadShops")
+                .defineList("reloadShops", List.of("beloong"), () -> "",
+                        s -> s instanceof String str && !str.isBlank());
+
+        Shop.resetStocksOnReload = SERVER_BUILDER
+                .comment("When reloading on world start, also reset merchant stock (reloadOpenShop semantics)",
+                        "启动重载时同时重置库存（等价于 reloadOpenShop）")
+                .translation("beloong.configuration.shopResetStocksOnReload")
+                .define("resetStocksOnReload", false);
+
+        SERVER_BUILDER.pop(); // shop
     }
 
     public static final ModConfigSpec SERVER_SPEC = SERVER_BUILDER.build();

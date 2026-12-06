@@ -29,6 +29,7 @@ import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
 import com.zonlong.beloong.compat.ironsspellbooks.DeadKingAdvancementHandler;
 import com.zonlong.beloong.compat.ironsspellbooks.LoongPalaceSpellBanHandler;
 import com.zonlong.beloong.compat.lockdown.LockdownTemplateMigration;
+import com.zonlong.beloong.compat.viscriptshop.ShopWorldReload;
 
 import com.zonlong.beloong.dialogue.NpcDialogueHandler;
 import com.zonlong.beloong.dialogue.NpcDialogueLoader;
@@ -334,6 +335,7 @@ public class BeLoongCore {
     public void onServerStarted(ServerStartedEvent event) {
         DisasterBiomeSubstitution.logPossibleBiomes(event.getServer());
         BeloongSurfaceRules.logRegisteredNamespaces();
+        ShopWorldReload.onServerStarted(event);
     }
 
     /**
