@@ -65,8 +65,8 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
      * 于是相机会被烘到那个旧行进方向的 8 格外 —— 任意角度，实测常见"落在末的背后"，
      * 而玩家眼里末明明正回头看着他。**根因是读错了字段，与"站多远"无关。**
      * <p>
-     * 改成"锚点 → 观察者"后，机位方向<b>完全不再读目标的任何朝向</b>：它由"玩家站在哪一侧"决定，
-     * 而那是触发者当场的、确定的事实。又因为只取<b>方向</b>、距离仍由 {@code N} 决定，
+     * 机位方向由观察起点在锚点的哪一侧决定。指令播放使用玩家实时位置，
+     * 序章使用入口落点。因为只取<b>方向</b>、距离仍由 {@code N} 决定，
      * "构图恒为 8 格"这一性质保持不变，而且**不必再要求玩家恰好站在 8 格处**。
      *
      * <h2>于是 v1–v3 那条"俯仰耦合"风险整体消失了</h2>
@@ -85,11 +85,11 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
     private static final double DIRECTION_EPSILON = 1.0E-6D;
 
     /**
-     * 构造上下文。{@code anchorToViewer} = "**锚点 → 观察者**"的水平单位向量，
-     * 即 {@code (观察者.pos − 锚点)} 取 XZ 后归一化。
+     * 构造上下文。{@code anchorToViewer} 是从锚点指向观察起点的水平单位向量，
+     * 由 {@code viewOrigin.subtract(anchor)} 取 XZ 后归一化。
      *
      * <h2>⚠️ 符号别写反（2026-09-30 真的写反过一次）</h2>
-     * 这里是 {@code viewer.position().subtract(anchor)}，<b>不是</b> {@code anchor.subtract(viewer.position())}。
+     * 向量从锚点指向观察起点。
      * 写反的后果是相机落到**目标的远侧（背后）**，而且它<b>能通过编译、通过构建、通过所有静态门槛</b> ——
      * 只有实机才看得出来。用一组具体数字自查：
      * <pre>
@@ -101,14 +101,14 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
      * </pre>
      * 这条不变量由 {@code cg_invariants.py} 的 **A9** 用文本顺序守着（符号错误对其它门槛是隐形的）。
      *
-     * @return 上下文；**观察者与锚点水平重合（含 NaN）时返回 {@code null}**
+     * @return 上下文；**观察起点与锚点水平重合（含 NaN）时返回 {@code null}**
      *         —— 调用方必须 fail-closed，不要播放
      */
     @Nullable
-    public static CgContext of(ServerPlayer viewer, Entity target) {
+    public static CgContext of(ServerPlayer viewer, Entity target, Vec3 viewOrigin) {
         Vec3 anchor = target.position();
-        // ⚠️ 顺序即符号：必须是"观察者 − 锚点"（指向观察者）。改这一行前先读上面的 javadoc。
-        Vec3 horizontal = viewer.position().subtract(anchor).multiply(1.0D, 0.0D, 1.0D);
+        // 指令用观察者的实时位置，序章用入口落点。镜头都在锚点朝观察起点的一侧。
+        Vec3 horizontal = viewOrigin.subtract(anchor).multiply(1.0D, 0.0D, 1.0D);
         if (!(horizontal.lengthSqr() > DIRECTION_EPSILON)) {
             return null;
         }

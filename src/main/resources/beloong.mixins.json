@@ -60,7 +60,8 @@
     "minecraft.RaiderHunterAllyMixin",
     "raidsenhanced.RaidBlimpTargetMixin",
     "darkdoppelganger.DarkDoppelgangerPhaseGoalRebuildMixin",
-    "wands.ClaimDispatchMixin"
+    "wands.ClaimDispatchMixin",
+    "viscriptshop.ViScriptShopServerUtilMixin"
   ],
   "compatibilityLevel": "JAVA_21",
   "injectors": {

@@ -106,13 +106,14 @@ public class NpcStoryLoader extends SimpleJsonResourceReloadListener {
         List<String> unknown = new ArrayList<>();
         Set<String> allowed = KNOWN_FIELDS.getOrDefault(group, Set.of());
         for (String key : json.keySet()) {
-            if (allowed.contains(key)) {
+            JsonElement child = json.get(key);
+            boolean knownGroup = !key.isEmpty() && KNOWN_FIELDS.containsKey(key);
+            if (!allowed.contains(key)) {
+                unknown.add(group.isEmpty() ? key : group + "." + key);
                 continue;
             }
-            unknown.add(group.isEmpty() ? key : group + "." + key);
-            // 已知的组即使自身合法也要继续往里查；未知的键则不再下降（避免报一堆无意义的路径）
-            JsonElement child = json.get(key);
-            if (child instanceof JsonObject nested && KNOWN_FIELDS.containsKey(key)) {
+            // 已知组即使键本身合法也要继续往里查 —— 嵌层组里写错一个键，DFU 会静默取缺省。
+            if (knownGroup && child instanceof JsonObject nested) {
                 unknown.addAll(unknownKeys(nested, key));
             }
         }
@@ -163,7 +164,8 @@ public class NpcStoryLoader extends SimpleJsonResourceReloadListener {
                                             + " (check spelling)", file.getKey(), path);
                         }
                     }
-                    return;
+                    // 逐文件隔离：只跳过这一个文件，其余文件照常发布（否则一个坏文件会让整轮重载静默失效）。
+                    continue;
                 }
             }
 
@@ -194,6 +196,13 @@ public class NpcStoryLoader extends SimpleJsonResourceReloadListener {
                                     + " file rejected", file.getKey(), story.lease().ticks());
                     return;
                 }
+                // 上限：expiryAt = now + ticks 必须不溢出（溢出为负会让 hasExpired 永远为假 ⇒ 永不到期）。
+                if (story.lease().ticks() > Integer.MAX_VALUE) {
+                    BeLoongCore.LOGGER.error(
+                            "npc story file '{}': lease.ticks {} is too large (max {}), file rejected",
+                            file.getKey(), story.lease().ticks(), Integer.MAX_VALUE);
+                    return;
+                }
                 if (story.lease().warnBeforeTicks().orElse(0L) < 0L) {
                     BeLoongCore.LOGGER.error(
                             "npc story file '{}': lease.warn_before_ticks must be >= 0, file rejected",
@@ -219,13 +228,18 @@ public class NpcStoryLoader extends SimpleJsonResourceReloadListener {
                             file.getKey());
                     return;
                 }
-                // D9/D12：cg 名错了**不拒绝整文件**（坏 CG 数据不毁剧情），但必须在**加载期**点名报 ERROR，
-                // 而不是等到玩家触发时才 WARN。列表给出全部已注册的 CG 名，便于当场改对。
+                // 有序章的剧情必须声明 CG，其他剧情允许没有演出。
+                if (NpcPrologueHandler.requiresOpeningCg(maybeType.get()) && story.cg().isEmpty()) {
+                    BeLoongCore.LOGGER.error("npc story file '{}': a registered 'cg' is required for the opening"
+                            + " — file rejected (registered: {})", file.getKey(), String.join(", ", CgRegistry.names()));
+                    return;
+                }
                 if (story.cg().filter(name -> !CgRegistry.names().contains(name)).isPresent()) {
                     BeLoongCore.LOGGER.error(
-                            "npc story file '{}': cg '{}' is not registered — the story still loads,"
-                                    + " but no entrance CG will be played (registered: {})",
+                            "npc story file '{}': cg '{}' is not registered — file rejected"
+                                    + " (registered: {})",
                             file.getKey(), story.cg().get(), String.join(", ", CgRegistry.names()));
+                    return;
                 }
                 if (story.dimension().host().isPresent()) {
                     if (this.registryAccess == null) {

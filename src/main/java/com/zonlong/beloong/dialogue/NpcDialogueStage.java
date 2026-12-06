@@ -87,10 +87,14 @@ public final class NpcDialogueStage {
      */
     private static StageState stateOf(ServerPlayer player, ResourceLocation id) {
         long now = player.serverLevel().getGameTime();
-        String key = player.getUUID() + "@" + id;
+        String key = cacheScope(player) + player.getUUID() + "@" + id;
         Cached cached = STATE_CACHE.get(key);
-        if (cached != null && now - cached.checkedAt() < STATE_CACHE_TTL_TICKS) {
-            return cached.state();
+        if (cached != null) {
+            long age = now - cached.checkedAt();
+            // age < 0 = 换存档/回档后世界时间回退：旧缓存不可信，必须重算。
+            if (age >= 0L && age < STATE_CACHE_TTL_TICKS) {
+                return cached.state();
+            }
         }
 
         var holder = player.server.getAdvancements().get(id);
@@ -124,8 +128,16 @@ public final class NpcDialogueStage {
      * 序章"授予 {@code root} ⇒ 下一轮再判"、对账器"撤回后再判"都依赖读到的值是最新的。
      */
     public static void invalidate(ServerPlayer player) {
-        String prefix = player.getUUID() + "@";
+        String prefix = cacheScope(player) + player.getUUID() + "@";
         STATE_CACHE.keySet().removeIf(key -> key.startsWith(prefix));
+    }
+
+    /**
+     * 缓存键的"存档作用域"。单机同一个 JVM 里换存档/新世界时 {@code ServerPlayer} 的 UUID 可能相同、
+     * 而世界时间会回退 ⇒ 只按 {@code UUID + 进度 id} 做键会命中上一份存档的 DONE。
+     */
+    private static String cacheScope(ServerPlayer player) {
+        return System.identityHashCode(player.server) + "|";
     }
 
     /**

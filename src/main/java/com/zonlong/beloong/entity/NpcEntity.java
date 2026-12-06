@@ -4,8 +4,14 @@ import com.zonlong.beloong.entity.ai.NpcRouteGoal;
 import com.zonlong.beloong.route.NpcRoute;
 import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
+import com.zonlong.beloong.entity.ai.NpcFlyingPathNavigation;
+import com.zonlong.beloong.entity.ai.NpcGroundPathNavigation;
+import com.zonlong.beloong.entity.ai.NpcLookControl;
+import com.zonlong.beloong.entity.ai.NpcPlayerLookGoal;
+import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import com.zonlong.beloong.npcstory.NpcStory;
 import com.zonlong.beloong.npcstory.NpcStoryLoader;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
@@ -22,7 +28,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -35,8 +43,11 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -55,7 +66,7 @@ import java.util.UUID;
  * 本模组**通用 NPC 基类**。
  * <p>
  * 定位：整合包里的"站桩 NPC"。默认**不自主行动** —— 不游走、不索敌；走路与攻击只作为**能力**，
- * 由外部（命令、对话、将来的脚本）经 {@link #walkTo} / {@link #attack} 驱动。
+ * 由外部（命令、对话、脚本）经 {@link #moveTo(Vec3)} / {@link #attack} 驱动。
  * 「玩家靠近时面朝玩家」**不是**我们写的，而是原版 goal 链的默认结果（见下面"身朝"一节）。
  *
  * <h2>尽量用原版机制（2026-09-25 用户裁定）</h2>
@@ -224,6 +235,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return "attack";
     }
 
+    /** 为使用完整挥击姿势的模型启用快速入场和动态收招。 */
+    protected boolean blendsBackAfterAttack() {
+        return false;
+    }
+
     /**
      * 状态 → 动画名。{@link NpcState#IDLE} 不参与（它走 idle/walk/run 三选一，见 {@link #registerControllers}）。
      * <p>
@@ -237,6 +253,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return switch (state) {
             case FLYING -> this.flyAnimationName();
             case IDLE -> this.idleAnimationName();
+            case SIT -> "sit";
         };
     }
 
@@ -325,10 +342,52 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 .add(Attributes.MOVEMENT_SPEED, 0.3D)
                 // 飞行速度是**独立属性**：FlyingMoveControl.java:38 在空中读它，
                 // 而属性不存在会抛异常（与 ATTACK_DAMAGE 同一个坑）⇒ 必须显式 add。
-                // 0.6 的依据：本类**不重写 travel**，空中加速度 = 0.02 × FLYING_SPEED；
-                // 原版 Bee 用 0.6（Bee.java:544），Allay 用 0.1 但它自己重写了 travel 补偿
-                // （Allay.java:184 的 moveRelative(getSpeed())）。属一行可调。
+                // 原版飞行控制用此属性设置输入。水平加速度在 moveRelative 中独立调节。
                 .add(Attributes.FLYING_SPEED, 0.6D);
+    }
+
+    @Override
+    public void moveRelative(float amount, Vec3 relative) {
+        if (this.isFlying() && !this.isPassenger() && !this.onGround() && !this.isInWater() && !this.isInLava()) {
+            Vec3 before = this.getDeltaMovement();
+            super.moveRelative(amount, relative);
+            // 将原版已归一化的水平加速度提高至接近创造飞行，升降保持原来的加速度。
+            Vec3 acceleration = this.getDeltaMovement().subtract(before);
+            this.setDeltaMovement(before.add(acceleration.multiply(
+                    FLY_HORIZONTAL_ACCELERATION_FACTOR, 1.0D, FLY_HORIZONTAL_ACCELERATION_FACTOR)));
+            return;
+        }
+        super.moveRelative(amount, relative);
+    }
+
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new NpcGroundPathNavigation(this, level);
+    }
+
+    @Override
+    public void move(MoverType type, Vec3 movement) {
+        if (type != MoverType.SELF || this.moveTarget == null || this.level().isClientSide() || this.isPassenger()) {
+            super.move(type, movement);
+            return;
+        }
+        Vec3 from = this.position();
+        super.move(type, movement);
+        Vec3 to = this.position();
+        // 挡在墙上或卡在飞行高度时，不能用两端连线绕开原版的转角检查。
+        this.moveSample = from.equals(to) || this.horizontalCollision || (this.isFlying() && this.verticalCollision)
+                ? null : new MoveSample(from, to, this.tickCount, this.moveRevision);
+    }
+
+    /** 一段确实发生过的自主位移。直接传送和其他来源的位移不能代替它。 */
+    @Nullable
+    public Vec3 previousMovementPosition() {
+        MoveSample sample = this.moveSample;
+        if (sample == null || sample.revision() != this.moveRevision || this.isPassenger()
+                || this.tickCount - sample.tick() > 1 || !sample.to().equals(this.position())) {
+            return null;
+        }
+        return sample.from();
     }
 
     // ===================== 状态 =====================
@@ -389,6 +448,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final EntityDataAccessor<String> DATA_EMOTE =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> DATA_EMOTE_REVISION =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     /**
      * 移动指令的目标点；{@code null} = 没有移动指令。<b>地面与飞行共用同一套。</b>
@@ -433,6 +494,21 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /** 连续多少次重新寻路都没有更靠近目标。 */
     private int moveNoProgressCount;
 
+    public enum MoveResult { ACTIVE, ARRIVED, CANCELLED, FAILED }
+
+    private long moveRevision;
+    private MoveResult moveResult = MoveResult.CANCELLED;
+    private boolean routeMove;
+    private long routeRevision;
+
+    private record MoveSample(Vec3 from, Vec3 to, int tick, long revision) {}
+
+    @Nullable
+    private MoveSample moveSample;
+
+    /** 通关后按 {@code keep_after_finish=true} 保留的分身（持久化；离线到期分支据此不删）。 */
+    private boolean keptAfterFinish;
+
     /**
      * 进入飞行**之前**那个原版 {@code PathNavigation} 实例。
      * <b>非 {@code null} 即表示"当前处于飞行模式"</b>（{@link #switchState} 用它判断要不要先退出飞行）。
@@ -461,20 +537,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /** 到位判定（水平距离，格）。与寻路 {@code accuracy=1} 的口径一致。 */
     private static final double MOVE_ARRIVE_DISTANCE = 1.0D;
 
+    /** 路线的路点用方块坐标，允许脚底和目标高度相差两格。 */
+    public static final double ROUTE_WAYPOINT_Y_TOLERANCE = 2.0D;
+
     /**
      * 重新寻路的节流间隔（tick）。
      * <p>
-     * 20 = 每秒一次。取这个量级是因为：路走完会<b>立刻</b>续（见 {@link #tickMoveCommand()}），
-     * 这个间隔只是兜住"路径还在走但我已经偏离"的情况，不需要太频繁。
+     * 20 = 每秒最多失败重试一次。确实取得进展的短路径走完可立即续下一段。
      */
     private static final int MOVE_REPATH_INTERVAL = 20;
 
-    /**
-     * 连续多少次重新寻路都没更靠近目标就判定"不可达"并放弃。
-     * <p>
-     * 5 次 × 20 tick ≈ 5 秒。这是刻意的**有界失败**：目标点在虚空 / 墙里 / 无路可达时，
-     * 不能让 NPC 永远每 20 tick 白跑一次寻路。
-     */
+    /** 路线连续 5 次续路未取得进展时失败。单点指令沿用原有失败阈值。 */
     private static final int MOVE_MAX_NO_PROGRESS = 5;
 
     /**
@@ -482,6 +555,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 空中没有"贴地"这个约束，窄了会让 NPC 在目标点附近来回蹭。
      */
     private static final double FLY_ARRIVE_DISTANCE = 1.5D;
+    private static final double FLY_HORIZONTAL_ACCELERATION_FACTOR = 4.2D;
 
     /**
      * 飞行移动控制的转向速率（度/tick）。
@@ -492,6 +566,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     protected NpcEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
+        this.lookControl = new NpcLookControl(this);
         // 与下面两个覆写并存：让字段本身与保存出的 NBT 一致；语义由覆写保证。
         setInvulnerable(true);
         setPersistenceRequired();
@@ -509,6 +584,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 表情的默认值是空串 = 没有表情。它不落盘，但**必须**在这里定义：
         // 同步数据表是客户端读表情的唯一来源（见 DATA_EMOTE 的注释）。
         builder.define(DATA_EMOTE, "");
+        builder.define(DATA_EMOTE_REVISION, 0);
     }
 
     // ===================== 定义性语义 =====================
@@ -660,7 +736,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.goalSelector.addGoal(4, new NpcRouteGoal(this));
         // probability 给 1.0：默认的 0.02 会让它平均 2.5 秒才看你一眼。
         // lookTime 40~80 tick 一轮、到期立刻重启 ⇒ 实际是持续跟随。
-        this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, facePlayerDistance(), 1.0F));
+        this.goalSelector.addGoal(5, new NpcPlayerLookGoal(this, facePlayerDistance()));
     }
 
     /**
@@ -718,16 +794,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ 它会**直接覆盖当前移动目标**，不排队、不报错。要取消就用 {@link #stopMoving()}。
      */
     public void moveTo(Vec3 pos) {
-        if (this.level().isClientSide()) {
-            return;
-        }
-        // 2026-09-29（用户裁定）：**任何 move 指令都清表情**。
-        // 理由：表情会整层盖住状态动画，不清的话玩家分不清"指令到底生效没有"。
-        // ⚠️ 这一句**必须在下面的幂等判断之前** —— 于是"已是 idle 再下发 state idle"
-        // 同样会清表情（这正是用户要的语义）。
-        // 代价（已确认接受）：表情不再能跨状态存在，"坐着飞"这类组合不再可能。
-        this.clearEmote();
-        this.setMoveTarget(pos);
+        this.startMove(pos, false);
+    }
+
+    /** 路线与单点指令共用移动层，返回能归属到本次下发的结果标识。 */
+    public long moveAlongRoute(Vec3 pos) {
+        return this.startMove(pos, true);
     }
 
     /**
@@ -810,9 +882,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     public void swing(InteractionHand hand) {
         super.swing(hand);
         if (this.level().isClientSide()) {
-            // 客户端：点播攻击动画。**先预检** —— 资产里没有这条动画就不要触发：
-            // 否则 main 会让位、而这里没有能播的东西 ⇒ 该帧没有任何控制器写骨骼
-            // ⇒ GeckoLib 的复位分支把全部骨骼吸附到初始快照（详见 EmoteAnimationLookup 的注释）。
+            // 客户端按服务端的挥手事件点播。缺少攻击资源时保留基础姿态。
             if (EmoteAnimationLookup.find(this, this.attackAnimationName()) != null) {
                 this.cache.getManagerForId(this.getId()).tryTriggerAnimation(ATTACK_TRIGGER);
             }
@@ -828,8 +898,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /**
      * 当前表情动画名，<b>空串表示没有表情</b>。双端可读。
      * <p>
-     * 有值时，{@link #registerControllers} 里的 {@code emote} 控制器会接管全身动画，
-     * {@code main} 控制器主动让位 —— 这就是"表情覆盖状态动画"的实现方式。
+     * 有值时，主控制器优先选择有效的表情；表情结束后在同一控制器内切换回基础动作。
      * <p>
      * ⚠️ 表情<b>只覆盖动画</b>，不干预移动与攻击（设计 D2）：所以"边走边播 sit"会呈现
      * "坐着滑行"，这是明确接受的代价。
@@ -838,12 +907,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.entityData.get(DATA_EMOTE);
     }
 
+    /** 当前表情指令的序号。每次同名重播也会产生一个新序号。 */
+    public int emoteRevision() {
+        return this.entityData.get(DATA_EMOTE_REVISION);
+    }
+
     /**
      * 服务端：**最后一次**把表情设成当前值的时刻（{@code gameTime}，单位 tick）。
      * <p>
      * <b>它存在的唯一理由是"让重复申报幂等"。</b>一次性表情的长度由客户端申报
      * （见 {@code NpcEmoteDurationPayload}），而客户端在**每次重新追踪**时都会再申报一次
-     * （初始实体数据包也会触发它清瞬态、重新起表）。若用"现在 + 长度"算到期，
+     * （新追踪的实体实例会重新识别当前播放序号）。若用"现在 + 长度"算到期，
      * 玩家在末旁边来回走就会把清除时刻**无限推后 ⇒ 永远清不掉**。
      * 改用"设置时刻 + 长度"，同一轮申报的结果**恒等**。
      * <p>
@@ -873,45 +947,16 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *   <li>作废该实体的待清计划（{@link NpcEmoteExpiryHandler#cancel}）——
      *       换了表情就绝不能按旧计划把**新**表情清掉。</li>
      * </ol>
-     * 为什么"每次都要做"：下面那次 {@code force = true} 的语义就是"**再播一次**"，同名也不例外
-     * ⇒ 每一次调用都必须拿到新的到期时刻。
+     * 每次指令都递增播放序号，以便客户端区分同名重播。
      */
     public void setEmote(String animationName) {
         if (this.level().isClientSide()) {
             return;
         }
-        // ⚠️ 必须走三参 set（force = true）：两参版在"值没变"时会短路、**不发同步包**
-        // （SynchedEntityData.java:81：`if (force || ObjectUtils.notEqual(value, dataitem.getValue()))`）。
-        // 而"再播一次同一条一次性表情"（play attack → 播完 → 再 play attack，
-        // 甚至 play attack → play stop → play attack）**正是值没变**的情形 ——
-        // 不 force 的话客户端收不到通知，表现是**指令报成功、却什么都没发生**。
-        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName, true);
-
-        // ★ 与上面那次 set 配套：记时刻 + 作废旧计划。顺序无所谓，但两件都必须在这里做
-        //   （放在别处就会漏掉某条 setEmote 的调用路径）。详见本方法 javadoc。
+        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName);
+        this.entityData.set(DATA_EMOTE_REVISION, this.emoteRevision() + 1);
         this.emoteSetAt = this.level().getGameTime();
         NpcEmoteExpiryHandler.cancel(this);
-    }
-
-    /**
-     * 同步数据变化时，把表情的**客户端瞬态状态**清成"从没见过这条表情"。
-     * <p>
-     * 这是"再播一次同名表情"能生效的另一半：服务端用 {@code force = true} 强制发包后，
-     * 客户端会**无条件**收到通知（{@code SynchedEntityData.assignValues} 对每个条目都调本方法、
-     * 不比较新旧值）⇒ 下一个谓词帧就会重新走一遍"换名"分支、重新钉计时起点。
-     * <p>
-     * 在服务端被调用也无害 —— 这四个字段只在客户端的谓词里被读。
-     */
-    @Override
-    public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
-        super.onSyncedDataUpdated(accessor);
-        if (DATA_EMOTE.equals(accessor)) {
-            this.emoteSeen = "";
-            this.emoteDone = false;
-            this.emoteStartTick = 0;
-            // 也清"申报过"的记账：服务端每次 setEmote（含同名重播）都该让客户端重新申报一次长度。
-            this.emoteReported = "";
-        }
     }
 
     /** 清除表情（等价于 {@code setEmote("")}）。{@code play … stop} 与 {@code reset} 都走它。 */
@@ -922,11 +967,26 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     // ===================== 状态机 =====================
 
     /**
-     * 当前状态。<b>双端都可读</b> —— 值来自同步数据 {@link #DATA_STATE}，不是服务端独有字段。
-     * 这一点是刻意的：{@link #registerControllers} 的动画谓词在<b>客户端</b>读它。
+     * 当前有效状态。乘客关系由原版同步，基础移动模式由 {@link #DATA_STATE} 同步。
      */
     public NpcState state() {
+        Entity vehicle = this.getVehicle();
+        return vehicle != null && vehicle.shouldRiderSit() ? NpcState.SIT : this.movementState();
+    }
+
+    private NpcState movementState() {
         return NpcState.byId(this.entityData.get(DATA_STATE));
+    }
+
+    @Override
+    public boolean startRiding(Entity vehicle, boolean force) {
+        if (!super.startRiding(vehicle, force)) {
+            return false;
+        }
+        if (!this.level().isClientSide() && vehicle.shouldRiderSit()) {
+            this.clearEmote();
+        }
+        return true;
     }
 
     /** 是否处于飞行模式。便捷方法，等价于 {@code state() == NpcState.FLYING}。 */
@@ -948,11 +1008,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 若把 {@code setNoGravity(false)} 只放在 {@link #disableFlight()} 里，
      * 那么处于脱钩状态的 NPC 执行本方法会变成**静默的 no-op**，只有 {@code reset} 能救。
      * <p>
-     * {@code final}：这是不变式 `noGravity ⟺ state == FLYING` 的唯一入口，子类不许改写它。
+     * 重力和导航由基础移动模式控制，坐姿由载具关系派生。
      * 子类要定制状态的**表现**（动画名）请覆写 {@link #stateAnimationName(NpcState)}。
      */
     public final void setState(NpcState next) {
-        if (this.level().isClientSide()) {
+        if (this.level().isClientSide() || next == NpcState.SIT) {
             return;
         }
         // 2026-09-29（用户裁定）：**任何 state 指令都清表情**。
@@ -964,7 +1024,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (next != NpcState.FLYING) {
             this.setNoGravity(false);      // 先闭合不变式，再做幂等判断
         }
-        if (next == this.state()) {
+        if (next == this.movementState()) {
             return;
         }
         this.entityData.set(DATA_STATE, next.id());
@@ -988,6 +1048,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * <b>表情会被状态切换清掉</b>（2026-09-29 用户裁定：`state`/`move`/`attack`/`reset` 都清表情）。
      */
     private void switchState(NpcState next) {
+        if ((this.groundNavigation != null) != (next == NpcState.FLYING)
+                && this.moveResult == MoveResult.ARRIVED) {
+            // An unconsumed result belongs to the old mode's arrival metric.
+            this.moveResult = MoveResult.CANCELLED;
+        }
         // ① 无条件收掉"飞行"的副作用。判据是"暂存里还留着原导航"，
         //    而不是读 state()（此刻 entityData 已经是新状态了）。
         if (this.groundNavigation != null) {
@@ -1044,10 +1109,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 先把原导航暂存起来，关飞行时原样换回（理由见 groundNavigation 的注释）。
         // 移动控制**不暂存** —— 它没有值得保留的状态，且换回一个可能停在旧 MOVE_TO 上的实例
         // 会带来"状态切走了它还在往旧目标挪"的问题，见 disableFlight()。
+        this.stopOwnMotion();
+        this.resetMoveProgress();
         this.groundNavigation = this.navigation;
 
         this.moveControl = new FlyingMoveControl(this, FLY_MAX_TURN, true);
-        final FlyingPathNavigation flying = new FlyingPathNavigation(this, this.level());
+        final FlyingPathNavigation flying = new NpcFlyingPathNavigation(this, this.level());
         // 三个开关照原版飞生物（Bee.java:565-567 / Allay.java:159-161）：
         // 站桩 NPC 不该开门、不该"浮在液体上"，但要能穿门（否则室内飞不动）。
         flying.setCanOpenDoors(false);
@@ -1091,12 +1158,15 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 同理，换回的那个地面导航也要 {@code stop()} 一次 ——
      * 它在被换下时可能还留着起飞前的旧路径，不清掉的话 NPC 一落地就接着走那条旧路。
      * <p>
-     * 另外 {@link #clearMotionCommands()} 现在会走 {@link Mob#stopInPlace()}，
+     * 另外 {@link #clearMotionCommands()} 会清理 NPC 自身的移动输入，
      * 那一句清掉的是**实体的输入字段**（{@code xxa}/{@code yya}/{@code speed}），
      * 与这里换对象是两件事、缺一不可 —— 详见该方法的 javadoc。
      */
     private void disableFlight() {
-        this.clearMotionCommands();      // moveTarget=null + 清冷却 + stopInPlace（含清输入字段）
+        // 只清"输入字段 + 寻路"，**保留 moveTarget**：状态切换承诺的是"移动指令保留、按新模式重新执行"
+        // （见 NpcState 的类注释）。若连目标一起清掉，飞行中下的 move 会在落地后凭空消失。
+        this.stopOwnMotion();            // 清 xxa / yya / speed（含 zza），但不碰 moveTarget
+        this.resetMoveProgress();
         this.setNoGravity(false);
 
         this.moveControl = new MoveControl(this);
@@ -1137,7 +1207,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // （原先漏了；现由探针 S2 的 B12 守着，防止再漏。）
         this.clearEmote();
         this.setState(NpcState.IDLE);
-        this.getNavigation().stop();
+        this.navigation.stop();
         this.setNoGravity(false);
     }
 
@@ -1191,6 +1261,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.level().isClientSide()) {
             return;
         }
+        this.stopRouteMove(this.moveRevision);
+        ++this.routeRevision;
         this.routeName = id;
         this.routeIndex = 0;
     }
@@ -1203,11 +1275,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * {@link #resetToDefault()} 清。
      */
     public void clearRoute() {
-        if (this.level().isClientSide()) {
-            return;
-        }
-        this.routeName = null;
-        this.routeIndex = 0;
+        this.setRoute(null);
     }
 
     /** 推进到下一个路点；到终点后下标停在 {@code size}（"已完成"由下标越界表达，不另设标记）。 */
@@ -1218,26 +1286,40 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
     }
 
-    /** 登记移动目标，并让下一次 {@code customServerAiStep} 立刻寻路。 */
-    private void setMoveTarget(Vec3 pos) {
+    private long startMove(Vec3 pos, boolean route) {
+        if (this.level().isClientSide()) {
+            return 0L;
+        }
+        this.clearEmote();
+        this.stopOwnMotion();
+        ++this.moveRevision;
+        this.moveResult = MoveResult.ACTIVE;
+        this.routeMove = route;
         this.moveTarget = pos;
+        this.resetMoveProgress();
+        return this.moveRevision;
+    }
+
+    private void resetMoveProgress() {
         this.moveRepathCooldown = 0;
         this.moveBestDistSqr = Double.MAX_VALUE;
         this.moveNoProgressCount = 0;
+        this.moveSample = null;
     }
 
-    /**
-     * 当前的移动目标；没有目标时为 {@code null}。
-     * <p>
-     * 存在的原因：{@link com.zonlong.beloong.entity.ai.NpcRouteGoal} 必须能判断
-     * "<b>目标还在不在</b>" —— 因为<b>好几个地方</b>都会清掉它：到位判定、
-     * {@link #clearMotionCommands()}（{@code stop}/{@code attack}）、以及
-     * {@link #tickMoveCommand()} 里那条"连续 {@code MOVE_MAX_NO_PROGRESS} 次续路都更不靠近 ⇒ 放弃"
-     * 的有界失败。<b>2026-09-30 实机 bug 就是最后那条造成的</b>（见 {@code NpcRouteGoal} 的类注释）。
-     */
-    @Nullable
-    public Vec3 moveTarget() {
-        return this.moveTarget;
+    public MoveResult moveResult(long revision) {
+        return revision == this.moveRevision ? this.moveResult : MoveResult.CANCELLED;
+    }
+
+    /** 路线被抢占或挂起时，不能顺带清掉之后收到的单点移动。 */
+    public void stopRouteMove(long revision) {
+        if (revision == this.moveRevision && this.routeMove && this.moveResult == MoveResult.ACTIVE) {
+            this.stopMoving();
+        }
+    }
+
+    public long routeRevision() {
+        return this.routeRevision;
     }
 
     /**
@@ -1299,9 +1381,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ 它与 {@link #visibleTo} <b>刻意不同</b>：调试视角只改"看得见"，<b>不改"能交互"</b>
      * （用户 2026-10-14 的 D9 裁定）。规则：
      * <ul>
-     *   <li><b>无主</b>：只有**没有剧情声明**的公共 NPC（地黄龙等）可对话；
-     *       有剧情声明的<b>公共锚点永不</b>可对话 —— 它只是"私有分身生成的位置模板"（设计 D8）。</li>
-     *   <li><b>有主</b>：只有主人本人可对话（别人的私有分身一律拒绝）。</li>
+     *   <li><b>无主</b>：没有剧情声明的公共 NPC 可以对话。剧情锚点的右键重开单独受理。</li>
+     *   <li><b>有主</b>：已结束开场准备的分身可与主人对话。</li>
      * </ul>
      * <p>
      * ⚠️ 2026-10-14 修：原实现只在右键路径拒绝"非本人私有分身"，于是**开启调试视角后可以右键
@@ -1311,7 +1392,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.owner == null) {
             return NpcStoryLoader.INSTANCE.get(this.getType()) == null;
         }
-        return player.getUUID().equals(this.owner);
+        return player.getUUID().equals(this.owner) && !NpcPrologueHandler.isPreparing(this);
     }
 
     /**
@@ -1328,9 +1409,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *       玩家只看到锚点，分身随后由对账器删掉）。
      *       ⚠️ 后者是 {@code keep_after_finish=false} 的观感面：通关后分身即将被回收，
      *       此刻起就让玩家看到**公共锚点**（它就在剧情结尾把 NPC 送回去的位置上）⇒ 观感连续。</li>
-     *   <li><b>无主人</b>（公共锚点）：本类型没有剧情声明 ⇒ 恒可见
-     *       —— 地黄龙等既有 NPC 行为一字不变；有声明 ⇒ 对"尚未获得起点进度"或
-     *       "已完成且要回收"的玩家可见。</li>
+     *   <li><b>无主人</b>：普通 NPC 恒可见。剧情锚点对正在等待重开的玩家可见。</li>
      * </ul>
      * 判定只依赖实体自身的归属 + 该玩家的进度 ⇒ O(1)，不需要任何实体搜索。
      * <p>
@@ -1361,18 +1440,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
             // ⚠️ && 的短路是有意的：没开始过的玩家连"是否已完成"都不必查
             // （少一次进度查询，也少一条懒建的空进度记录）。
-            return NpcDialogueStage.isEarned(player, story.startAdvancement())
-                    && !finishedAndReaped(player, story);
+            return NpcPrologueHandler.isPreparing(this)
+                    || (NpcDialogueStage.isEarned(player, story.startAdvancement())
+                    && !finishedAndReaped(player, story));
         }
-        // 无主人：公共锚点。
-        // ⚠️ 2026-10-14（设计 D8）起，**有剧情声明的锚点永不显示给任何玩家** ——
-        // 它只作为"私有分身生成的位置模板"（{@code NpcStoryHandler#ensureDouble} 拿它的坐标与朝向），
-        // 以及调试视角下的校对对象。玩家该看到的永远是自己那只分身。
-        // 没有剧情声明的 NPC（地黄龙等）**保持恒可见** —— 既有行为一字不变。
-        if (story == null) {
-            return true;
-        }
-        return false;
+        // 公共锚点同时是该剧情超时后的重开入口。
+        return story == null || NpcPrologueHandler.canSeeRetryAnchor(player, this, story);
     }
 
     /**
@@ -1420,6 +1493,19 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.expireAt > 0L && this.expireAt != Long.MAX_VALUE && now > this.expireAt;
     }
 
+    /** 通关且 {@code keep_after_finish=true} 的分身：离线到期分支不删它。 */
+    public boolean keptAfterFinish() {
+        return this.keptAfterFinish;
+    }
+
+    /** 打/清"通关保留"标记。**只在服务端生效**（与 {@link #setLease} 同构）。 */
+    public void setKeptAfterFinish(boolean kept) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.keptAfterFinish = kept;
+    }
+
 
     /**
      * 状态落盘用的 NBT 键。
@@ -1462,6 +1548,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final String EXPIRE_AT_NBT_KEY = "BeloongExpireAt";
 
+    /** 通关保留标记（见 {@link #keptAfterFinish}）；只在私有分身上写。 */
+    private static final String KEPT_AFTER_FINISH_NBT_KEY = "BeloongKeptAfterFinish";
+
     /**
      * 状态落盘。
      * <p>
@@ -1474,7 +1563,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Override
     public void addAdditionalSaveData(CompoundTag compound) {
         super.addAdditionalSaveData(compound);
-        compound.putString(STATE_NBT_KEY, this.state().getSerializedName());
+        compound.putString(STATE_NBT_KEY, this.movementState().getSerializedName());
         // 有路线才写这两个键：没路线的 NPC 存档里不该出现它们（旧存档读到的就是"空" ⇒ 无路线 ✓）。
         if (this.routeName != null) {
             compound.putString(ROUTE_NBT_KEY, this.routeName.toString());
@@ -1485,6 +1574,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             compound.putUUID(OWNER_NBT_KEY, this.owner);
             compound.putLong(BORN_AT_NBT_KEY, this.bornAt);
             compound.putLong(EXPIRE_AT_NBT_KEY, this.expireAt);
+            compound.putBoolean(KEPT_AFTER_FINISH_NBT_KEY, this.keptAfterFinish);
         }
     }
 
@@ -1520,6 +1610,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 租约同理向后兼容：旧存档没有这几个键 ⇒ getLong 返回 0 ⇒ 无租约（不会被误判成已过期）。
         this.bornAt = compound.getLong(BORN_AT_NBT_KEY);
         this.expireAt = compound.getLong(EXPIRE_AT_NBT_KEY);
+        this.keptAfterFinish = compound.getBoolean(KEPT_AFTER_FINISH_NBT_KEY);
         // 下标 clamp：路线数据是**热的**（/reload 可改），两次加载之间它可能变短。
         // 此刻若该路线已加载 ⇒ 直接 clamp 并提示；尚未加载 ⇒ 原样保留，等它可用时
         // routeFinished() 会按"越界即已完成"处理（坏数据不崩）。
@@ -1538,7 +1629,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 不再有冲刺复位：奔跑已取消（用户裁定"不要额外的奔跑状态"），
      * 速度差异改由原版进度/效果经移速属性体现。
      *
-     * <h4>⚠️ 为什么必须用 {@link Mob#stopInPlace()} 而不是裸的 {@code getNavigation().stop()}</h4>
+     * <h4>为什么停导航时还要清移动输入</h4>
      * <b>这是 2026-09-27 一个实机 bug 的修复，不要改回去。</b>
      * 现象：NPC 飞行中收到 {@code move}、正在寻路时执行 {@code state … idle}，
      * 落地后**站在地上一一直跳**，而且**退出重进就恢复正常**。
@@ -1550,9 +1641,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *       （{@code MoveControl.java:117-118} 的 {@code } else { this.mob.setZza(0.0F); }}）；</li>
      *   <li>每 tick 衰减的只有 {@code xxa} 与 {@code zza}，**{@code yya} 不在其中**
      *       （{@code LivingEntity.java:2806-2807}）；</li>
-     *   <li>全仓唯一清 {@code yya} 的地方，除了飞行那个控制对象**自己的** WAIT 分支
-     *       （{@code FlyingMoveControl.java:53}，而我们正要把它丢掉），就只有
-     *       {@link Mob#stopInPlace()}（{@code Mob.java:562-567}）。</li>
+     *   <li>飞行控制器的 WAIT 分支会清 {@code yya}，但切换模式时会先换掉控制器。
+     *       因此退出飞行时要主动清实体上的输入。</li>
      * </ul>
      * ⇒ 不清理的话，实体每 tick 都被加一个向上的输入 ⇒ 离地、被重力拉回、再推上去 ⇒ **一直跳**。
      * 而 {@code yya} 与 {@code speed} 都是**瞬态字段**，所以重登即恢复 —— 极易被误判成
@@ -1562,19 +1652,37 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * {@code getFrictionInfluencedSpeed} = {@code getSpeed() × 0.216/f³}
      * （{@code LivingEntity.java:2428-2429}），而 {@code FlyingMoveControl} 把它写过
      * （{@code setSpeed}；{@code Mob.java:557-560} 会连带写 {@code zza}）⇒ 不归零会**放大**上面那个推力；
-     * 另外 {@code stopInPlace()} 的名字与语义本就与"停止移动"完全一致。
-     * <p>
-     * 放在这里而不是只放在 {@link #disableFlight()} 里：本方法是**所有**"取消移动"路径的
-     * 唯一出口（{@code stop} / {@code attack} / 离开飞行），修一处即全覆盖。
+     * 取消、到达与切换模式都使用同一套清输入的逻辑。切换模式保留目标。
      */
     private void clearMotionCommands() {
+        this.finishMove(MoveResult.CANCELLED);
+    }
+
+    private void finishMove(MoveResult result) {
         this.moveTarget = null;
-        this.moveRepathCooldown = 0;
-        this.stopInPlace();      // 原版：停导航 + 清 xxa / yya / speed(连带 zza)
+        this.moveResult = result;
+        this.resetMoveProgress();
+        this.stopOwnMotion();
+        if (result == MoveResult.ARRIVED) {
+            // Keep gravity/vertical momentum for ground movement. A flying NPC should hover at its stopping point.
+            this.setDeltaMovement(0.0D, this.isFlying() ? 0.0D : this.getDeltaMovement().y, 0.0D);
+        }
+    }
+
+    private void stopOwnMotion() {
+        // Mob.stopInPlace() follows getNavigation(), which can return a controlled vehicle's navigation.
+        this.navigation.stop();
+        this.setXxa(0.0F);
+        this.setYya(0.0F);
+        this.setSpeed(0.0F);
+        if (this.moveControl.hasWanted()) {
+            // The controller still runs after customServerAiStep, even if navigation just stopped.
+            this.moveControl.setWantedPosition(this.getX(), this.getY(), this.getZ(), 0.0D);
+        }
     }
 
     /**
-     * 移动指令的持续续路 —— <b>这是 walk / {@link #flyTo} 能真正抵达远距离目标点的关键</b>。
+     * 地面和飞行的单点指令与数据路线复用这里的续路。
      * <p>
      * 地面与飞行<b>共用这一套</b>，而且**必须**共用：{@code FlyingPathNavigation} 同样继承
      * {@code PathNavigation}，下面那条距离上限在飞行上会**一模一样**地复现。
@@ -1610,14 +1718,22 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * （新契约下 {@code stopAttacking()} **不再**停寻路：攻击轴与移动轴是正交的。）
      */
     private void tickMoveCommand() {
+        if (this.isPassenger()) {
+            // 只暂停自身寻路，保留移动目标，避免操作载具可能持有的导航。
+            this.navigation.stop();
+            this.resetMoveProgress();
+            return;
+        }
         if (this.moveTarget == null) {
+            return;
+        }
+        if (this.navigation instanceof NpcGroundPathNavigation ground && !ground.canPlanMovement()) {
             return;
         }
 
         // 到位判定的口径**按状态分叉**：
-        //  · 地面：只看水平。因为寻路会把 Y 规整到可站立面
-        //    （GroundPathNavigation#createPath:54-84 会找地面或抬到方块上方），
-        //    拿 Y 参与比较只会因为落差错判。
+        //  · 地面单点指令：只看水平。原版地面导航会把 Y 规整到可站立面。
+        //  · 地面路线：允许正常脚底落差，但不能把高空路点正下方算作到位。
         //  · 空中：必须三维。FlyingPathNavigation **没有**那套吸附
         //    （它不覆写 createPath(BlockPos)），Y 本身就是目标的一部分 ——
         //    "起飞"这件事就是靠 Y 完成的。
@@ -1625,38 +1741,70 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         final double dy = this.moveTarget.y - this.getY();
         final double dz = this.moveTarget.z - this.getZ();
         final boolean flying = this.isFlying();
-        final double distSqr = flying ? dx * dx + dy * dy + dz * dz : dx * dx + dz * dz;
+        final double horizontalDistSqr = dx * dx + dz * dz;
+        final double arrivalDistSqr = flying ? horizontalDistSqr + dy * dy : horizontalDistSqr;
         final double arriveDistance = flying ? FLY_ARRIVE_DISTANCE : MOVE_ARRIVE_DISTANCE;
+        final boolean heightReached = flying || !this.routeMove || Math.abs(dy) <= ROUTE_WAYPOINT_Y_TOLERANCE;
 
-        if (distSqr <= arriveDistance * arriveDistance) {
-            this.moveTarget = null;
-            this.getNavigation().stop();
+        if (heightReached && (arrivalDistSqr <= arriveDistance * arriveDistance
+                || this.passedMoveTarget(flying, arriveDistance))) {
+            this.finishMove(MoveResult.ARRIVED);
             return;
         }
 
         if (this.moveRepathCooldown > 0) {
             --this.moveRepathCooldown;
         }
-        // 两个续路时机：路径已经走完（含被 nav.stop() 抹掉），或节流到期
-        if (this.moveRepathCooldown > 0 && !this.getNavigation().isDone()) {
+        // 让原版跟完整条路径。突然丢路或规划失败必须遵守冷却，已走完并缩短距离的短路径可立即接续。
+        if (!this.navigation.isDone()) {
+            return;
+        }
+        Path finishedPath = this.navigation.getPath();
+        // 路线的爬升也算进展，即使水平距离暂时没有变小。
+        double remainingDistSqr = this.routeMove ? horizontalDistSqr + dy * dy : arrivalDistSqr;
+        boolean improved = remainingDistSqr < this.moveBestDistSqr - 1.0E-4D;
+        if (this.moveRepathCooldown > 0 && (finishedPath == null || !improved)) {
             return;
         }
 
-        // 有界失败：连续若干次续路都没有更靠近目标 ⇒ 判定不可达，放弃
-        if (distSqr < this.moveBestDistSqr - 1.0E-4D) {
-            this.moveBestDistSqr = distSqr;
+        int failureLimit = this.routeMove ? MOVE_MAX_NO_PROGRESS : MOVE_MAX_NO_PROGRESS + 1;
+        if (improved) {
+            this.moveBestDistSqr = remainingDistSqr;
             this.moveNoProgressCount = 0;
-        } else if (++this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
-            BeLoongCore.LOGGER.debug(
-                    "[BeLoong] npc move target unreachable, giving up at {} for {}",
-                    this.blockPosition(), this.moveTarget);
-            this.moveTarget = null;
-            this.getNavigation().stop();
+        } else if (++this.moveNoProgressCount >= failureLimit) {
+            if (!this.routeMove) {
+                BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
+                        this.blockPosition(), this.moveTarget);
+            }
+            this.finishMove(MoveResult.FAILED);
             return;
         }
 
         this.moveRepathCooldown = MOVE_REPATH_INTERVAL;
-        this.getNavigation().moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D);
+        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D)) {
+            this.navigation.stop();
+        }
+    }
+
+    /** 最终目标的地面/飞行半径不变。也接受一个真实位移横穿该范围的情形。 */
+    private boolean passedMoveTarget(boolean flying, double radius) {
+        Vec3 from = this.previousMovementPosition();
+        if (from == null) {
+            return false;
+        }
+        Vec3 delta = this.position().subtract(from);
+        Vec3 offset = this.moveTarget.subtract(from);
+        if (!flying) {
+            delta = delta.multiply(1.0D, 0.0D, 1.0D);
+            offset = offset.multiply(1.0D, 0.0D, 1.0D);
+        }
+        double lengthSquared = delta.lengthSqr();
+        if (lengthSquared == 0.0D) {
+            return false;
+        }
+        double projection = offset.dot(delta) / lengthSquared;
+        return projection > 0.0D && projection < 1.0D
+                && offset.subtract(delta.scale(projection)).lengthSqr() <= radius * radius;
     }
 
     /** 供 {@link NpcAttackGoal} 查询是否被下令攻击。 */
@@ -1672,60 +1820,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
-    // ===================== 表情的客户端瞬态状态（不同步、不落盘）=====================
-    // 这四个字段只被 emote 控制器在**客户端**读写，因此不进同步数据、也不进存档。
-    // 服务端只知道 DATA_EMOTE（那个名字），"播完了没有"只有客户端能判断
-    // —— 因为"这支动画有多长、是不是循环动画"都是**资产数据**（见 EmoteAnimationLookup）。
-
-    /**
-     * 攻击动画的**点播键** —— 只是 GeckoLib 里查表用的键，与动画**名字**无关
-     * （动画名由 {@link #attackAnimationName()} 给，默认 {@code "attack"}）。
-     */
+    /** 攻击动画的 GeckoLib 点播键。 */
     private static final String ATTACK_TRIGGER = "swing";
 
-    /** 上一次看到的 {@link #emote()} 值，用来检测"换了一条表情"。 */
-    private String emoteSeen = "";
-
-    /** 一次性表情是否已播完。置真后 {@code main} 控制器重新接管，表现即"回落到状态动画"。 */
+    // 客户端瞬态。一个播放序号只开始、申报一次。
+    private int observedEmoteRevision = -1;
+    private int emoteStartTick;
+    private boolean emoteReported;
     private boolean emoteDone;
 
-    /** 一次性表情的**计时起点**（单位 tick，取自 {@link #tickCount}）。 */
-    private int emoteStartTick;
-
     /**
-     * 已经向服务端**申报过长度**的那条表情名（空串 = 还没申报）。
-     * <p>
-     * 存在的唯一理由：{@code emote} 控制器谓词**每帧**都跑，而"申报长度"是**起表时做一次**的动作
-     * —— 没有这条守卫就会每秒发 60 个包。
-     * <p>
-     * 随 {@link #onSyncedDataUpdated} 一起被清 ⇒ 服务端每次 {@code setEmote}（含同名重播）
-     * 与每次**重新追踪**都会让本客户端重新申报一次；重复申报由服务端按
-     * {@code emoteSetAt + 长度} 幂等吸收（见 {@code NpcEmoteDurationPayload} 的类注释）。
-     */
-    private String emoteReported = "";
-
-    /**
-     * 主控制器：**按状态**选动画 —— 非待机状态播该状态那一条；待机时才走 idle/walk/run 三选一。
-     * <p>
-     * <b>{@code RawAnimation} 刻意在这里构建而不在构造函数里</b>：动画名来自**可覆写**方法
-     * （{@link #idleAnimationName()} / {@link #stateAnimationName(NpcState)}），
-     * 构造函数里调虚方法会踩"子类字段尚未初始化"的经典坑。
-     * 而 {@code registerControllers} 由 {@code AnimatableManager} **惰性**调用，那时子类早已构造完。
-     * <p>
-     * <b>为什么非待机状态要"整体替换"而不是"叠一层"</b>：横向飞行会让 {@code walkAnimation} 非零
-     * （{@code LivingEntity.java:2373-2376}：{@code includeHeight} 只决定是否把 Y 位移算进去，
-     * X/Z 照算）⇒ GeckoLib 的 {@code isMoving()} 会为真 ⇒ 不拦住的话腿会在空中走路。
-     * 改成状态分支后，这一条**不再是一条特判**，而是"非待机状态不走那一套"的自然结果。
-     * <p>
-     * <b>「跑」不是一种状态，而是「有额外移速加成」的表现</b>（用户裁定）：
-     * 判据是 {@code getAttributeValue(MOVEMENT_SPEED) > getAttributeBaseValue(MOVEMENT_SPEED)}
-     * —— 迅捷效果就是往这个属性挂修饰符（{@code MobEffect#addAttributeModifiers:166-174}），
-     * 属性值又会同步给客户端（{@code ClientboundUpdateAttributesPacket}），
-     * 因此**效果一生效自动切 run、一结束自动回 walk**，不需要状态机、也不需要网络包。
-     * 口径是"**任何**额外移动加成"（迅捷 / 信标 / 食物 / 其它模组的 modifier 都算），不只迅捷。
-     * <p>
-     * 移动判据用 GeckoLib 的 {@code isMoving()}（横向速度 ≥ 0.015/tick 且 {@code walkAnimation} 在动）。
-     * 它要求实体**真的在位移** —— 所以"原地转身/扭头"不算移动，仍播 idle。
+     * 主控制器在表情与基础姿态之间切换。攻击控制器最后求值，覆盖挥击涉及的骨骼。
      */
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
@@ -1741,24 +1846,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
         }
 
-        // ⚠️⚠️ 下面两个 add 的**顺序是承重结构，不要调换** ⚠️⚠️
-        // GeckoLib 按**注册顺序**遍历控制器（AnimationProcessor.java:80；保序表见
-        // AnimatableManager.java:202-208），而每个控制器对骨骼是**直接赋值**、不是累加
-        // （AnimationProcessor.java:107-131）⇒ 同一骨骼上**最后写入者覆盖前者**。
-        // "表情覆盖状态动画"因此由两件事**共同**实现：emote 注册在**后** + main 主动让位。
-        // 若把 emote 挪到前面，表现是「play 没反应」——表情会被状态动画盖掉。
         controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), state -> {
             NpcEntity npc = state.getAnimatable();
-            if (npc.hasActiveEmote()) {
-                // 让位：本控制器这一帧不写任何骨骼，全身交给 emote 控制器。
-                // 表情清空/播完后这里不再命中 ⇒ 下一帧自动重选 idle/fly
-                // —— **没有任何"恢复原动画"的代码**，这是刻意的（见设计文档 §2.3）。
-                state.getController().stop();
-                return PlayState.STOP;
+            RawAnimation emote = npc.activeEmoteAnimation(state.getController());
+            if (emote != null) {
+                return state.setAndContinue(emote);
             }
+
+            // 同一帧直接选回基础姿态，表情到期、停止或缺失时都不留空档。
+            state.getController().transitionLength(npc.animationTransitionTicks());
             RawAnimation posed = posedAnimations.get(npc.state());
             if (posed != null) {
-                return state.setAndContinue(posed);      // 非待机：整体替换，不进下面那套
+                return state.setAndContinue(posed);
             }
             if (!state.isMoving()) {
                 return state.setAndContinue(idle);
@@ -1768,110 +1867,77 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return state.setAndContinue(speedBoosted ? run : walk);
         }));
 
-        // 表情控制器（顺序警告见上）。全部判断都在客户端做，因为动画名/长度/loop 类型都是资产数据。
-        controllers.add(new AnimationController<>(this, "emote", this.animationTransitionTicks(), state -> {
-            NpcEntity npc = state.getAnimatable();
-            String name = npc.emote();
-            if (name.isEmpty() || npc.emoteDone) {
-                // 顺手清掉 emoteSeen：万一同步通知因故没到（force 发包这条链路我们只有静态依据），
-                // 下次 play 同名时这里仍能凭"名字 != emoteSeen"重新起表。
-                npc.emoteSeen = "";
-                state.getController().forceAnimationReset();
-                return PlayState.STOP;
-            }
-            if (!name.equals(npc.emoteSeen)) {
-                // 换了一条表情：重置本地状态，并把计时起点钉在**当前 tick**上。
-                npc.emoteSeen = name;
-                npc.emoteDone = false;
-                npc.emoteStartTick = npc.tickCount;
-            }
-            Animation animation = EmoteAnimationLookup.find(npc, name);
-            if (animation == null) {
-                // 资产里没有这条动画（或名字拼错）：静默不播（设计 D4）。
-                // **不做负缓存** —— 下一帧还会再查，于是 F3+T 重载资源后能自愈。
-                return PlayState.STOP;
-            }
-
-            // ★ 一次性表情 ⇒ 把"长度"申报给服务端（服务端据此到期把 DATA_EMOTE 清回 ""）。
-            //   位置有讲究（详见 NpcEmoteDurationPayload 的类注释）：
-            //     ① 必须在 find **成功之后** —— 只有查到资产才知道"是不是一次性""多长"；
-            //        放在它之前的话，资源未加载时会**静默永不申报**；
-            //     ② LOOP 姿态**根本不申报** ⇒ sit / dance 永远不会被清除（刻意保护"它坐在那里"）。
-            //   emoteReported 守卫是必须的：本谓词**每帧**都跑，没有它就会每秒发 60 个包。
-            if (animation.loopType() != Animation.LoopType.LOOP && !name.equals(npc.emoteReported)) {
-                // ⚠️ length() 返回的是 **double**（单位 tick，= animation_length × 20d，见上面那句的说明），
-                //    而载荷要 int。用 ceil 而不是强转/round：控制器判定"播完"用的是
-                //    `tickCount - emoteStartTick >= animation.length()` ⇒ **实际播放时长正是 ceil(length)**
-                //    （120.4 会在第 121 tick 才停）⇒ 这样服务端的到期时刻与客户端真正停下的那一 tick 对齐。
-                //    ⚠️ 两个长度边界（length() 为 0 或 Double.MAX_VALUE 哨兵）见
-                //       NpcEmoteDurationPayload 的类注释 —— 当前 15 条资产全带 animation_length ⇒ 不可达。
-                int ticks = (int) Math.ceil(animation.length());
-                // ⚠️ 这里是**渲染路径**，异常冒出去会一路到渲染循环 ⇒ 必须自己接住。
-                //    **刻意不重试**：本谓词每帧都跑，重试会把日志刷成每秒 60 条。
-                //    申报是 best-effort —— 失败只是退化成"修复前的行为"（这条一次性表情
-                //    仍会在重新追踪时重播一次），不会有更糟的后果，所以一条 WARN 足够定位。
-                try {
-                    PacketDistributor.sendToServer(new NpcEmoteDurationPayload(npc.getId(), name, ticks));
-                } catch (Throwable t) {
-                    BeLoongCore.LOGGER.warn(
-                            "[BeLoong] failed to report the duration of emote '{}' on {}: {}",
-                            name, npc.getType(), t.toString());
-                }
-                // 无论成败都记账 ⇒ 同一条表情只申报一次（不重试、不刷屏）。
-                npc.emoteReported = name;
-            }
-
-            if (animation.loopType() == Animation.LoopType.LOOP) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop(name));
-            }
-            // 非循环（play_once / hold_on_last_frame / 自定义）⇒ 一次性：
-            // 播满"动画自身长度"就本地收工，回落到状态动画。
-            // ⚠️ 判据必须用**自记的 tick 计时**，绝不能用 state.getAnimationTick()：
-            //    后者是**全局动画时钟**（GeoModel.java:217 赋的是 this.animTime），
-            //    拿它去比长度会立刻判成"播完"。
-            // 长度单位是 tick（BakedAnimationsAdapter.java:59：animation_length * 20d）。
-            if (npc.tickCount - npc.emoteStartTick >= animation.length()) {
-                // ⚠️ 收工：**照常写这一帧的骨骼**，不要 return STOP！
-                // 理由：main 注册在前，本帧已经跑过（那时 emoteDone 还是 false ⇒ 它让位了）。
-                // 若这里也 STOP，则该帧**没有任何控制器写骨骼** ⇒ GeckoLib 的复位分支会把
-                // 全部骨骼吸附到初始快照（AnimationProcessor.java:174-176，配合 :217,236-237
-                // 每帧清标记 ⇒ percentageReset = 1）⇒ 表现为"收工瞬间整具模型闪一下"。
-                // 照常 setAndContinue 就没有这个空档，下一帧 main 自然接管。
-                npc.emoteDone = true;
-                return state.setAndContinue(RawAnimation.begin().thenPlay(name));
-            }
-            return state.setAndContinue(RawAnimation.begin().thenPlay(name));
-        }));
-
-        // 攻击控制器：**注册在最后** ⇒ 最后写骨骼 ⇒ **攻击动画优先于表情**（用户裁定）。
-        // 它不承载任何状态：谓词恒返回 STOP，只播由 swing() 点播的那一条；
-        // 而 tryTriggerAnimation 会把 STOPPED 的控制器重新拉起
-        // （AnimationController.java:402-406），所以"恒 STOP"不会妨碍点播。
-        controllers.add(new AnimationController<>(this, "attack", this.animationTransitionTicks(),
-                        state -> PlayState.STOP)
-                .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
+        // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
+        if (this.level().isClientSide() && this.blendsBackAfterAttack()) {
+            controllers.add(this.createBlendedAttackController());
+        } else {
+            controllers.add(new AnimationController<>(this, "attack", this.animationTransitionTicks(),
+                            state -> PlayState.STOP)
+                    .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
+        }
     }
 
-    /**
-     * 是否有"正在生效"的表情 —— {@code main} 控制器据此让位（顺序理由见 {@link #registerControllers}）。
-     * <p>
-     * 判据里带 {@link #emoteDone}：一次性表情播完后就不该再压着状态动画，否则
-     * {@code main} 会一直让位、而 {@code emote} 又返回 STOP，两边都不写骨骼。
-     */
-    private boolean hasActiveEmote() {
+    @OnlyIn(Dist.CLIENT)
+    private AnimationController<NpcEntity> createBlendedAttackController() {
+        return new NpcAttackAnimationController(this, ATTACK_TRIGGER, this.attackAnimationName());
+    }
+
+    @Nullable
+    private RawAnimation activeEmoteAnimation(AnimationController<NpcEntity> controller) {
         String name = this.emote();
-        if (name.isEmpty() || this.emoteDone) {
-            return false;
+        int revision = this.emoteRevision();
+        boolean replay = revision != this.observedEmoteRevision;
+        if (name.isEmpty() || (!replay && this.emoteDone)) {
+            return null;
         }
-        // ⚠️ **还必须查得到这条动画**，否则会出现"两个控制器一起返回 STOP"的帧：
-        // main 让位了、emote 又因为查不到而 STOP ⇒ **没有任何控制器写骨骼** ⇒
-        // GeckoLib 的复位分支把全部骨骼吸附到初始快照（AnimationProcessor.java:174-176；
-        // 标记每帧被清、lastResetRotationTick 陈旧 ⇒ percentageReset = 1）
-        // ⇒ 表现是**永久塌成初始姿态**，而不是设计 D4 想要的"状态动画照旧"。
-        // 这条是 2026-09-29 代码审查抓到的 Critical，必须在**这一侧**也挡住 ——
-        // 光让 emote 谓词返回 STOP 是不够的。
-        // 代价：表情生效期间每帧多一次哈希查找（刻意不复缓存，以便 F3+T 后自愈）。
-        return EmoteAnimationLookup.find(this, name) != null;
+
+        Animation animation = EmoteAnimationLookup.find(this, name);
+        if (animation == null) {
+            return null;
+        }
+
+        if (replay) {
+            this.observedEmoteRevision = revision;
+            this.emoteStartTick = this.tickCount;
+            this.emoteReported = false;
+            this.emoteDone = false;
+            controller.forceAnimationReset();
+        }
+
+        boolean manualAttack = this.blendsBackAfterAttack() && name.equals(this.attackAnimationName());
+        controller.transitionLength(manualAttack
+                ? NpcAttackAnimationController.ENTRY_TICKS : this.animationTransitionTicks());
+        if (animation.loopType() == Animation.LoopType.LOOP) {
+            return RawAnimation.begin().thenLoop(name);
+        }
+
+        double playbackTicks = animation.length();
+        if (manualAttack) {
+            // 手动攻击也要播完整条动画，预留入场过渡和渲染时钟起表的一刻。
+            playbackTicks += NpcAttackAnimationController.ENTRY_TICKS + 1;
+        }
+        if (!this.emoteReported) {
+            this.reportEmoteDuration(name, revision, (int) Math.ceil(playbackTicks));
+            this.emoteReported = true;
+        }
+
+        if (this.tickCount - this.emoteStartTick >= playbackTicks) {
+            this.emoteDone = true;
+            return null;
+        }
+        // 在服务端清除或本地到期前持续提供姿态，避免 GeckoLib 先停写骨骼。
+        return RawAnimation.begin().thenPlayAndHold(name);
+    }
+
+    private void reportEmoteDuration(String name, int revision, int ticks) {
+        try {
+            PacketDistributor.sendToServer(new NpcEmoteDurationPayload(this.getId(), name, revision, ticks));
+        } catch (Throwable t) {
+            // 渲染路径只申报一次。申报失败时仍可按本地计时回到基础姿态。
+            BeLoongCore.LOGGER.warn(
+                    "[BeLoong] failed to report the duration of emote '{}' on {}: {}",
+                    name, this.getType(), t.toString());
+        }
     }
 
     @Override

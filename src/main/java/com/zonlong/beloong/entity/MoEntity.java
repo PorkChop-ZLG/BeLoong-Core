@@ -124,21 +124,7 @@ public class MoEntity extends NpcEntity {
     }
 
     /**
-     * 飞行动画名 —— 资产里有 {@code fly}（2026-09-27 修好、能加载的那条）。
-     * <p>
-     * 📌 <b>2026-09-29 更新</b>：{@code sit} / {@code dance} / {@code descend} 已从主动画文件
-     * {@code mo.animation.json} 拆到 {@code mo.extra.animation.json}，由
-     * {@code MoModel#getAnimationResourceFallbacks} 合并进来（GeckoLib 原生机制：
-     * 主文件优先，名字 miss 才查备用文件）。
-     * <p>
-     * 于是"坐下 / 跳舞"<b>不再是状态</b>，而是用
-     * {@code /beloong npc <targets> play sit} / {@code play dance} 播的<b>表情</b>
-     * （`state`/`move`/`attack`/`reset` 都会清掉它，见 {@code NpcState} 的类注释）。本类因此<b>不再覆写</b>任何
-     * "某状态的动画名"方法 —— 基类只留 {@link #flyAnimationName()} 与 idle/walk/run 这几个。
-     * <p>
-     * ⚠️ <b>保留下面的教训</b>：本类注释曾写着"没有 {@code sit}"，那是**只看了资产里
-     * "飞 / 翅膀"相关子集就下的断言**；把全部动画列全后确认它存在（实测也能正常播）。
-     * ⇒ <b>说"某资产里没有 X"之前，必须把清单列全。</b>
+     * 主动画文件中的飞行动画名。乘坐载具时的坐姿由基类的 {@link NpcState#SIT} 处理。
      */
     @Override
     protected String flyAnimationName() {
@@ -157,10 +143,15 @@ public class MoEntity extends NpcEntity {
     // ⇒ 独立层不但多余，还会与基类主控制器**争同一批骨骼**
     // （GeckoLib 对同一根骨骼是按通道绝对赋值、后注册者覆盖前者，
     // 见 AnimationProcessor.java:107-110）⇒ 整层删除。
-    // 现在只由基类 NpcEntity 的状态机控制器驱动，本类一行控制器代码都不需要。
+    // 翅膀由各动作自身的动画轨道驱动。
     //
     // 当初为什么会引入这一层、以及它曾经造成的三个症状，见类注释
     // "2026-09-27 实机反馈与修复：三个症状同一个根因"一节（保留作历史记录）。
+
+    @Override
+    protected boolean blendsBackAfterAttack() {
+        return true;
+    }
 
     // ===================== 视锥剔除 =====================
 

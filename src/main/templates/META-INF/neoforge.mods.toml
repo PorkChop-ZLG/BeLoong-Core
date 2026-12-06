@@ -326,6 +326,16 @@ config = "beloong.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
+# ViScriptShop（可视化脚本商店）— 白龙对话开店的集成目标。
+# 1.2.5 起提供 getPlayerVisibleShopInfo 四参数入口；升级后先 javap 重核注入点。
+# LDLib2 由商店自带（其 JAR 内嵌 ViScriptLib），这里不单独声明。
+[[dependencies.${mod_id}]]
+    modId="viscript_shop"
+    type="required"
+    versionRange="[1.2.5]"
+    ordering="AFTER"
+    side="BOTH"
+
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't
 # stop your mod loading on the server for example.

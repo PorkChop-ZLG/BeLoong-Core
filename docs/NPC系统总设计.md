@@ -1,5 +1,7 @@
 # NPC 系统总设计
 
+> **现行状态**：序章、超时重开与自动注视以文末修订为准。开播前的输入规则见 rev 2，对话、剧情结算、CG 并发和移动见 rev 3，路线失败和地面路点高度见 rev 4。
+
 > 状态：**现行实现**（基于 `5cf140e`「撤销 RandomLookAroundGoal —— 回到默认不转动」。
 > 含通用 NPC 基类、地黄龙 NPC、服务端权威的简易 NPC 对话系统、NPC 调试命令）
 > 覆盖范围：`NpcEntity` 通用基类、`DihuangLoongEntity` 与它的资产/渲染、`dialogue` 包与
@@ -263,36 +265,19 @@ registerGoals() {
 > **不需要"移速补偿""自定义加速度"之类的自研机制。** 首版曾把移速设成 0.1 并试图用
 > `1/√attr` 之类的系数补偿，结果是走得像蜗牛；改回原版刻度后一切正常。
 
-### 3.6 动画：三层控制器（状态 / 表情 / 攻击）
+### 3.6 动画：基础姿态、表情与挥击
 
-> 📌 **2026-09-29 改版**：本节原文只有"idle/walk/run 三档、单个控制器"。
-> 此后依次加入了**飞行状态**、**表情轴**、**攻击动画层**，故重写为"三层"。
+| 顺序 | 控制器 | 播放规则 |
+|---|---|---|
+| ① | `main` | 优先选择当前表情。表情结束、停止或缺失时，同一帧选回基础动作。飞行状态播 `fly`，地面状态按下表选动画。 |
+| ② | `attack` | 按原版挥手事件播放挥击。末与白龙共用带收招过渡的控制器，单次挥击动画为 0.8 秒，播完后混回当前基础姿态。 |
 
-`NpcEntity` 注册**三个** GeckoLib 控制器。**注册顺序是承重结构**：GeckoLib 按注册顺序遍历、
-且对骨骼是**直接赋值**（`AnimationProcessor.java:80,107-131`、`AnimatableManager.java:202-208`）
-⇒ **后注册者最后写骨骼、覆盖前者**：
+需要坐姿的载具乘客以 `sit` 为基础动画。下车后恢复原来的地面或飞行模式。乘坐关系由原版同步，`sit` 由乘坐关系决定。
+飞行沿用原版导航和升降逻辑，空中水平输入产生的加速度放大 4.2 倍。
 
-| 顺序 | 控制器 | 播什么 | 何时让位 |
-|---|---|---|---|
-| ① | `main` | **状态动画**：`FLYING` 播 `fly`；`IDLE` 按下面三选一 | 有表情时 `stop()` 让位 |
-| ② | `emote` | **表情**：`play <动画名>` 的点播层（循环型保持、非循环型播完自动回落） | 无表情时 `forceAnimationReset()` |
-| ③ | `attack` | **挥砍瞬发**：GeckoLib `triggerableAnim` 点播（谓词恒 STOP） | 点播期间由库自行接管 |
+GeckoLib 按注册顺序写入骨骼，因此 `attack` 写入的通道覆盖 `main`。普通表情与基础动作共用 `main`，同名重播也会重新起播。
 
-顺序由探针 `tools/YSMParser/probe_emote_bytecode.py` 的 C1 守着（`main` < `emote` < `attack`）。
-过渡均为 `animationTransitionTicks()` = 5 tick（0 = 硬切）。
-
-> 📌 **2026-10-14：一次性表情的"寿命"改由服务端管。** `DATA_EMOTE` 的语义是"**当前**表情"，
-> 而"播完了没有"原先只记在**客户端的瞬态字段**上 ⇒ 客户端一旦**重建实体实例**
-> （走出 `clientTrackingRange` —— `beloong:mo` 是 10 区块 = **160 格** / 换维度 / 断线重连 /
-> 别人中途加入），就会拿这个还留着的名字**从头再播一遍**。表现："走远再回来，
-> 末又演了一遍登场动画，**但没有运镜**"。
-> <br>现在：客户端在**起表时**（`EmoteAnimationLookup.find` 成功之后）把**动画长度**申报给服务端
-> （`NpcEmoteDurationPayload`）→ 服务端记一条到期计划（`deadline = emoteSetAt + 长度`，
-> 用**服务端记的设置时刻**而*不是*"现在" —— 否则重新追踪引发的重复申报会把清除**无限推后**）
-> → 到期把字段清回 `""`（`NpcEmoteExpiryHandler`；挂在**与区块加载无关**的服务端 tick 上，
-> 因为玩家走远时那个区块**不再 tick**，而恰恰是那时需要清）。
-> **`LOOP` 姿态（`sit`/`dance`）不上报、永不被清**，照旧保持"它坐在那里"。
-> 见 `docs/plans/2026-10-13-npc-emote-oneshot-expiry-{design,plan}.md`。
+表情名和播放序号会同步给客户端。客户端按播放序号申报一次时长，服务端校验序号后按 `emoteSetAt + 时长` 安排清除。重新追踪实体时，同一轮申报使用同一个到期时刻。过场期间仍按过场控制的规则延期清除。循环表情（例如 `sit`、`dance`）持续播放，直到收到停止或更换指令。
 
 **`main` 的 IDLE 三选一**：
 
@@ -391,7 +376,7 @@ public String emote()
   包括我们自己的回复选项与 ChatBox 的选项；**离开/Leave** 这类界面性按钮**不**上金色。
 - ⚠️ **只能用 `§`，不能用 `&`**：ChatBox 源码里**没有** `&`→`§` 的转换（它自己的语言文件用的就是
   `§1彩§2色…`），而我们 NPC 对话的回复是原版 `Component` 渲染 —— 两处都不认 `&`
-  ⇒ 写成 `&e` 只会**字面显示 "&e"**。回归守卫见 `route_invariants.py` 的 ⑪。
+  ⇒ 写成 `&e` 只会**字面显示 "&e"**。
 - **ChatBox 主题版式**（`data/beloong/chatbox/theme/minimal.json`）：
 
 - ⚠️ **坐标/尺寸都是"屏幕高度的百分比"，不是像素或 GUI 单位**：`dialogBox.height: 34` 表示屏幕高的 34%，
@@ -444,12 +429,9 @@ MAX_HEALTH / KNOCKBACK_RESISTANCE / MOVEMENT_SPEED / ARMOR / ARMOR_TOUGHNESS，
 > **注册新的 NPC 实体后，必须把 NPC 实体手动添加到 `beloong:npcs` 标签中，不提供代码自动生成。**
 
 - 标签文件：`data/beloong/tags/entity_type/npcs.json`（`"replace": false`，允许别人继续往里加）。
-  当前成员：`beloong:dihuang_loong`、`beloong:mo`。
+  当前成员：`beloong:dihuang_loong`、`beloong:mo`、`beloong:white_dragon`。
 - **为什么不自动生成**：本模组不引入任何 datagen 流程（现有数据文件全是手写并纳入版本管理的），
   自动生成会带进一套构建期依赖与"生成物是否要提交"的问题；而 NPC 实体屈指可数、变更极少，
-  手动登记的维护成本远低于它的复杂度。**代价**是"加了实体忘了登记"不会报错 —— 这一条由
-  `tools/YSMParser/stage_invariants.py` 的断言兜住（它会读出 `ModEntities` 里全部
-  `extends NpcEntity` 的实体，与标签内容逐项比对，不一致就 FAIL）。
 - **这个标签被谁用**：
   - `data/c/tags/entity_type/capturing_not_supported.json`
   - `data/c/tags/entity_type/teleporting_not_supported.json`
@@ -830,35 +812,31 @@ NPC 对话播放完毕后，界面除了「离开」还会在它**上方**列出
   （`renderEvents` 的 `trigger:"end"`）。阶段约定"首尾相接"（某段的 end 就是下一段的 start）。
 - 完整设计与决策见 `docs/plans/2026-09-29-npc-advancement-stage-system-design.md`。
 
-## 六、调试命令
+## 六、NPC 指令
 
-```
-/beloong npc <targets> state <state>      // idle | flying（补全来自枚举）
-/beloong npc <targets> move <pos>         // 移动（走法由当前状态决定）
-/beloong npc <targets> stop               // 停止寻路（move 的反面）
-/beloong npc <targets> attack <victim>    // 下令攻击
-/beloong npc <targets> attack stop        // 停止攻击
-/beloong npc <targets> play <动画名>       // 播放表情（任意动画名，覆盖状态动画）
-/beloong npc <targets> play stop          // 停止表情
-/beloong npc <targets> reset              // 回到默认（状态/移动/攻击/表情全清）
-```
+两套入口共用动作、参数、补全和执行逻辑。两者都使用 OP 2 级权限。
 
-> 📌 **2026-09-27 起格式统一为"目标在前、动作在后"**；`walk` 已并入 `move`，
-> `fly on|off` 与 `fly to` 分别并入 `state … flying` 与 `move`。
-> **2026-09-29 增补 `play` 轴**（`state` 同时收缩为 `idle`/`flying` 两态）。
->
-> ⚠️ **`play` 的参数刻意没有补全**：动画名是**客户端**资产数据，服务端不知道有哪些名字 ——
-> 这与 `state` 用枚举补全形成对照。拼错时客户端预检会**静默不播**（但会留一条英文 WARN）。
-> **清表情**：`state` / `move` / `attack` / `reset` 都会清；`stop` 不清（它只是 `move` 的反面）。
+| 入口 | 目标 |
+|---|---|
+| `/beloong npc <targets>` | 选择器匹配的本模组 NPC，支持批量操作。 |
+| `/beloong mynpc <实体类型>` | 执行玩家在当前维度拥有的该类型分身。 |
 
-op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模组**所有** NPC 生效；
-选到的不是 NPC 时**明确报错**（`beloong.command.npc.no_targets`），不静默。
+把下表的动作接在任一入口之后。
 
-**定位：验收与手动摆位工具，不是玩法内容。** 它存在的直接原因很具体——
-`walkTo` / `attack` 是**纯 API、默认没有任何调用方**，没有这两个命令，它们就无法被当场验证。
-将来不需要了，**删本类 + `BeLoongCore` 里一行注册即可**。
+| 动作 | 用途 |
+|---|---|
+| `state idle` / `state fly` | 切换地面或飞行状态。旧存档里的 `flying` 仍读作飞行，保存时写入 `fly`。 |
+| `move <pos>` / `stop` | 下令移动，或停止移动并清除路线。 |
+| `attack <victim>` / `attack stop` | 下令攻击指定生物，或停止攻击。 |
+| `play <动画名>` / `play stop` | 播放或停止表情。动画名由客户端资源决定，缺失时继续播放基础姿态。 |
+| `route [路线 ID]` | 查询当前路线，或设置指定路线。 |
+| `tp <pos> [yaw] [pitch]` | 在目标当前维度瞬移。省略的朝向沿用目标原值。 |
+| `effect <效果 ID> [秒数] [等级偏移] [隐藏粒子]` | 施加效果。等级偏移从 0 起，返回值为实际施加成功的 NPC 数量。 |
+| `reset` | 恢复待机，清除移动、攻击和表情。 |
 
-它只调实体 API，**不碰实体字段**。
+`/beloong npcdebug` 切换执行玩家自己的调试视角，可查看公共锚点。它使用同一权限门槛。
+
+`state`、`move`、`attack` 和 `reset` 会清除表情。`stop` 只停止移动并清除路线。
 
 **刻意没有的子命令**（用户裁定）：
 
@@ -912,7 +890,7 @@ op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模�
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `entity/NpcEntity.java` | 1324 | 通用基类（**本系统的主体**：状态/移动/攻击/表情 + 三层动画） |
+| `entity/NpcEntity.java` | 1324 | 通用基类（**本系统的主体**：状态/移动/攻击/表情与两个动画控制器） |
 | `entity/NpcState.java` | 139 | 状态枚举（IDLE / FLYING，落盘） |
 | `entity/MoEntity.java` | 202 | 末（构造 + 属性 + 资产覆写） |
 | `entity/DihuangLoongEntity.java` | 90 | 地黄龙（构造 + 属性） |
@@ -1280,7 +1258,7 @@ op 级（`hasPermission(2)`）；`targets` 过滤 `NpcEntity`，因此对本模�
 | `npcstory/NpcStoryHandler` | 事件路径（生成 + CG）+ 声明路径（对账）+ 清理/撤回 |
 | `entity/NpcEntity` | `BeloongOwner` / `BeloongBornAt` / `BeloongExpireAt` / `BeloongOutsideSince` + `broadcastToPlayer` / `visibleTo` |
 | `data/beloong/beloong/npc_story/mo.json` | 末的剧情声明 |
-| `command/MynpcCommand` | `/beloong mynpc <类型> {route|play|effect|tp}` —— 以"归属执行者的那只"为目标（供 ChatBox 选项调用）|
+| `command/MynpcCommand` | 解析 `/beloong mynpc <类型>` 的归属目标；动作由 `NpcCommand` 共用。|
 | `Config.NpcStory` | 总开关 / 巡检间隔 / 到期提示提前量 |
 | 语言键 | `beloong.configuration.npcStory*`、`beloong.npc.story.expiring` |
 
@@ -1294,10 +1272,10 @@ ChatBox 的选项 `click` 是以**玩家**身份执行命令的，而地图作�
 | 手段 | 为什么不行 |
 |---|---|
 | `@n[type=beloong:mo]` | 原版"**最近**实体"（`EntitySelectorParser.SELECTOR_NEAREST_ENTITY`）⇒ 可能选中**别人的**分身，也可能选中那只**对玩家不可见的公共锚点**（玩家刚获得起点进度时分身就生成在锚点原地，两者同坐标）|
-| `@s` | 会被 `NpcCommand.npcsIn()` 过滤掉（`@s` 是玩家）|
+| `@s` | 会被 NPC 选择器的类型过滤 过滤掉（`@s` 是玩家）|
 | `/beloong route <名>` | 靠 `LastDialogueNpc`（最近对话过的 NPC）⇒ 在"跟 A 说话却要动 B"时必然指错 |
 
-⇒ 玩家作用域的命令族 **`/beloong mynpc <实体类型> {route|play|effect|tp}`**：
+⇒ 玩家作用域的入口是 **`/beloong mynpc <实体类型> <动作>`**，动作见第六节。
 解析规则是 `type == X ∧ BeloongOwner == 执行者 UUID` —— O(实体数)、**不依赖对话历史**、
 **结构上不可能选中公共锚点**（锚点没有归属）。一只都没有时**明确报错**，绝不退化成"最近的那只"。
 
@@ -1395,9 +1373,9 @@ root ─ 1_0 ★「末的登场」 ─ 1_1 ─ 2_0 ─ 2_1 ─ 3_0 ─ 3_1 ─ 4
 且判据**先便宜后贵**（状态 ⇒ 维度 ⇒ 进度）⇒ "不在剧情维度"的玩家只付一次比较；
 每玩家每 tick 的期望成本≈0（远低于对账器（S1 之后已不再全量扫描；只有 ensureDouble 找不到锚点时会回退一次）
 
-**调试指令** `beloong npc debug`：切换执行者自己的**调试视角** —— 看得见**所有** NPC
+**调试指令** `/beloong npcdebug`：切换执行者自己的**调试视角** —— 看得见**所有** NPC
 （含永不显示的公共锚点、以及别人的分身），但**不能交互**别人的分身（交互闸门不变）；
-持久化在玩家的 `getPersistentData()`；**不做权限检查**（用户裁定）。
+开关保存在玩家的 `getPersistentData()` 中，指令需要 OP 2 级权限。
 它的主要用途是**让整合包作者校对锚点位置**与分身系统是否正常。
 
 ### 12.8 NPC 不可被移动（2026-10-13）
@@ -1427,15 +1405,15 @@ root ─ 1_0 ★「末的登场」 ─ 1_1 ─ 2_0 ─ 2_1 ─ 3_0 ─ 3_1 ─ 4
 
 **已经被既有防护覆盖的**（无需改动）：走进去撞/被 mob 推（`isPushable()=false`）· 近战击退
 （`KNOCKBACK_RESISTANCE=1.0`）· 爆炸位移含风弹（`EXPLOSION_KNOCKBACK_RESISTANCE=1.0`）·
-箭与三叉戟的击退（击退写在 `if (entity.hurt(...))` 之内 + 我们无敌）· **船与矿车**
-（两者都用 `EntitySelector.pushableBy`，而它第一句就是 `if (!entity.isPushable()) return false;`）·
+箭与三叉戟的击退（击退写在 `if (entity.hurt(...))` 之内 + 我们无敌）· **船与矿车的原版碰撞筛选**
+（两者都用 `EntitySelector.pushableBy`，它会排除不可推动的 NPC）·
 徘徊/被食物引诱/受惊逃跑（目标表里没有这些 goal）。
 
 **明确未处理**（排查过、评估后暂不做，留档）：
 
 | 项 | 现状 / 若要做需要的钩子 |
 |---|---|
-| **药水效果** | `addEffect` 与 `forceAddEffect` 都走 NeoForge 的 `MobEffectEvent.Applicable`（`CommonHooks.java:1548-1550`，带 source）⇒ 用它 `setResult(DENY)` + 给自家指令开一个**单 tick 许可**（全局唯一加效果处在 `MynpcCommand.java:270`）。⚠️ 硬约束：原版 `/effect give` 与"玩家扔喷溅药水"在该事件里**无法区分** ⇒ 只能二选一。✅ 残留风险低：本轮挡掉投射物后，原版唯一的漂浮来源（潜影贝子弹）与风弹的风充能**一并被挡** |
+| **药水效果** | `addEffect` 与 `forceAddEffect` 都走 NeoForge 的 `MobEffectEvent.Applicable`（`CommonHooks.java:1548-1550`，带 source）⇒ 用它 `setResult(DENY)` + 给自家指令开一个**单 tick 许可**（全局唯一加效果处在 `NpcCommand#effect`）。⚠️ 硬约束：原版 `/effect give` 与"玩家扔喷溅药水"在该事件里**无法区分** ⇒ 只能二选一。✅ 残留风险低：本轮挡掉投射物后，原版唯一的漂浮来源（潜影贝子弹）与风弹的风充能**一并被挡** |
 | **活塞/粘性活塞** | `PistonMovingBlockEntity#moveCollidedEntities`（`:152-195`）**不看任何实体标志** ⇒ 原版**没有**官方钩子，要挡只能自己发明（"被活塞位移后复位"），代价需单独设计 |
 | **流水/岩浆流** | `Entity#isPushedByFluid()` 默认 `true`（`:2848-2850`）⇒ 覆写即可挡（注意同一条判定可能也管气泡柱，待确认）|
 | **`FloatGoal` 的水中自我游动** | 与本类的"站桩"目标冲突；去掉该 goal 会让落水沉底（观感变化）|
@@ -1502,3 +1480,30 @@ CG 却播在旧分身上。日志里 `has the start advancement but no double` �
    （⚠️ **正确的人工做法是撤整条链**；只撤 `root` 会留下"有 `1_0` 无 `root`"，而序章现在把这种情况
    也当作"需要从头开场"⇒ 会自愈，但撤整条链更干净）
 2. 玩家永不再上线时，其过期分身会一直留着（**只对主人可见** ⇒ 不影响他人；管理员可 `/kill`）
+
+## 十六、2026-12-04 修订（rev 1）｜开场、超时重开与自动注视
+
+状态：已实施，待实机验收。此节取代前文的「入口附近跳过传送」「超时后自动开场」及「剧情锚点始终隐藏」等旧口径。 [设计文档](plans/2026-12-04-npc-story-prologue-retry-design.md) · [实施计划](plans/2026-12-04-npc-story-prologue-retry-plan.md)
+
+- 首次开场与锚点重开共用传送流程。首次按客户端就绪等待 3 秒，锚点右键直接开始准备。每轮先锁玩家输入并传送到入口。客户端确认落位且看到分身后启动 CG，由 FDLib 实际接管时解除准备锁。
+- 未通关时分身超时，撤回进度并删除分身。重开资格按玩家和剧情类型持久化，锚点对有资格的玩家可见。离线时巡检到期的分身先删，主人上线后再撤回并写入资格。
+- 私有分身的自动注视只选择主人，无主 NPC 使用原版最近玩家规则。演出期间只暂停参与 NPC 的自动注视，并清理该目标遗留的注视请求。演出结束后恢复自动注视。
+
+## 十七、2026-12-04 修订（rev 2）｜移除开播前的输入锁
+
+首次开场仍从客户端就绪起等 3 秒，重开仍由右键锚点触发。两条路径都向入口传送一次并朝北。到达后可正常移动和转视角，直到 FDLib 接管。客户端只确认演出分身已经加载。序章使用入口落点计算机位方向，客户端通过公开接口确认 CG 已开始。 [开场设计及修订](plans/2026-12-04-npc-story-prologue-retry-design.md)
+
+## 十八、2026-12-05 修订（rev 3）｜审查二次修复与高速寻路
+
+已实施，待游戏内验收。此节更新前文的对话包、离线超时、CG 演员占用和移动结果规则。 [配套设计](plans/2026-12-04-npc-review-fixes-rev2-design.md) · [实施计划](plans/2026-12-04-npc-review-fixes-rev2-plan.md)
+
+- 对话回复绑定玩家、维度、实体和打开时的可见选项。一次提交关闭本次会话，后续路线的最近对话对象来自受理成功的选项。新版对话包需要客户端与服务端使用相同版本。
+- 离线结算按玩家、剧情和当前轮次核对演员。已确认通关的分身按声明保留，缺少可靠轮次的旧待撤回记录保留进度并记录诊断。跨维度得到起点后，在宿主维度处理明确登记的创建请求。内置末的序章在加载期要求已注册的 CG，超时仍由锚点右键重开。
+- 同一演员只参加一场独立 CG。一次性表情只接受实际追踪者中有资格的一份时长上报。CG 结束时，缺少到期计划的本场动作会被清理。
+- 路线只取消自己下发的移动，失败最多每 20 tick 重试一次，受阻后保留路点。飞行终点按三维距离判定，地面保留水平到位规则。导航按实际位移补判已越过的原版节点，保持原有速度和数据路线半径。
+
+## 十九、2026-12-05 修订（rev 4）｜路线达到重试上限后停止
+
+本节更新 rev 3 的路线受阻和地面路点判定。失败续路至少间隔 20 tick，当前路点连续 5 次无进展后终止路线，记录一次 `WARN`，并保持终点动作未触发。日志包含 NPC UUID、路线 ID、从 1 开始的路点序号及坐标。累计期间取得进展会清零计数，终止后可以手动重新指派路线。
+
+地面路线的路点沿用 2 格高度容差，爬升会计入进展。地面单点 `move` 继续按原有水平距离判定。 [设计修订](plans/2026-12-04-npc-review-fixes-rev2-design.md) · [实机验收](plans/2026-12-04-npc-review-fixes-rev2-plan.md)

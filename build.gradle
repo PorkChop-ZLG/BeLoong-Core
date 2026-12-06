@@ -134,79 +134,40 @@ configurations {
 }
 
 dependencies {
-    // Dragon Survival - required dependency
+    // Dragon Survival - 龙之生存
     implementation "curse.maven:dragons-survival-420799:8973485"
     // GeckoLib
     implementation "curse.maven:geckolib-388172:8893490"
 
-    // ChatBox — 必选依赖（视觉小说式对话框，GALGAME 风格）
-    // 参考源：开源模组参考文件\chatbox（github.com/zhenshiz/chatbox，GPL-3.0）
-    // 其自身只 required neoforge ≥21.1.199 与 minecraft [1.21,1.22)，KubeJS/GeckoLib 等均为软依赖
-    implementation "curse.maven:chatbox-for-mc-1276866:8947867"
+    // ChatBox — 对话框
+    implementation "curse.maven:chatbox-for-mc-1276866:9036122"
 
-    // LockDown - required dependency
+    // LockDown - 地图模板
     implementation "curse.maven:lockdown-reneoforged-1492416:8245680"
     // Mixin Annotation Processor - generates refmap for @Inject resolution
     annotationProcessor "net.fabricmc:sponge-mixin:0.15.2+mixin.0.8.7"
 
-    // FTB Chunks - optional compatibility for claim protection
+    // FTB Chunks - FTB区块和前置
     compileOnly "dev.architectury:architectury-neoforge:13.0.8"
     compileOnly "dev.ftb.mods:ftb-library-neoforge:2101.1.30"
     compileOnly "curse.maven:ftb-chunks-forge-314906:6295696"
     localRuntime "curse.maven:ftb-chunks-forge-314906:6295696"
-    // Example optional mod dependency with JEI
-    // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
-    // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
-    // compileOnly "mezz.jei:jei-${mc_version}-neoforge-api:${jei_version}"
-    // We add the full version to localRuntime, not runtimeOnly, so that we do not publish a dependency on it
-    // localRuntime "mezz.jei:jei-${mc_version}-neoforge:${jei_version}"
 
-    // Example mod dependency using a mod jar from ./libs with a flat dir repository
-    // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
-    // The group id is ignored when searching -- in this case, it is "blank"
-    // implementation "blank:coolmod-${mc_version}:${coolmod_version}"
-
-    // Example mod dependency using a file as dependency
-    // implementation files("libs/coolmod-${mc_version}-${coolmod_version}.jar")
-
-    // Example project dependency using a sister or child project:
-    // implementation project(":myproject")
-
-    // For more info:
-    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
-    // http://www.gradle.org/docs/current/userguide/dependency_management.html
-
-    // Cataclysm — 必选前置
+    // Cataclysm — 灾变和前置
     compileOnly "curse.maven:lendercataclysm-551586:8095590"
     localRuntime "curse.maven:lendercataclysm-551586:8095590"
+    compileOnly "curse.maven:lionfish-api-1001614:8094835"
+    localRuntime "curse.maven:lionfish-api-1001614:8094835"
 
-    // Curios — 必选前置（2026-10-15 由 compileOnly 升为 implementation，理由与上面 FDLib 同）：
-    // item/effect/AmplificationCharmEffect 直接 implements ICurioItem，且它被 item/ModItems 的
-    // 静态初始化器以 `AmplificationCharmEffect::new` 引用 ⇒ 该接口在**编译期与运行期都必需**，
-    // 而 mods.toml 已相应由 optional 改为 required。这是把现状写进声明，不引入新依赖。
+    // Curios — 饰品栏
     implementation "curse.maven:curios-309927:6529130"
     localRuntime "curse.maven:curios-309927:6529130"
 
-    // Qliphoth Awakening — 必选前置
+    // Qliphoth Awakening — 逆卡巴拉和前置
     compileOnly "curse.maven:qliphoth-awakening-1271707:7653113"
     localRuntime "curse.maven:qliphoth-awakening-1271707:7653113"
-
-    // FDLib — 必选前置（2026-09-30 由 compileOnly 升为 implementation，理由见
-    // docs/plans/2026-09-30-cg-system-design.md 的 D1）：
-    // ① item/effect/DawnLightEffect.java:91-94 早已在**无守卫**调用 FDLibCalls.sendScreenEffect；
-    // ② mods.toml 已 required fdbosses，而 fdbosses 自身 required fdlib ⇒ 整合包里 fdlib 缺席时
-    //    会先因 fdbosses 而拒绝加载。
-    // ⇒ 这是把现状写进声明，不引入新依赖。它的 systems/cutscenes/ 是 CG 系统的相机底座。
-    // 版本 1.0.9 = 实际核对过的版本（Gradle 缓存的 fdlib-1271749-7844741.jar 与整合包的
-    // 【前置】fdlib-1.0.9-1.21.1.jar 同为 973,335 字节，systems/cutscenes/ 下 19 个 class 齐全）。
     implementation "curse.maven:fdlib-1271749:7844741"
     localRuntime "curse.maven:fdlib-1271749:7844741"
-
-    // LionfishAPI — 必选前置（地狱之门的模型/动画基类 AdvancedEntityModel 来自这里）
-    // 注：灾变并未在自家 mods.toml 里声明它，但灾变 3.26 实际依赖它，因此本模组显式声明为 required。
-    // compileOnly 与 localRuntime 锁同一版本号，避免「按 3.1 编译、按 3.0-beta 运行」的偏差。
-    compileOnly "curse.maven:lionfish-api-1001614:8094835"
-    localRuntime "curse.maven:lionfish-api-1001614:8094835"
 
     // F-Sweep — 可选依赖
     compileOnly "curse.maven:f-sweep-1469993:7855396"
@@ -238,11 +199,9 @@ dependencies {
     compileOnly "curse.maven:balm-531761:8545422"
     localRuntime "curse.maven:balm-531761:8545422"
 
-    // Bosses of Mass Destruction — 祸乱鬼魅（可选兼容）
+    // Bosses of Mass Destruction — 祸乱鬼魅和前置
     localRuntime "curse.maven:bosses-of-mass-destruction-forge-941573:8448640"
-    // Cerbons API — BOMD 前置
     localRuntime "curse.maven:cerbons-api-955605:6483943"
-    // Cloth Config — BOMD 前置
     localRuntime "curse.maven:cloth-config-348521:5729127"
 
     // YUNG's API — YUNG's Better End Island 前置
@@ -256,93 +215,50 @@ dependencies {
     // Mowzie's Mobs — 必选依赖（钢铁守护者重锤伤害）
     implementation "curse.maven:mowzies-mobs-250498:7760267"
 
-    // Legendary Monsters — 可选兼容（特效实体上限 + 投射物命中守卫）
-    // compileOnly 与 localRuntime 锁同一文件号，避免「按 A 编译、按 B 运行」的偏差。
-    // 9301784 = 2.2.4：它同时是本模组两个特效实体 Mixin
-    // （mixin/legendarymonsters/CameraShakeCapMixin、DynamicCameraZoomCapMixin）
-    // 的注入点位核对基准：cameraShake(Level,Vec3,FFII) 与 dynamicCameraZoom 的两个重载。
-    // 2.2.4 相对 2.2.3 的唯一缺陷修复是 SmallAnnihilationBombEntity 的 LivingEntity 强转守卫。
-    // 注：本坐标只影响编译/开发运行时；对整合包声明的依赖版本不做改动。
+    // Legendary Monsters — 传奇怪物
     compileOnly "curse.maven:legendary-monsters-944035:9301784"
     localRuntime "curse.maven:legendary-monsters-944035:9301784"
 
-    // Bosses'Rise（首领崛起）— 可选依赖（内部 mod id = block_factorys_bosses，displayName = Bosses'Rise）
-    // compileOnly 与 localRuntime 锁同一文件号，避免「按 A 编译、按 B 运行」的偏差。
+    // Bosses'Rise — 首领崛起
     compileOnly "curse.maven:bossesrise-1314084:8123167"
     localRuntime "curse.maven:bossesrise-1314084:8123167"
 
-    // Yuushya Townscape（方块小镇）— 可选依赖（mod id = yuushya）。
-    // 用途：屏蔽它自 2.3.0 起的行为 —— 每次玩家进入存档都会发一条很长的系统消息
-    // （"免费/反盗版声明"）。该消息写在 com/yuushya/Yuushya 的 lambda$init$4(ServerPlayer) 里，
-    // 由 PlayerEvent.PLAYER_JOIN 触发（字节码核对：init() 偏移 45-53）。
-    // ⚠️ 该模组体积约 27 MB，统一从 cursemaven 联网下载（本项目不使用本地 jar 仓库）；
-    //    Gradle 会把它缓存进 `~/.gradle/caches/modules-2`，此后构建不再重新下载。
-    // 按用户要求**不**在 src/main/templates/META-INF/neoforge.mods.toml 里声明该依赖，
-    // 因此代码侧一律按"软依赖"处理（@Pseudo + require = 0，未安装时整体静默跳过）。
-    // compileOnly 与 localRuntime 锁同一文件号，避免「按 A 编译、按 B 运行」的偏差。
+    // Yuushya Townscape — 方块小镇和前置
     compileOnly "curse.maven:yuushya-townscape-533104:7976670"
     localRuntime "curse.maven:yuushya-townscape-533104:7976670"
-    // Architectury API — 《方块小镇》在它自己的 mods.toml 里声明为 required 依赖，
-    // 因此 dev 运行时必须有它，否则加载 yuushya 会直接报缺前置。上面第 162 行原有
-    // 一份 compileOnly（供本模组自己的架构成熟代码使用），这里补 localRuntime。
     localRuntime "dev.architectury:architectury-neoforge:13.0.8"
 
-    // Vanilla Backport（原版移植）— 本地运行时依赖，供集成调试；参考源在 开源模组参考文件\VanillaBackport
-    // 1.2.2 = "Age of Mayhem" 大版本，新增多个 minecraft: 命名空间群系（见 DisasterBiomeMapping）。
-    // 它的群系经两条路径注入：① Platform 的 OverworldBiomeBuilder TAIL（改原版 preset 本身），
-    // ② 自己的 TerraBlender region。本模组的三层改写（filter / RegionBiomeRewriter / PossibleBiomesFilter）
-    // 覆盖这两条，但**新群系必须在 DisasterBiomeMapping 里有映射项**，否则按决策 19 降级为「保留原版 + ERROR」。
+    // Vanilla Backport — 原版移植和前置
     localRuntime "curse.maven:vanillabackport-417430:9318571"
-    // Platform — Vanilla Backport 的前置库；参考源在 开源模组参考文件\Platform
     localRuntime "curse.maven:platform-997634:9318519"
 
-    // Iron's Spells 'n Spellbooks（铁魔法）— 必选依赖
-    // 用全量 jar（而非 :api 分类器）以便必要时 mixin 其内部类；
-    // 官方另有 sources jar（同名 -sources.jar，13.4 MB）可直接读真源码，无需反编译
+    // Iron's Spells 'n Spellbooks — 铁魔法和前置
     implementation "io.redspace:irons_spellbooks:1.21.1-3.16.3"
-    // Iron's Lib — 铁魔法自 3.16.x 起 required 的前置（其 mods.toml 声明版本范围 [1.21.1-2,1.21.1-3)）
     localRuntime "io.redspace:irons_lib:1.21.1-2.1.0"
-    // playeranimator — 铁魔法的 required 前置之一，仅供 dev 运行时加载
     localRuntime "curse.maven:playeranimator-658587:6024462"
 
-    // Raids:Enhanced（袭击增强）— 可选依赖
-    // 本模组注入 Entity#isAlliedTo（原版）与 RaidBlimp#checkTargetClass（该模组内部），
-    // 让它的袭击者把龙之生存猎人视为同伴；未安装时 @Pseudo 令该 Mixin 整体跳过。
-    // fdlib（其前置）已在上方以 1.0.9 声明，满足它要求的 [1.0.8,2.0.0)。
+    // Raids:Enhanced — 袭击增强
     compileOnly "curse.maven:raids-enhanced-1467121:7676063"
     localRuntime "curse.maven:raids-enhanced-1467121:7676063"
 
-    // Health Bars（血条显示）— 可选集成：屏蔽"龙成长导致最大生命变化"被当成治疗的绿色飘字。
-    // 按用户要求用 implementation + 联网下载，并在 neoforge.mods.toml 里
-    // 声明为 optional + versionRange（版本号取自实际 jar：modId=healthbars、version=21.1.0）。
+    // Health Bars — 血条显示和前置
     implementation "curse.maven:health-bars-1367734:7122333"
-    // Puzzles Lib — Health Bars 在它自己的 mods.toml 里声明为 required 前置（[21.1.19,)）；
-    // implementation 会把 healthbars 带进 dev 运行时，缺这个前置 runClient 会直接报缺依赖。
-    // 版本取自整合包内实际 jar（modId=puzzleslib、version=21.1.52、file 8251525；
-    // 从 cursemaven 下载的件与整合包内文件大小逐字节一致：1425176 字节）。
-    // 整合包与各服务端自带它，因此这里只是 dev 运行时依赖（与 irons_lib / platform 同性质）。
     localRuntime "curse.maven:puzzles-lib-495476:8251525"
 
-    // Dark Doppelganger（黑暗二重身）— 可选依赖，暂无 mixin（先备依赖与声明）。
-    // 已知崩溃面：它的 hurt() 里同步重建 goalSelector，若这次 hurt 发生在它自己的 goal 迭代内
-    // （荆棘反伤 / 自伤 TNT / 闪电），fastutil 的 ObjectLinkedOpenHashSet 会被结构性修改，
-    // 下一 tick 原版 GoalSelector.tickRunningGoals 读到 null 槽 ⇒ NPE（Ticking entity）。
-    // 整合包在跑的版本与当前最新版**都有**这个问题（两版 jar 的 javap 对照见
-    // memory/decisions-log.md 2026-10-13 那条）；将来写修复时锚点选四个 set*Goals 方法。
+    // Dark Doppelganger — 黑暗二重身和前置
     compileOnly "curse.maven:dark-doppelganger-1110803:9121808"
     localRuntime "curse.maven:dark-doppelganger-1110803:9121808"
 
-    // Building Wands（建筑之杖）— 可选依赖（mod id = wands），龙宫保护的第 3 方 FTB 兼容注入点。
-    // 背景：它的兼容类 net.nicguzzo.compat.claims.FTBChunks.canInteract 只问 FTB Chunks：
-    //   !FTBChunksAPI.api().getManager().shouldPreventInteraction(PLAYER, MAIN_HAND, POS, Protection.EDIT_BLOCK, NULL)
-    // （javap 该 jar 的字节码核对）；龙宫未认领时 FTB 的判定链走
-    //   「未认领 + no_wilderness 关 ⇒ 放行」，故它会绕过本模组基于 NeoForge 方块事件的保护。
-    // 本模组用 @Pseudo + require = 0 的 Mixin 在它的编辑路径上补一道龙宫判定（未安装时整体跳过）。
-    // 参考源：开源模组参考文件\wands（⚠️ 上游 main 是 v3.2.1，与本坐标版本不一定一致，
-    //        注入点一律以本文件号解析出来的 jar 为准）。
-    // compileOnly 与 localRuntime 锁同一文件号，避免「按 A 编译、按 B 运行」的偏差。
+    // Building Wands — 建筑之杖
     compileOnly "curse.maven:building-wands-363392:8207219"
     localRuntime "curse.maven:building-wands-363392:8207219"
+
+    // ViScriptShop — 白龙对话开店的集成目标（required 依赖，插件内嵌 ViScriptLib）。
+    // 1.2.5 = CF 文件 9413061；LDLib2 2.2.47 = CF 文件 9786369（商店 JAR 内嵌 ViScriptLib，不单独声明）。
+    compileOnly "curse.maven:viscriptshop-1408178:9413061"
+    localRuntime "curse.maven:viscriptshop-1408178:9413061"
+    compileOnly "curse.maven:ldlib-626676:9786369"
+    localRuntime "curse.maven:ldlib-626676:9786369"
 
 }
 

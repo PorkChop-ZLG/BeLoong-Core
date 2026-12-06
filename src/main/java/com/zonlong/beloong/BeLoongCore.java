@@ -3,7 +3,6 @@ package com.zonlong.beloong;
 import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.dialogue.LastDialogueNpc;
 import com.mojang.logging.LogUtils;
-import com.zonlong.beloong.command.MynpcCommand;
 import com.zonlong.beloong.ability.LifeHealInterruptHandler;
 import com.zonlong.beloong.command.RouteCommand;
 import com.zonlong.beloong.block.HellGateKeyWatcher;
@@ -15,6 +14,9 @@ import com.zonlong.beloong.entity.NpcDebugView;
 import com.zonlong.beloong.npcstory.LoadedNpcIndex;
 import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
 import com.zonlong.beloong.npcstory.NpcPrologueHandler;
+import com.zonlong.beloong.npcstory.NpcOpeningPreparePayload;
+import com.zonlong.beloong.npcstory.NpcOpeningSignalPayload;
+import com.zonlong.beloong.npcstory.NpcOpeningReleasePayload;
 import com.zonlong.beloong.command.CgCommand;
 import com.zonlong.beloong.command.CleanDeadCommand;
 import com.zonlong.beloong.command.EssenceCommand;
@@ -27,6 +29,7 @@ import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
 import com.zonlong.beloong.compat.ironsspellbooks.DeadKingAdvancementHandler;
 import com.zonlong.beloong.compat.ironsspellbooks.LoongPalaceSpellBanHandler;
 import com.zonlong.beloong.compat.lockdown.LockdownTemplateMigration;
+import com.zonlong.beloong.compat.viscriptshop.ShopWorldReload;
 
 import com.zonlong.beloong.dialogue.NpcDialogueHandler;
 import com.zonlong.beloong.dialogue.NpcDialogueLoader;
@@ -190,8 +193,7 @@ public class BeLoongCore {
      *   <li>{@link TreasureSyncPayload} —— 玩家登录时**全量**同步一次（客户端要拿整张表做本地预测）；</li>
      *   <li>{@link NpcDialogueOpenPayload} —— **不**做登录同步，只在玩家右键命中时把**那一条**发给他
      *       （对话是请求/响应式的，客户端只需要"这一次要显示的这一段"）。</li>
-     *   <li>{@link NpcDialogueReplyPayload} —— 本项目**第一个客户端 → 服务端**包：玩家点了回复选项。
-     *       只带"实体网络 id + 回复下标"，目标由服务端解析（见该包的类注释与联动设计文档 §3）。</li>
+     *   <li>{@link NpcDialogueReplyPayload} —— 玩家选择回复或关闭会话。跳转目标由服务端解析。</li>
      * </ul>
      */
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -200,7 +202,9 @@ public class BeLoongCore {
                 TreasureSyncPayload.TYPE,
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
-        registrar.playToClient(
+        // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("2");
+        dialogueRegistrar.playToClient(
                 NpcDialogueOpenPayload.TYPE,
                 NpcDialogueOpenPayload.STREAM_CODEC,
                 NpcDialogueOpenPayload::handleClient);
@@ -211,13 +215,13 @@ public class BeLoongCore {
                 ExecuteMarkSyncPayload.STREAM_CODEC,
                 ExecuteMarkSyncPayload::handleClient);
         // 注意方向：这是**服务端受理**的包（playToServer），不是 playToClient。
-        registrar.playToServer(
+        dialogueRegistrar.playToServer(
                 NpcDialogueReplyPayload.TYPE,
                 NpcDialogueReplyPayload.STREAM_CODEC,
                 NpcDialogueReplyPayload::handleServer);
         // NPC 一次性表情的时长申报（同样是 playToServer）：服务端据此到期清 DATA_EMOTE。
         // 长度是**客户端资产数据**，服务端无从知道 ⇒ 只能由客户端把结论送过来。
-        registrar.playToServer(
+        registrar.versioned("2").playToServer(
                 NpcEmoteDurationPayload.TYPE,
                 NpcEmoteDurationPayload.STREAM_CODEC,
                 NpcEmoteDurationPayload::handleServer);
@@ -227,14 +231,18 @@ public class BeLoongCore {
                 NpcClientReadyPayload.TYPE,
                 NpcClientReadyPayload.STREAM_CODEC,
                 NpcClientReadyPayload::handleServer);
-        // 客户端"这段过场播完了"（F2，2026-10-14）：服务端据此立刻结算（自己的钟降级为兜底）——
-        // 否则服务端按自己的 tick 宣布播完，会把客户端还在播的一次性动画中途清掉。
-        // 服务端 → 客户端："这段过场开始了、长 N tick"（F2 的客户端起表点）。
-        registrar.playToClient(
+        registrar.versioned("2").playToClient(NpcOpeningPreparePayload.TYPE, NpcOpeningPreparePayload.STREAM_CODEC,
+                NpcOpeningPreparePayload::handleClient);
+        registrar.playToServer(NpcOpeningSignalPayload.TYPE, NpcOpeningSignalPayload.STREAM_CODEC,
+                NpcOpeningSignalPayload::handleServer);
+        registrar.playToClient(NpcOpeningReleasePayload.TYPE, NpcOpeningReleasePayload.STREAM_CODEC,
+                NpcOpeningReleasePayload::handleClient);
+        // CG 开播和结束包用同一个实例编号配对。
+        registrar.versioned("2").playToClient(
                 CgStartedPayload.TYPE,
                 CgStartedPayload.STREAM_CODEC,
                 CgStartedPayload::handleClient);
-        registrar.playToServer(
+        registrar.versioned("2").playToServer(
                 CgFinishedPayload.TYPE,
                 CgFinishedPayload.STREAM_CODEC,
                 CgFinishedPayload::handleServer);
@@ -302,11 +310,9 @@ public class BeLoongCore {
      */
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
-        NpcCommand.register(event.getDispatcher());
+        NpcCommand.register(event.getDispatcher(), event.getBuildContext());
         CgCommand.register(event.getDispatcher());
         RouteCommand.register(event.getDispatcher());   // 按玩家定位的路线指派（ChatBox 选项调用）
-        // 玩家作用域：目标是"归属执行者、且类型匹配"的那只 NPC（ChatBox 选项调用；不依赖对话历史 —— 见类注释）
-        MynpcCommand.register(event.getDispatcher(), event.getBuildContext());
         EssenceCommand.register(event.getDispatcher(), event.getBuildContext());   // 技能注入主手魔源
         CleanDeadCommand.register(event.getDispatcher());                          // 清理假死尸体（全维度、仅执行时扫描）
     }
@@ -329,6 +335,7 @@ public class BeLoongCore {
     public void onServerStarted(ServerStartedEvent event) {
         DisasterBiomeSubstitution.logPossibleBiomes(event.getServer());
         BeloongSurfaceRules.logRegisteredNamespaces();
+        ShopWorldReload.onServerStarted(event);
     }
 
     /**

@@ -31,7 +31,7 @@ import java.util.Optional;
  *       找不到就退到兜底名；</li>
  *   <li>{@code trigger} 不上线 —— 触发判定只在服务端做，客户端渲染用不到它；</li>
  *   <li><b>回复选项只发"服务端已判定可见的项"</b>：每项 = 标签翻译键 + 它在数据 {@code replies[]}
- *       里的**原始下标**（缺省空表）。客户端点击后回传"实体 id + 该数据下标"，目标由服务端用自己的表解析。
+ *       里的**原始下标**（缺省空表）。客户端回传实体 ID、会话编号和回复下标，跳转目标由服务端解析。
  *       于是：改过的客户端无法让服务端播放任意 ChatBox 对话，也无法让服务端显示被阶段闸门隐藏的选项
  *       （阶段判定见 {@code NpcDialogueStage}）；且载荷里只有字符串与整数，
  *       天然满足下面那条"全函数永不抛"的不变量。</li>
@@ -42,6 +42,7 @@ import java.util.Optional;
  * @param fallbackNameKey 兜底名的翻译键（服务端取实体类型名，如 {@code entity.minecraft.villager}）
  * @param pages           逐页文本
  * @param entityId        目标实体的网络 id（客户端用于取命名牌自定义名；实体未加载时允许找不到）
+ * @param openId          本次会话编号，选择回复或关闭界面时回传
  * @param replies         **当前可见**的回复选项（标签键 + 数据下标；缺省空表 ⇒ 界面只有「离开」）
  */
 public record NpcDialogueOpenPayload(
@@ -49,6 +50,7 @@ public record NpcDialogueOpenPayload(
         String fallbackNameKey,
         List<NpcDialogueEntry.Page> pages,
         int entityId,
+        int openId,
         List<VisibleReply> replies
 ) implements CustomPacketPayload {
 
@@ -87,6 +89,7 @@ public record NpcDialogueOpenPayload(
                     ByteBufCodecs.STRING_UTF8, NpcDialogueOpenPayload::fallbackNameKey,
                     NpcDialogueEntry.Page.STREAM_CODEC.apply(ByteBufCodecs.list()), NpcDialogueOpenPayload::pages,
                     ByteBufCodecs.VAR_INT, NpcDialogueOpenPayload::entityId,
+                    ByteBufCodecs.VAR_INT, NpcDialogueOpenPayload::openId,
                     VisibleReply.STREAM_CODEC.apply(ByteBufCodecs.list()), NpcDialogueOpenPayload::replies,
                     NpcDialogueOpenPayload::new
             ).mapStream(buf -> (ByteBuf) buf);

@@ -10,7 +10,7 @@ import software.bernie.geckolib.model.GeoModel;
  * <p>
  * 资产由**本地模型暂存目录** {@code docs/models/} 迁移而来（该目录专门存放模型源文件、不入库）：
  * <ul>
- *   <li>{@code geo/mo.geo.json} —— 454 KB，<b>271 骨骼 / 858 立方体 / 1 根根骨骼
+ *   <li>{@code geo/mo.geo.json} —— 449 KB，<b>266 骨骼 / 858 立方体 / 1 根根骨骼
  *       （{@code Root_Molang}，{@code Root} 是它的子骨）</b>，无重名骨骼、无悬空 parent，
  *       {@code texture_width/height} 声明 512×512（与贴图实测一致）。
  *       来源是 {@code docs/models/末2/}（2026-09-27 换用，逐字节拷贝），
@@ -36,19 +36,11 @@ import software.bernie.geckolib.model.GeoModel;
  *   <li>{@code textures/entity/mo.png} —— 512×512 贴图，来自 {@code 末2/} 并经用户精简；
  *       2026-09-27 补嘴时只改了 1 个像素（{@code (511,511)}：透明 → 粉色），
  *       已逐像素校验"除该像素外与前一版完全相同"，PNG 头属性也未变。</li>
- *   <li>{@code animations/mo.animation.json}（<b>5</b> 条：{@code idle} / {@code walk} / {@code run} /
- *       {@code fly} / {@code attack}）+ {@code animations/mo.extra.animation.json}（<b>3</b> 条：
- *       {@code sit} / {@code dance} / {@code descend}）—— <b>2026-09-29 由一份拆成两份，并按"分档容差"抽稀
- *       （4.38 MiB → 2.86 MiB）</b>，取自 {@code 末/} 并经多轮修整。
- *       <br><b>Java 侧的名字字面量引用（截至 2026-09-30）</b>：{@code idle} / {@code walk} / {@code run} /
- *       {@code fly} / {@code attack} 走 {@code NpcEntity} 那组<b>可覆写</b>的 {@code *AnimationName()} 方法；
- *       {@code descend} 由 <b>CG 系统</b>播（{@code cg/instances/MoEntrance}，2026-09-30 接入）。
- *       剩下的 {@code sit} / {@code dance} <b>在 Java 侧已无引用</b> —— 它们原本的覆写随"姿态迁入表情系统"
- *       于 2026-09-29 被删（见 {@code DihuangLoongEntity} 里的留痕），现在只能由用户经
- *       {@code /beloong npc <target> play <name>} 手动点名播放（该子命令刻意不校验名字）。
- *       <br>⚠️ <b>{@code idle_old} 在两份资产里都不存在</b>（曾经存在，已随修整删除）——
- *       旧注释把它列为"已备好"是错的，不要再引用它。
- *       <br>这些键名都可被 {@code NpcEntity} 的可覆写方法改写。</li>
+ *   <li>{@code animations/mo.animation.json} 包含 {@code idle}、{@code walk}、{@code run}、
+ *       {@code fly}、{@code sit} 和 {@code attack}。{@code NpcEntity} 在乘坐需要坐姿的载具时
+ *       进入 {@code SIT} 状态并循环播放 {@code sit}，也可以用 {@code play sit} 手动播放。
+ *       {@code animations/mo.extra.animation.json} 包含角色专属动作 {@code dance} 和 {@code descend}，
+ *       两者均可手动播放，{@code descend} 还用于入场演出（{@code cg/instances/MoEntrance}）。</li>
  * </ul>
  * <p>
  * ⚠️ <b>本模型曾经还有一个独立的"翅膀常驻层"</b>（动画 {@code wings_idle} + {@code MoEntity}
@@ -63,9 +55,8 @@ import software.bernie.geckolib.model.GeoModel;
  * 而动画是按完整 rig 写的 ⇒ 旧模型下我们自己的动画有 <b>92 个被引用的骨骼名在 geo 里不存在</b>，
  * 那些通道被 GeckoLib 静默跳过（见下），走 / 跑 / 飞都只有约 62% 的骨骼真正生效。
  * <p>
- * 换用与动画匹配的几何后<b>只剩 5 个</b>（分布在 3 条动画上），而
- * {@code idle} / {@code walk} / {@code run} / {@code fly} / {@code descend} / {@code idle_old}
- * 全部 <b>100% 命中</b>。
+ * 换用与动画匹配的几何后，最初只剩 5 个骨名对不上，后来清理了对应轨道。
+ * 当前两份动画文件引用的骨骼均能在模型中找到。
  * <p>
  * 换模型前已核对过两件最容易出事的事，都通过：
  * <ul>
@@ -76,8 +67,8 @@ import software.bernie.geckolib.model.GeoModel;
  *       新的与 YSM 原版一致）、{@code Right_Wing_Root} 与 {@code Right_Wing_1} 各差 2.0。</li>
  * </ul>
  *
- * <h2>仍然对不上的 5 个骨骼名（分布在 3 条动画上）</h2>
- * 都是**新几何里根本没有这些名字**，改不了名、只能接受对应通道不生效：
+ * <h2>历史上清理过的 5 个骨骼引用</h2>
+ * 当时以下轨道引用了新几何里不存在的骨名：
  * <ul>
  *   <li>{@code dance}（星辉闪耀）—— 只缺 {@code Skirt}（裙摆，25 关键帧）⇒ 影响只有"裙摆不动"。
  *       （它引用的 {@code mouth} 已于 2026-09-27 补上，见上文"又补上了嘴"。）</li>
@@ -118,16 +109,9 @@ import software.bernie.geckolib.model.GeoModel;
  * （注意 {@code ysm.head_yaw} 是**绝对**视角 yaw，与地黄龙那个"头相对身体"的口径不同，
  * 符号要实机标定）。
  *
- * <h2>刻意不覆写 {@code crashIfBoneMissing()}</h2>
- * 本模型仍有 <b>5 个被动画引用、但 geo 里不存在的骨骼</b>（旧模型是 92 个，
- * 具体清单见上一节），分布在 3 条动画上。GeckoLib 默认
- * {@code crashIfBoneMissing() == false}（{@code GeoModel.java:91-93}），
- * 配合 {@code AnimationController.java:529-534} 的
- * {@code if (bone == null) continue;} ⇒ 只是那些骨骼不动、**不崩也不打日志**。
- * <p>
- * ⚠️ <b>不要"为了尽早发现问题"把它覆写成 {@code true}</b>：那会让本实体在**运行期**
- * 第一次播这些动画时直接抛 {@code RuntimeException("Could not find bone: ...")}。
- * 覆写是编译期就能改的，而崩是运行期才发生的 —— 这类"防御性收紧"在这里是纯粹的负收益。
+ * <h2>缺失骨骼的默认行为</h2>
+ * 沿用 GeckoLib 的 {@code crashIfBoneMissing() == false}。将来若替换资产引入了缺失骨骼，
+ * 播放时会跳过相应轨道。
  */
 public class MoModel extends GeoModel<MoEntity> {
 
@@ -139,16 +123,13 @@ public class MoModel extends GeoModel<MoEntity> {
             ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "animations/mo.animation.json");
 
     /**
-     * <b>扩展动画文件</b> —— 末的表情动画（{@code sit} / {@code dance} / {@code descend}）放在这里，
-     * 而不是主文件里。
+     * 末的角色专属动画 {@code dance} 和 {@code descend} 的资源路径。
      * <p>
      * 这是 GeckoLib <b>原生</b>的"一个模型多个动画文件"机制：{@code GeoModel.java:76-84} 的
      * {@code getAnimationResourceFallbacks}，查找顺序见 {@code GeoModel.java:144-158}
      * —— <b>主文件优先，名字 miss 才依次查 fallback</b>。因此不需要自定义加载器、也不需要合并脚本。
      * <p>
-     * ⚠️ <b>同名时主文件赢，extra 里那条会静默失效</b>（没有任何日志）。所以两文件的动画名
-     * <b>必须互不相交</b> —— 原先 {@code sit} 两边都有，已从主文件删掉。该不变量由探针
-     * {@code tools/YSMParser/probe_emote_assets.py} 的 A1 守着。
+     * 两份文件使用不同的动画名。同名时，备用文件中的动作会被主文件遮盖。
      * <p>
      * ⚠️ <b>它既不省内存也不省启动</b>：{@code GeckoLibCache.java:113-133} 在资源重载时把
      * {@code assets/<ns>/animations/} 下<b>所有</b> json 全量烘焙。拆文件的收益只是
@@ -179,7 +160,7 @@ public class MoModel extends GeoModel<MoEntity> {
      * 把 {@link #EXTRA_ANIMATION} 挂成主动画文件的<b>备用查找位置</b>。
      * <p>
      * 对调用方而言动画名就是"逻辑上合并"的一池：{@code idle}/{@code fly}/{@code walk}/
-     * {@code run}/{@code attack} 在主文件命中，{@code sit}/{@code dance}/{@code descend}
+     * {@code run}/{@code sit}/{@code attack} 在主文件命中，{@code dance}/{@code descend}
      * 落到 extra 命中；代价是每次查找最多多一次哈希查询。
      * <p>
      * 父类默认实现返回<b>空数组</b>，此处刻意覆写。将来若 extra 再拆出第三份文件，

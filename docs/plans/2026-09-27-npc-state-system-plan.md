@@ -1,5 +1,7 @@
 # 通用 NPC 状态系统 实施计划
 
+> **2026-12-03 更新**：现行命令使用 `state fly`。旧存档中的 `flying` 仍可读取。本文保留当时的代码和验收记录。
+
 > ⚠️ **2026-09-29 起本文件部分内容已作废**：`state` 已收缩到 `idle` / `flying` 两态，`sitting` / `dancing` 两个**姿态**连同 `isMovementMode()` 整条概念已删除，`sit` / `dance` 改为**表情系统**里用 `play` 播出的普通动画。
 > 取代它的设计见 `docs/plans/2026-09-29-npc-emote-system-design.md`。
 > 本文其余部分（落盘判据、四种还原入口、指令面的正交思想）**仍然有效**。
@@ -235,7 +237,7 @@ controllers.add(new AnimationController<>(this, "main", this.animationTransition
 
 ```java
 // ⚠️ 目标一律紧跟在 npc 之后、动作之前（2026-09-27 统一格式，见设计 D17'）：
-//     /beloong npc @e state flying   /beloong npc Mo attack @e[type=zombie]
+//     /beloong npc @e state fly   /beloong npc Mo attack @e[type=zombie]
 .then(Commands.argument("targets", EntityArgument.entities())
         .then(Commands.literal("state")
                 .then(Commands.argument("state", StringArgumentType.word())
@@ -338,7 +340,7 @@ Brigadier 会同时尝试字面量与"名为 `stop` 的实体"。**这是原版�
 
 | # | 动作 | 期望 |
 |---|---|---|
-| B1' | `@e state flying` | **原地悬停、不上升**（D2'） |
+| B1' | `@e state fly` | **原地悬停、不上升**（D2'） |
 | B2' | `@e move <50 格外坐标>`（飞行态） | **能飞到**（`FOLLOW_RANGE` 续路的回归） |
 | B3' | `@e stop`（飞行中） | **原地继续悬停**，状态不变 |
 | B4' | `@e move <坐标>`（`idle` 态） | 地面走过去 |
@@ -351,7 +353,7 @@ Brigadier 会同时尝试字面量与"名为 `stop` 的实体"。**这是原版�
 | B11' | `@e state fliing`（拼错） | **明确报错**并列出可用状态（严格策略） |
 | B12' | 手改存档状态名为非法值 | **回落 `IDLE`，不崩**（宽松策略） |
 | B13'' | 末 `@e state sitting` / `@e state dancing` | `sitting` **正常播 `sit`**（资产里有，261 骨骼）；`dancing` **会塌成 T-pose，属预期行为** |
-| B14' | 两个 NPC 各 `@e state flying` | 都播 `fly` 且姿势正常 |
+| B14' | 两个 NPC 各 `@e state fly` | 都播 `fly` 且姿势正常 |
 
 > **B13' 已改写为 B13''**：原文是"末执行 `@e state sitting` 不得塌成 T-pose"，它**基于一个错误前提**
 > —— 我当时只看了资产里"飞 / 翅膀"相关的动画子集，就断言"末没有 `sit`"。
@@ -369,7 +371,7 @@ Brigadier 会同时尝试字面量与"名为 `stop` 的实体"。**这是原版�
 2. **指令层的隐式退出与取消的顺序** —— `move`/`attack` 里的"先退出姿态再登记"若写反，
    表现为"命令看起来成功了但 NPC 不动"，且**不报错**。
 3. **资产缺动画时的表现是"预期行为"而不是"待修缺陷"** —— 按 §七 选 B，末执行
-   `state … dancing` **会塌成 T-pose**；而 `state … flying` / `state … sitting` 都正常
+   `state … dancing` **会塌成 T-pose**；而 `state … fly` / `state … sitting` 都正常
    （它有 `fly` 与 `sit`）。实机时**别把 `dancing` 那个当 bug 报**；真要让它也能跳，
    得先在资产里补一条 `dance`。
    <br>📌 **2026-09-27 更正**：本条此前写作"`sitting`/`dancing` 都会塌"，是**基于错误前提**

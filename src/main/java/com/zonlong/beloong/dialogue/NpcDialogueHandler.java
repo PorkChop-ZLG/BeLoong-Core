@@ -2,6 +2,7 @@ package com.zonlong.beloong.dialogue;
 
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.Config;
+import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -9,6 +10,8 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
 
 /**
  * NPC 对话的右键受理（**纯服务端**）。
@@ -71,18 +74,16 @@ public class NpcDialogueHandler {
             return;
         }
 
-        if (!Config.NpcDialogue.enabled.get()) {
-            return;
-        }
-        if (event.getHand() != InteractionHand.MAIN_HAND) {
+        if (!(player instanceof ServerPlayer serverPlayer) || event.getHand() != InteractionHand.MAIN_HAND) {
             return;
         }
 
         Entity target = event.getTarget();
-        // 交互闸门：统一走 NpcEntity#isTalkableBy —— 私有分身只认主人；**有剧情声明的公共锚点永不**可对话
-        // （调试视角只改"看得见"，不改"能交互"）。正常玩家看不到别人的分身（NpcEntity#visibleTo），
-        // 所以走不到这里；但改包/去同步的客户端可以凭实体 id 直接发交互 ⇒ 服务端必须自己判一次。
-        if (target instanceof NpcEntity npc && !npc.isTalkableBy(player)) {
+        if (target instanceof NpcEntity npc && NpcPrologueHandler.tryRestart(serverPlayer, npc)) {
+            return;
+        }
+        // 普通对话与锚点重开各自验证权限。调试可见性不授予任何一种交互权限。
+        if (!Config.NpcDialogue.enabled.get() || (target instanceof NpcEntity npc && !npc.isTalkableBy(player))) {
             return;
         }
         NpcDialogueEntry entry = NpcDialogueLoader.INSTANCE.get(target.getType());
@@ -97,21 +98,18 @@ public class NpcDialogueHandler {
             return;
         }
 
-        if (!(player instanceof ServerPlayer serverPlayer)) {
-            return;
-        }
-
-        // 记下"该玩家最近对话过的 NPC" —— ChatBox 的选项 click 只能以玩家身份执行命令，
-        // 命令里选不出"正在对话的那个 NPC"，所以由这里记、由 /beloong route <名> 用（设计 D2）。
-        LastDialogueNpc.remember(serverPlayer, target);
+        // 只把**当前可见**的回复发下去，且带"它在 replies[] 里的原始下标"；
+        // 目标（chatbox RL / 组 / 页号）留在服务端（设计 D1），阶段判定见 NpcDialogueStage。
+        List<Integer> visibleIndices = NpcDialogueStage.visibleIndices(serverPlayer, entry);
+        // 回复或关闭时回传本次编号，同时留下实际下发的选项供回复时核对。
+        int openId = NpcDialogueSession.open(serverPlayer, target, entry, visibleIndices);
         PacketDistributor.sendToPlayer(serverPlayer, new NpcDialogueOpenPayload(
                 entry.name(),
                 target.getType().getDescriptionId(),
                 entry.pages(),
                 target.getId(),
-                // 只把**当前可见**的回复发下去，且带"它在 replies[] 里的原始下标"；
-                // 目标（chatbox RL / 组 / 页号）留在服务端（设计 D1），阶段判定见 NpcDialogueStage。
-                NpcDialogueStage.visibleIndices(serverPlayer, entry).stream()
+                openId,
+                visibleIndices.stream()
                         .map(i -> new NpcDialogueOpenPayload.VisibleReply(
                                 entry.replies().get(i).text(), i))
                         .toList()));

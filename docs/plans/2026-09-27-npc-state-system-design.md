@@ -1,5 +1,7 @@
 # 通用 NPC 状态系统 设计文档
 
+> **2026-12-03 更新**：现行命令使用 `state fly`。旧存档中的 `flying` 仍可读取。本文保留当时的代码和验收记录。
+
 > ⚠️ **2026-09-29 起本文件部分内容已作废**：`state` 已收缩到 `idle` / `flying` 两态，`sitting` / `dancing` 两个**姿态**连同 `isMovementMode()` 整条概念已删除，`sit` / `dance` 改为**表情系统**里用 `play` 播出的普通动画。
 > 取代它的设计见 `docs/plans/2026-09-29-npc-emote-system-design.md`。
 > 本文其余部分（落盘判据、四种还原入口、指令面的正交思想）**仍然有效**。
@@ -127,7 +129,7 @@ boolean isMovementMode();     // IDLE / FLYING → true ; SITTING / DANCING → 
 **固定位置**，读法、联想与补全都一致，不必每条子命令各记一遍参数顺序。
 旧格式是"动作在前、目标在后"（`npc state <targets> <state>`），已废弃。
 
-**被删除的旧指令**：`walk`（→ `move`）、`fly on|off`（→ `state … flying` / `state … idle`）、
+**被删除的旧指令**：`walk`（→ `move`）、`fly on|off`（→ `state … fly` / `state … idle`）、
 `fly to <pos>`（→ `move <pos>`）。
 
 **对称性（设计意图，不是巧合）**：
@@ -145,7 +147,7 @@ attack <victim> ↔ attack stop      攻击轴：打谁   ↔ 不打
 
 | 指令 | 状态 | 移动指令 | 攻击指令 |
 |---|---|---|---|
-| `state <t> flying` / `state <t> idle` | 切换 | **保留**，按新模式重跑 | 保留 |
+| `state <t> fly` / `state <t> idle` | 切换 | **保留**，按新模式重跑 | 保留 |
 | `state <t> sitting` / `dancing` | 切换 | **取消** | **取消** |
 | `move <t> <pos>` | 若是姿态 ⇒ 先隐式切 `idle` | 登记新目标 | 不动 |
 | `stop <t>` | **不动** | **取消** | 不动 |
@@ -215,7 +217,7 @@ attack <victim> ↔ attack stop      攻击轴：打谁   ↔ 不打
 | # | 决策 | 依据 |
 |---|---|---|
 | **D1'** | 状态用**单一互斥枚举**，不用多个布尔、也不用正交双轴 | 用户裁定；vanilla `Armadillo`/`Sniffer` 同模型 |
-| **D2'** | **`fly on`（现 `state … flying`）不起飞，只在原地悬停** | 用户裁定。这同时**从根上绕开**了飞行那一轮暴露的"竖直滑行几十格"问题（见 §六 C），比任何刹车方案都直接 |
+| **D2'** | **`fly on`（现 `state … fly`）不起飞，只在原地悬停** | 用户裁定。这同时**从根上绕开**了飞行那一轮暴露的"竖直滑行几十格"问题（见 §六 C），比任何刹车方案都直接 |
 | **D3'** | 全部状态经 `npc <targets> state <state>` 控制，**包括 `idle` 与 `flying`** | 用户裁定；指令面可扩展，加状态不改指令树 |
 | **D4'** | `fly` 与 `walk` **合并成 `move`** —— 只要移动就用 `move`，走法由状态决定 | 用户裁定；用户不必记"现在该用 walk 还是 fly" |
 | **D5'** | **保留 `stop`**：只停寻路（`move` 的反面），**维持当前状态** | 用户裁定。它保住了"停下但保持状态"这个能力（如飞行中停下继续悬停） |
@@ -263,7 +265,7 @@ attack <victim> ↔ attack stop      攻击轴：打谁   ↔ 不打
 
 | # | 动作 | 期望 |
 |---|---|---|
-| B1' | `@e state flying` | **原地悬停、不上升**（D2'） |
+| B1' | `@e state fly` | **原地悬停、不上升**（D2'） |
 | B2' | `@e move <50 格外坐标>`（`flying` 态） | 能飞到（`FOLLOW_RANGE` 续路的回归） |
 | B3' | `@e stop`（飞行中） | **停在原地继续悬停**，状态不变 |
 | B4' | `@e move <坐标>`（`idle` 态） | 地面走过去 |
@@ -285,7 +287,7 @@ attack <victim> ↔ attack stop      攻击轴：打谁   ↔ 不打
    `FlyingMoveControl.java:46` 对 Y 是 **bang-bang**（`yya = d1 > 0 ? f1 : -f1`，无比例项），
    理论上"陡峭/纯竖直"的 `move` 可能过冲。**实机未出现**（路径的竖直分量通常在到达前被化解）。
    ⇒ 将来若有人报"飞高了停不住"，**先查这一条**。
-   （D2' 已消灭最常见的触发路径：`state … flying` 不再上升。）
+   （D2' 已消灭最常见的触发路径：`state … fly` 不再上升。）
 2. **`attack <t> stop` 的 Brigadier 歧义**：`stop` 落在"本该是实体参数"的位置，
    Brigadier 会同时尝试"字面量"与"名为 `stop` 的实体"。**这是原版接受的形状**
    （`/tag <targets> add|remove|list` 同构造）。实际风险可忽略，代码注释中记录。

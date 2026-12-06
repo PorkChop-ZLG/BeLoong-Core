@@ -5,6 +5,7 @@ import com.zonlong.beloong.entity.DihuangLoongEntity;
 import com.zonlong.beloong.entity.MoEntity;
 import com.zonlong.beloong.entity.DreadKingRitualMarker;
 import com.zonlong.beloong.entity.TornadoEntity;
+import com.zonlong.beloong.entity.WhiteDragonEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -20,6 +21,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  *   <li>{@link #TORNADO} — 龙卷风（{@code beloong:tornado}），由龙技能「龙卷风」发射</li>
  *   <li>{@link #DIHUANG_LOONG} — 地黄龙 NPC（{@code beloong:dihuang_loong}），站桩生物 NPC</li>
  *   <li>{@link #MO} — 末 NPC（{@code beloong:mo}），站桩生物 NPC（YSM 移植模型）</li>
+ *   <li>{@link #WHITE_DRAGON} — 白龙 NPC（{@code beloong:white_dragon}），公共站桩 NPC</li>
  *   <li>{@link #DREAD_KING_RITUAL_MARKER} — 死王仪式标记（{@code beloong:dread_king_ritual_marker}），
  *       在黯影宝库顶部计时 352 tick 后召唤不祥死者之王；<b>永不发送客户端，无需渲染器</b></li>
  * </ul>
@@ -105,6 +107,14 @@ public final class ModEntities {
                     .clientTrackingRange(10)
                     .fireImmune()
                     .build("beloong:mo"));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<WhiteDragonEntity>> WHITE_DRAGON =
+            ENTITIES.register("white_dragon", () -> EntityType.Builder
+                    .<WhiteDragonEntity>of(WhiteDragonEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F)
+                    .clientTrackingRange(10)
+                    .fireImmune()
+                    .build("beloong:white_dragon"));
 
     /**
      * 死王仪式标记实体。
