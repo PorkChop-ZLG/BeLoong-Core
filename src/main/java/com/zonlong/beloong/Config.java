@@ -830,9 +830,8 @@ public class Config {
                 .comment("Shop ids to reload on world start (empty disables; no .shop suffix)",
                         "启动时重载的商店 ID 列表（留空则关闭；不带 .shop 后缀）")
                 .translation("beloong.configuration.shopReloadShops")
-                // 允许空列表：配置页才能删掉最后一项；同时给"新增"按钮一个合法种子。
-                .defineListAllowEmpty("reloadShops", List.of("beloong"), () -> "beloong",
-                        s -> s instanceof String str && !str.isBlank());
+                // 空白项由重载入口告警并跳过，避免 NeoForge 把全空白列表纠正为默认商店。
+                .defineListAllowEmpty("reloadShops", List.of("beloong"), () -> "beloong", String.class::isInstance);
 
         Shop.resetStocksOnReload = SERVER_BUILDER
                 .comment("When reloading on world start, also reset merchant stock (reloadOpenShop semantics)",

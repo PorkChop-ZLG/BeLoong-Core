@@ -1,6 +1,6 @@
 # 商店与 NPC 对话集成实施计划
 
-> 2026-12-06 复核修订。存档启动重载默认保留余量，NPC 只负责开店。此文供 DeepSeek 实施，当前未执行。配套 [设计](2026-12-05-shop-integration-design.md)。
+> 2026-12-06 收尾。存档启动重载默认保留余量，NPC 只负责开店。已实施并通过构建与离线回归，游戏内验收待完成。配套 [设计](2026-12-05-shop-integration-design.md) · [收尾记录](2026-12-06-shop-integration-review-fixes-plan.md#六收尾修复2026-12-06)。
 
 实施范围仅为 `D:/Minecraft/BeLoong-Core-NPC`，白龙对白与语言键也随模组资源分发。整合包侧不改任何文件：原有 `.shop` 只用于只读核对，写文件及库存场景使用测试副本，实机测试使用独立测试存档。依赖升级、商品进度解锁和商店 UI 改造另行处理。
 
@@ -23,11 +23,11 @@
 ## C · 存档启动重载
 
 1. 在 [Config.java](../../src/main/java/com/zonlong/beloong/Config.java) 的 `SERVER_SPEC` 添加 `shop.autoReloadOnWorldLoad=true`、`shop.reloadShops=["beloong"]` 和 `shop.resetStocksOnReload=false`。列表允许为空。用设计 §3.6 的键显式绑定 `.translation()`，中英文同步。
-2. 新增 `compat/viscriptshop/ShopWorldReload.java`，从 [BeLoongCore.java](../../src/main/java/com/zonlong/beloong/BeLoongCore.java) 已有的 `ServerStartedEvent` 回调调用一次。关闭、空列表或上游存档未就绪时提前结束，上游存档未就绪记 `WARN`。列表逐项规范化、去重及处理，某项失败后继续处理下一项。启动日志按项记录结果。
+2. 新增 `compat/viscriptshop/ShopWorldReload.java`，从 [BeLoongCore.java](../../src/main/java/com/zonlong/beloong/BeLoongCore.java) 已有的 `ServerStartedEvent` 回调调用一次。关闭、空列表或上游存档未就绪时提前结束，上游存档未就绪记 `WARN`。列表逐项规范化、去重及处理，空白项告警并跳过，某项失败后继续处理下一项。启动日志按项记录结果。
 3. 按设计 §3.4 验证路径、16 MiB NBT 配额及必要结构，再用 `Shop.deserializeRuntimeInfo(Platform.getFrozenRegistry(), rootTag, migrateLegacy)` 解码。用现有 `beloong.shop`、包含物品组件的商品、合法空分类和启用迁移时的旧版包装回归。截断压缩流、结构错误、意外丢失分类或商品、路径越界或缺失文件，均记录 `WARN` 并保留旧定义、余量及计时。
 4. 默认用 `setShopInfo(id, parsed)` 写入新定义并清文件缓存。分类 ID 和商品 ID 保持相同的有限商品，已有余量超过新上限时通过上游 `getMerchantStock` 和 `setMerchantStock` 封顶。默认保留周期记录。显式启用重置时才调用 `reloadOpenShop(id)`，安装新定义，并从 `ShopRefreshData` 删除该店两个模式的计时。实际改动计时后置脏。首次开店按新基线登记时间。
 
-**检查** 单人退出再进入存档和专用服务器重启均执行一轮。覆盖多个商店、重复 ID、损坏文件排在有效文件前、关闭开关、空列表。玩家加入、换维度、再次开店和 `/reload` 期间不新增重载日志。
+**检查** 单人退出再进入存档和专用服务器重启均执行一轮。覆盖多个商店、重复 ID、损坏文件排在有效文件前、关闭开关、空列表和仅含空白项的列表。玩家加入、换维度、再次开店和 `/reload` 期间不新增重载日志。
 
 ## D · 对话打开商店
 
@@ -61,7 +61,7 @@
 
 ## 实施状态（2026-12-06）
 
-已按 A–F 全部实现，构建与开发环境启动通过，作者实机验收待做。
+A–F 已实施，初版有开发环境启动记录。收尾版完成 Java 21 构建及 27 项独立 Java 回归断言，作者实机验收待做。收尾版记录见配套修复计划。
 
 - 依赖：`build.gradle` 增加 `viscriptshop-1408178:9413061`、`ldlib-626676:9786369`（各 `compileOnly` + `localRuntime`）；`neoforge.mods.toml` 增加 `viscript_shop` required `[1.2.5]`（AFTER / BOTH）。
 - 注入：`mixin/viscriptshop/ViScriptShopServerUtilMixin` 注入四参数 `serverOpenShop` 的 `getPlayerVisibleShopInfo` 调用点；`run/logs/debug.log` 已出现 `Mixing ... ViScriptShopServerUtilMixin ... into com.viscriptshop.util.ViScriptShopServerUtil`。
@@ -69,5 +69,5 @@
 - 对话：`NpcDialogueEntry.Reply` 增加 `open_shop`，`chatbox`/`group` 改可选并校验"恰好一种动作"；`NpcDialogueReplyPayload` 先验目标与快照、一次性消费会话，再按 ChatBox / 开店分发；白龙对话与中英键已入模组资源。
 - **与设计的偏差（必要）**：`Shop` 实现 `IRuntimeFileProject`、`CategoryInfo`/`MerchantInfo` 实现 `StageRestricted`，这些接口来自商店 JAR 内嵌的 ViScriptLib，编译期不可见。因此 `ShopWorldReload` 的 `.shop` 解码与分类/商品遍历改为反射（`Shop.unwrapRuntimeTag`/`getRuntimeDataVersion`/`deserializeRuntimeInfo`），`.shop` 后缀与数据版本号在本地另抄常量；`ShopInfo` 与 `setShopInfo` 仍直接调用。运行时反射失败会 WARN 并保留旧定义，不影响其它店。
 - 证据：`.\gradlew.bat build --rerun-tasks --no-build-cache --offline --no-configuration-cache` 退出码 0；`runClient` 到主菜单，`latest.log` 无 BeLoong ERROR/FATAL；`runServer` 正常启动并停服。为验证重载，开发运行目录放了一份 `run/ldlib2/assets/viscript_shop/shop/beloong.shop`（`run/` 不入库）。
-- 未做：中英 `%s`/键集校验用脚本完成（`zh=en=397`，无单边键）；游戏内 10 条验收仍由作者在独立测试存档执行。
+- 双语 `%s` 与键集已核对（`zh=en=397`，无单边键）。游戏内验收由作者在独立测试存档执行。
 

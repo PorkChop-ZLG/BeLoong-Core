@@ -1,6 +1,6 @@
 # 商店与 NPC 对话集成设计
 
-> 2026-12-06 复核修订。商店在存档启动时重读定义，默认保留余量。本文是交付 DeepSeek 的现行设计，待实施和实机验收。配套 [实施计划](2026-12-05-shop-integration-plan.md)。
+> 2026-12-06 收尾。商店在存档启动时重读定义，默认保留余量。已实施并完成构建与离线回归验证，游戏内验收待完成。配套 [实施计划](2026-12-05-shop-integration-plan.md) · [收尾记录](2026-12-06-shop-integration-review-fixes-plan.md#六收尾修复2026-12-06)。
 
 ## 1. 目标与范围
 
@@ -64,7 +64,7 @@
 
 将 `Reply` 的 `chatbox` 和 `group` 改为 `Optional<ResourceLocation>`、`Optional<String>`，把现有 `Reply.CODEC` 的两处 `fieldOf` 改成 `optionalFieldOf`，并为 `open_shop` 加 `optionalFieldOf`。用 `validate` 或 `flatXmap` 要求每条回复恰好选择 ChatBox 或 `open_shop` 其中一种。ChatBox 仍须提供 `chatbox` 和非空 `group`，`index` 保持可选。商店回复携带孤立的 `group` 或 `index` 时拒绝加载。现有 `chatbox` 加 `group` 的写法仍合法。
 
-商店 ID 使用 `ShopHelper.normalizeShopLocation` 校验并保存规范化字符串。ID 是不带 `.shop` 后缀的相对逻辑路径，允许子目录。加载阶段解析数据，点击时检查商店是否可用。现有加载器会跳过无效对话文件并报告位置。
+商店 ID 使用 `ShopHelper.normalizeShopLocation` 校验并保存规范化字符串。ID 是不带 `.shop` 后缀的相对逻辑路径，允许子目录。路径中的当前目录段和重复分隔符会被规范化，绝对路径、Windows 盘符或根相对路径以及父目录段会被拒绝。加载阶段解析数据，点击时检查商店是否可用。现有加载器会跳过无效对话文件并报告位置。
 
 点击后沿用现有会话校验及消费顺序。先验证完整 `Reply` 快照、进度与动作目标，再一次性消费会话并执行动作。找不到商店时用 actionbar 提示，玩家可以重新右键开对话。ChatBox 成功分支继续更新 `LastDialogueNpc`。开店分支调用 `ViScriptShopServerUtil.serverOpenShop(player, id)`，目标由服务端回复记录提供，沿用现有对话协议和原生 UI。
 
@@ -80,10 +80,10 @@ resetStocksOnReload = false
 ```
 
 1. 将批量重载接入 `BeLoongCore` 已有的 `ServerStartedEvent`。ViScriptShop 在主世界 `LevelEvent.Load` 初始化 `shop_info`，所以在服务端启动完成后处理。每个单人存档会话或专用服务器启动只运行一轮。玩家登录、切换维度和数据包 `/reload` 均不触发。开关关闭或列表为空时跳过这轮。 [化龙核心启动入口](../../src/main/java/com/zonlong/beloong/BeLoongCore.java#L334) · [上游主世界初始化](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/event/ShopServerEvent.java:15)
-2. 批量入口先确认上游 `ShopSavedData` 已就绪。逐条规范化列表中的商店 ID，去重并保持配置顺序。无效项写日志，其余项继续。重载入口由世界启动事件调用，无需玩家会话，也无需持久化完成标记。
-3. 从 `LDLib2.getAssetsDir()` 与 `ShopHelper.SHOP_PATH` 解析 `id + Shop.SUFFIX`。确认真实路径仍在商店目录内、文件为常规文件且实际路径拼写与 ID 一致。用 `NbtIo.readCompressed` 和 `NbtAccounter.create(16L * 1024 * 1024)` 预读。现有 `beloong.shop` 解压为 644,936 字节，原版读取器实测记账 2,561,420 字节，16 MiB 留出扩展余量。`ShopHelper.getShop(id, false)` 会把读取异常转为空标签，所以单独预读。
-4. 用 `Shop.unwrapRuntimeTag()` 和 `Shop.getRuntimeDataVersion()` 校验结构，允许合法空分类列表。迁移开关打开时，兼容上游支持的旧版 `categoryInfos.payload` 列表包装。随后直接用 `Shop.deserializeRuntimeInfo(Platform.getFrozenRegistry(), rootTag, migrateLegacy)`，把迁移和默认值处理交给上游。对照预检结构和解码结果，避免把缺失分类或解码后意外丢失分类、商品的结果当作成功。文件缺失、压缩异常或结构无效时记录带商店 ID 和原因的 `WARN`，保留旧定义、余量和计时，其余店继续。 [上游文件读取](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/util/ShopHelper.java:73) · [上游解码和迁移](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/gui/data/Shop.java:121)
-5. 通过校验后在同一服务端主线程提交。默认用 `ViScriptShopServerUtil.setShopInfo(id, parsed)` 安装定义，保留已记录的余量和周期。商品用分类 ID 与商品 ID 区分。同一商品的新有限库存上限低于已记余量时，仅把旧余额封顶到新上限。库存上限调高时已保存余量照旧，缺少余量的记录由上游回落到新基准。使用 `ShopSavedData#getMerchantStock`、`setMerchantStock` 处理封顶，沿用上游商品键。成功提交后清一次文件缓存。
+2. 批量入口先确认上游 `ShopSavedData` 已就绪。逐条规范化列表中的商店 ID，去重并保持配置顺序。无效项写日志，其余项继续。空白字符串由重载入口跳过，`reloadShops=[""]` 不会回填默认店，`reloadShops=[]` 直接跳过重载。重载入口由世界启动事件调用，无需玩家会话，也无需持久化完成标记。
+3. 从 `LDLib2.getAssetsDir()` 与 `ShopHelper.SHOP_PATH` 解析 `id + Shop.SUFFIX`。确认真实路径仍在商店目录内、文件为常规文件且实际路径拼写与 ID 一致，然后打开已校验的真实路径。用 `NbtIo.readCompressed` 和 `NbtAccounter.create(16L * 1024 * 1024)` 预读。现有 `beloong.shop` 解压为 644,936 字节，原版读取器实测记账 2,561,420 字节，16 MiB 留出扩展余量。`ShopHelper.getShop(id, false)` 会把读取异常转为空标签，所以单独预读。
+4. 每轮启动读取一次上游 `enableLegacyDataMigration`。用 `Shop.unwrapRuntimeTag()` 取店数据，以 `Shop.getRuntimeDataVersion(rootTag, unwrapped)` 识别版本。安装前检查分类、商品列表及其中的记录类型，核对非空且各自唯一的分类和商品 ID，并要求存在合法整数库存上限（`-1` 表示无限）。ID 不得包含上游库存键分隔符 U+001F。允许显式空列表。在开启迁移且数据为 v1 时，也接受上游的 `categoryInfos.payload` 和 `merchants.payload` 包装。将完整根标签传给 `Shop.deserializeRuntimeInfo(Platform.getFrozenRegistry(), rootTag, migrateLegacy)`，保留根或元数据中的版本信息。解码后核对分类、商品的数量、ID 与库存上限。文件缺失、压缩异常、结构错误或解码不一致时按店记录 `WARN`，保留旧定义、余量和计时，其余店继续。 [上游文件读取](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/util/ShopHelper.java:73) · [上游解码和迁移](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/gui/data/Shop.java:121)
+5. 通过校验后在同一服务端主线程提交。默认用 `ViScriptShopServerUtil.setShopInfo(id, parsed)` 安装定义，保留已记录的余量和周期。商品用分类 ID 与商品 ID 区分。同一商品的新有限库存上限低于已记余量时，仅把旧余额封顶到新上限。库存上限调高时已保存余量照旧，缺少余量的记录由上游回落到新基准。用 `ShopSavedData#getMerchantStock` 在安装前算出需要封顶的余量，安装后用 `setMerchantStock` 应用结果。封顶复用预检得到的分类、商品和库存上限。成功提交后清一次文件缓存。
 6. 当 `resetStocksOnReload=true` 时，改走 `reloadOpenShop(id)` 的原生重置，再安装已验证的定义，并清除该店的周期补货记录、标记化龙核心的周期存档为脏。成功日志 `INFO` 应标明店名和是否重置库存。配置外商店的定义、余量和计时不变。 [上游定义写入](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/gui/data/ShopSavedData.java:37)
 
 列入 `reloadShops` 的商店以服务端 `.shop` 文件为启动时的定义来源。仅写入世界存档的商品或价格调整会被文件覆盖。在编辑器保存或上传到服务端 `.shop` 的内容会在下次启动加载。需要保留只存在于运行存档的调整时，将该店移出启动清单。 [编辑器保存源码](/D:/Minecraft/开源模组参考文件/ViScriptShop/src/main/java/com/viscriptshop/gui/data/Shop.java:512)

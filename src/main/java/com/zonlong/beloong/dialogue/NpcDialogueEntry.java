@@ -3,9 +3,9 @@ package com.zonlong.beloong.dialogue;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.viscriptshop.util.ShopHelper;
 // 只为 javadoc 的 {@link NpcEntity} 而导入（"stop_emote 只在被对话的实体是 NpcEntity 时生效"）
 import com.zonlong.beloong.entity.NpcEntity;
-import com.viscriptshop.util.ShopHelper;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -125,6 +125,31 @@ public record NpcDialogueEntry(
                 Page::new);
     }
 
+    /** 商店 ID 沿用上游路径规范化，允许子目录，数据里省略 .shop 后缀。 */
+    private static String parseShopId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("open_shop must not be blank");
+        }
+        String id = ShopHelper.normalizeShopLocation(raw);
+        if (id.toLowerCase(Locale.ROOT).endsWith(".shop")) {
+            throw new IllegalArgumentException("open_shop must not include the .shop suffix: " + raw);
+        }
+        if (id.startsWith("/") || id.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("open_shop must be a relative shop id: " + raw);
+        }
+        return id;
+    }
+
+    private static final Codec<String> SHOP_ID_CODEC = Codec.STRING.comapFlatMap(
+            raw -> {
+                try {
+                    return DataResult.success(parseShopId(raw));
+                } catch (IllegalArgumentException e) {
+                    return DataResult.error(e::getMessage);
+                }
+            },
+            Function.identity());
+
     /**
      * 一条「回复」选项 —— NPC 对话播放完毕后出现在「离开」**上方**，点击后进入 ChatBox 的某段对话。
      * <p>
@@ -174,50 +199,6 @@ public record NpcDialogueEntry(
      * @param openShop         服务端商店 ID（如 {@code beloong}；与 chatbox 二选一）
      * @param stopEmote        点击时是否停掉该 NPC 的表情动画（缺省 false = 不清）
      */
-    /**
-     * 商店 ID 的加载期规范化（与整条回复的 {@link #validate} 同属"坏数据在加载期拒绝"）。
-     *
-     * <p>规则与上游 {@code ShopHelper.normalizeShopLocation} 对齐后更严格：不带 {@code .shop} 后缀、
-     * 不接受绝对路径 / {@code .} / {@code ..} 段 / 反斜杠 / 冒号 —— 这些只可能是手写错误，
-     * 静默放过就会在点击时变成"商店不存在"，难以排查。
-     */
-    static String parseShopId(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("open_shop must not be blank");
-        }
-        String id;
-        try {
-            id = ShopHelper.normalizeShopLocation(raw);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("open_shop is not a valid shop id: " + raw);
-        }
-        if (id == null || id.isBlank()) {
-            throw new IllegalArgumentException("open_shop is not a valid shop id: " + raw);
-        }
-        if (id.toLowerCase(Locale.ROOT).endsWith(".shop")) {
-            throw new IllegalArgumentException("open_shop must not include the .shop suffix: " + raw);
-        }
-        if (id.indexOf('\\') >= 0 || id.indexOf(':') >= 0 || id.startsWith("/")) {
-            throw new IllegalArgumentException("open_shop must be a relative shop id: " + raw);
-        }
-        for (String segment : id.split("/", -1)) {
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
-                throw new IllegalArgumentException("open_shop must not contain empty, '.' or '..' segments: " + raw);
-            }
-        }
-        return id;
-    }
-
-    private static final Codec<String> SHOP_ID_CODEC = Codec.STRING.comapFlatMap(
-            raw -> {
-                try {
-                    return DataResult.success(parseShopId(raw));
-                } catch (IllegalArgumentException e) {
-                    return DataResult.error(e::getMessage);
-                }
-            },
-            Function.identity());
-
     public record Reply(String text, Optional<ResourceLocation> chatbox, Optional<String> group,
                         Optional<Integer> index,
                         Optional<ResourceLocation> startAdvancement,
