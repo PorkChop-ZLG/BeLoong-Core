@@ -35,6 +35,11 @@ import java.util.UUID;
 public final class NpcPrologueHandler {
     private static final ResourceLocation ENTRANCE_DONE = ResourceLocation.parse("beloong:npc/1_0");
     private static final int PREPARATION_TIMEOUT_TICKS = 200;
+    /**
+     * 未在开场中的玩家每隔多少 tick 做一次离线结算与自动开场检查（2026-12-06 审计第 3 条恢复节流）。
+     * 开场延迟以秒计，最多推迟 19 tick；进行中的开场（{@link #tickOpening}）仍每 tick 推进。
+     */
+    private static final int SCAN_INTERVAL_TICKS = 20;
     private static final float ENTRANCE_YAW = 180.0F;
 
     private static final Map<UUID, Long> CLIENT_READY_AT = new HashMap<>();
@@ -150,10 +155,9 @@ public final class NpcPrologueHandler {
             try {
                 if (opening != null) {
                     tickOpening(opening, enabled);
-                } else if (enabled) {
-                    if (clock(player) % 20 == 0) {
-                        NpcStoryHandler.settleOfflineExpiry(player);
-                    }
+                } else if (enabled && clock(player) % SCAN_INTERVAL_TICKS == 0) {
+                    // 同一 tick 内先结算离线到期，再判断能否自动开场（顺序同前）。
+                    NpcStoryHandler.settleOfflineExpiry(player);
                     checkAutomaticOpening(player);
                 }
             } catch (RuntimeException e) {

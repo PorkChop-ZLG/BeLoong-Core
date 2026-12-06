@@ -122,11 +122,16 @@ public class NpcStoryHandler {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        // 普通对话也读取进度；即使剧情关闭，授予和撤回仍应使其缓存失效。
-        NpcDialogueStage.invalidate(player);
+        // 普通对话也读取进度；即使剧情关闭，完成状态的变化仍应使其缓存失效。
+        // 缓存只存「是否完成」（2026-12-06 审计第 2 条）：本事件对每个判据都会发（含配方进度，
+        // PlayerAdvancements.java:178），只有「授予后刚好完成」与「撤回后不再完成」会改变缓存值。
+        boolean revoke = event.getProgressType() == AdvancementEvent.AdvancementProgressEvent.ProgressType.REVOKE;
+        if (revoke ? !event.getAdvancementProgress().isDone() : wasJustCompleted(event)) {
+            NpcDialogueStage.invalidate(player);
+        }
         boolean enabled = Config.NpcStory.enabled.get();
         ResourceLocation changed = event.getAdvancement().id();
-        if (event.getProgressType() == AdvancementEvent.AdvancementProgressEvent.ProgressType.REVOKE) {
+        if (revoke) {
             if (!event.getAdvancementProgress().isDone()) {
                 NpcStoryLoader.INSTANCE.all().forEach((type, story) -> {
                     if (REVOKING.contains(storyOwner(player, type))) {

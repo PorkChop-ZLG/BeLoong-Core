@@ -45,6 +45,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -767,6 +768,62 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         this.tickMoveCommand();
+    }
+
+    /**
+     * 休眠的分身整段跳过 {@code aiStep}（2026-12-06 审计第 1 条，设计见
+     * {@code docs/plans/2026-12-06-npc-dormant-double-design.md}）。
+     * <p>
+     * 跳过的是 AI（{@code LivingEntity.java:2767} 的 {@code serverAiStep}）、移动物理与推挤查询
+     * （{@code :2848} 的 {@code pushEntities()}）。推挤查询必须一起跳：{@link #isPushable()} 只让候选在
+     * {@code EntitySelector.java:57} 被过滤掉，区域扫描照做；叠在同一点的 N 只分身每 tick 合计 O(N²)。
+     * 火、虚空、流体状态在 {@code baseTick} 里，不受影响。
+     */
+    @Override
+    public void aiStep() {
+        if (this.isDormant()) {
+            return;
+        }
+        super.aiStep();
+    }
+
+    /**
+     * 是否休眠：通关后保留、已经停下、且主人此刻不可能看见它的私有分身。
+     * <p>
+     * 三组条件全部满足才休眠，任何一项不满足立即恢复（每 tick 重判）：
+     * <ul>
+     *   <li><b>剧情已结束</b>：私有分身且带「通关保留」标记 —— 该标记只由对账器在确认终点进度后写入，
+     *       进行中的剧情永远不会休眠。</li>
+     *   <li><b>已经停下</b>：没有移动目标、没有走到一半的路线（路线名在走完后保留、下标停在终点，
+     *       见 {@link #routeFinished()}；路线数据缺失时属于「挂起」，按保守处理不休眠）、
+     *       没有攻击指令、没有骑乘关系，且站在地上或处于飞行悬停，且不在任何流体中。
+     *       流体推动在 {@code baseTick} 里每 tick 累加速度（{@code Entity.java:455}、{@code :3391}），
+     *       而阻尼与位移在被跳过的 {@code travel} 里 ⇒ 休眠会让速度无限累积；留在流体里也保住
+     *       「被水流冲走是设计目的」这条裁定。
+     *       通关进度与第二段路线是同一条命令下发的，所以「已通关」时分身往往还在走向终点。</li>
+     *   <li><b>主人看不见</b>：离线、不在同一维度，或水平距离超出该实体的追踪距离。
+     *       阈值与 {@code ChunkMap.TrackedEntity#updatePlayer}（{@code ChunkMap.java:1331-1335}）一致，
+     *       取 {@code getScaledTrackingDistance}，不再与玩家视距取较小值 ⇒ 只会比原版更晚休眠、不会更早。</li>
+     * </ul>
+     */
+    private boolean isDormant() {
+        if (this.owner == null || !this.keptAfterFinish
+                || !(this.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        if (this.moveTarget != null || this.attackCommandActive || this.isPassenger() || this.isVehicle()
+                || (this.routeName != null && !this.routeFinished())
+                || !(this.onGround() || this.isFlying()) || this.isInFluidType()) {
+            return false;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(this.owner);
+        if (player == null || player.level() != level) {
+            return true;
+        }
+        double range = level.getServer().getScaledTrackingDistance(this.getType().clientTrackingRange() * 16);
+        double dx = player.getX() - this.getX();
+        double dz = player.getZ() - this.getZ();
+        return dx * dx + dz * dz > range * range;
     }
 
     // ===================== 外部驱动 API（只在服务端生效）=====================
