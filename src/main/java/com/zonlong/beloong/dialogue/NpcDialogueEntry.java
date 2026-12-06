@@ -5,6 +5,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 // 只为 javadoc 的 {@link NpcEntity} 而导入（"stop_emote 只在被对话的实体是 NpcEntity 时生效"）
 import com.zonlong.beloong.entity.NpcEntity;
+import com.viscriptshop.util.ShopHelper;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -13,7 +14,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * 一条 NPC 对话的数据定义（**一个实体类型一条**）。
@@ -171,6 +174,50 @@ public record NpcDialogueEntry(
      * @param openShop         服务端商店 ID（如 {@code beloong}；与 chatbox 二选一）
      * @param stopEmote        点击时是否停掉该 NPC 的表情动画（缺省 false = 不清）
      */
+    /**
+     * 商店 ID 的加载期规范化（与整条回复的 {@link #validate} 同属"坏数据在加载期拒绝"）。
+     *
+     * <p>规则与上游 {@code ShopHelper.normalizeShopLocation} 对齐后更严格：不带 {@code .shop} 后缀、
+     * 不接受绝对路径 / {@code .} / {@code ..} 段 / 反斜杠 / 冒号 —— 这些只可能是手写错误，
+     * 静默放过就会在点击时变成"商店不存在"，难以排查。
+     */
+    static String parseShopId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("open_shop must not be blank");
+        }
+        String id;
+        try {
+            id = ShopHelper.normalizeShopLocation(raw);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("open_shop is not a valid shop id: " + raw);
+        }
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("open_shop is not a valid shop id: " + raw);
+        }
+        if (id.toLowerCase(Locale.ROOT).endsWith(".shop")) {
+            throw new IllegalArgumentException("open_shop must not include the .shop suffix: " + raw);
+        }
+        if (id.indexOf('\\') >= 0 || id.indexOf(':') >= 0 || id.startsWith("/")) {
+            throw new IllegalArgumentException("open_shop must be a relative shop id: " + raw);
+        }
+        for (String segment : id.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                throw new IllegalArgumentException("open_shop must not contain empty, '.' or '..' segments: " + raw);
+            }
+        }
+        return id;
+    }
+
+    private static final Codec<String> SHOP_ID_CODEC = Codec.STRING.comapFlatMap(
+            raw -> {
+                try {
+                    return DataResult.success(parseShopId(raw));
+                } catch (IllegalArgumentException e) {
+                    return DataResult.error(e::getMessage);
+                }
+            },
+            Function.identity());
+
     public record Reply(String text, Optional<ResourceLocation> chatbox, Optional<String> group,
                         Optional<Integer> index,
                         Optional<ResourceLocation> startAdvancement,
@@ -184,7 +231,7 @@ public record NpcDialogueEntry(
                 Codec.INT.optionalFieldOf("index").forGetter(Reply::index),
                 ResourceLocation.CODEC.optionalFieldOf("start_advancement").forGetter(Reply::startAdvancement),
                 ResourceLocation.CODEC.optionalFieldOf("end_advancement").forGetter(Reply::endAdvancement),
-                Codec.STRING.optionalFieldOf("open_shop").forGetter(Reply::openShop),
+                SHOP_ID_CODEC.optionalFieldOf("open_shop").forGetter(Reply::openShop),
                 // 可选：缺省 false = 不清表情（与 arrival_radius 同款的"带默认值的 optionalFieldOf"）
                 Codec.BOOL.optionalFieldOf("stop_emote", false).forGetter(Reply::stopEmote)
         ).apply(instance, Reply::new)).validate(Reply::validate);

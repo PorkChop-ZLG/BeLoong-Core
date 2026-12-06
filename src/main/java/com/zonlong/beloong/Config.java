@@ -815,8 +815,8 @@ public class Config {
         Shop.refreshHours = SERVER_BUILDER
                 .comment("Restocking interval in hours; 0 disables periodic restocking",
                         "补货周期（小时）；0 = 不补货",
-                        "The first sighting of a shop/player only records the starting point; stock resets after a full period.",
-                        "首次见到某商店/玩家只记录起点；满一个完整周期后才重置库存。")
+                        "The first sighting of a shop/player only records the starting point; shared stock settles on fixed windows, personal stock after each player's full period.",
+                        "首次见到某商店/玩家只记录起点；共享库存按固定窗口结算，个人库存按各自完整周期结算。")
                 .translation("beloong.configuration.shopRefreshHours")
                 .defineInRange("refreshHours", 24.0D, 0.0D, 8760.0D);
 
@@ -830,7 +830,8 @@ public class Config {
                 .comment("Shop ids to reload on world start (empty disables; no .shop suffix)",
                         "启动时重载的商店 ID 列表（留空则关闭；不带 .shop 后缀）")
                 .translation("beloong.configuration.shopReloadShops")
-                .defineList("reloadShops", List.of("beloong"), () -> "",
+                // 允许空列表：配置页才能删掉最后一项；同时给"新增"按钮一个合法种子。
+                .defineListAllowEmpty("reloadShops", List.of("beloong"), () -> "beloong",
                         s -> s instanceof String str && !str.isBlank());
 
         Shop.resetStocksOnReload = SERVER_BUILDER

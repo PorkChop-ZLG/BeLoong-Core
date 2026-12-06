@@ -201,7 +201,7 @@
   "beloong.configuration.shopAutoReloadOnWorldLoad": "加载存档时重读商店",
   "beloong.configuration.shopAutoReloadOnWorldLoad.tooltip": "进入存档时按 .shop 文件重读列出的商店一次",
   "beloong.configuration.shopRefreshHours": "补货周期（小时）",
-  "beloong.configuration.shopRefreshHours.tooltip": "补货间隔（小时）；0 = 不补货。首次见到某商店/玩家只记录起点，满一个完整周期后才重置库存",
+  "beloong.configuration.shopRefreshHours.tooltip": "补货间隔（小时）；0 = 不补货。首次见到某商店/玩家只记录起点；共享库存按固定窗口结算，个人库存按各自完整周期结算",
   "beloong.configuration.shopReloadShops": "启动重载商店列表",
   "beloong.configuration.shopReloadShops.button": "配置",
   "beloong.configuration.shopReloadShops.tooltip": "填商店 ID（不带 .shop 后缀）；留空则关闭",

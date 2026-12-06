@@ -201,7 +201,7 @@
   "beloong.configuration.shopAutoReloadOnWorldLoad": "Reload shops on world load",
   "beloong.configuration.shopAutoReloadOnWorldLoad.tooltip": "Reload the listed shops from their .shop files once when a world starts",
   "beloong.configuration.shopRefreshHours": "Restocking interval (hours)",
-  "beloong.configuration.shopRefreshHours.tooltip": "Restock interval in hours; 0 disables it. The first sighting only records the starting point; stock resets after a full period",
+  "beloong.configuration.shopRefreshHours.tooltip": "Restock interval in hours; 0 disables it. The first sighting only records the starting point; shared stock settles on fixed windows, personal stock after each player's full period",
   "beloong.configuration.shopReloadShops": "Shops to reload on startup",
   "beloong.configuration.shopReloadShops.button": "Configure",
   "beloong.configuration.shopReloadShops.tooltip": "Shop ids without the .shop suffix; leave empty to disable",

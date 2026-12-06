@@ -12,6 +12,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import org.slf4j.Logger;
@@ -43,8 +44,8 @@ public final class ShopWorldReload {
     private static final String SHOP_CLASS = "com.viscriptshop.gui.data.Shop";
     /** 与 {@code Shop.SUFFIX} 同步；上游类引用内嵌 ViScriptLib，不能直接读常量。 */
     private static final String SHOP_SUFFIX = ".shop";
-    /** 与 {@code Shop.VERSION} 同步；运行期数据版本低于它才需要迁移。 */
-    private static final int RUNTIME_DATA_VERSION = 7;
+    /** 缓存的上游 {@code Config.enableLegacyDataMigration}；{@code null} = 尚未读取。 */
+    private static Boolean legacyMigration;
 
     private ShopWorldReload() {}
 
@@ -82,13 +83,40 @@ public final class ShopWorldReload {
 
     private static void reloadOne(MinecraftServer server, String shop) {
         Path root = LDLib2.getAssetsDir().toPath().resolve(ShopHelper.SHOP_PATH).toAbsolutePath().normalize();
-        Path file = root.resolve(shop + SHOP_SUFFIX).normalize();
-        if (!file.startsWith(root)) {
-            LOGGER.warn("[BeLoong] shop: '{}' resolves outside the shop directory; skipped", shop);
+        Path rootReal;
+        try {
+            rootReal = root.toRealPath();
+        } catch (IOException e) {
+            LOGGER.warn("[BeLoong] shop: '{}' skipped; shop directory {} is not accessible ({})",
+                    shop, root, e.getMessage());
             return;
         }
+        Path file = rootReal.resolve(shop + SHOP_SUFFIX);
         if (!Files.isRegularFile(file)) {
             LOGGER.warn("[BeLoong] shop: '{}' not found at {}; keeping the saved definition", shop, file);
+            return;
+        }
+        // 真实路径（跟随符号链接、解析大小写）：必须在店目录内，且文件名/父目录的大小写必须与 ID 完全一致。
+        String actualId;
+        try {
+            Path real = file.toRealPath();
+            if (!real.startsWith(rootReal)) {
+                LOGGER.warn("[BeLoong] shop: '{}' resolves outside the shop directory; skipped", shop);
+                return;
+            }
+            String relative = rootReal.relativize(real).toString().replace('\\', '/');
+            if (!relative.endsWith(SHOP_SUFFIX)) {
+                LOGGER.warn("[BeLoong] shop: '{}' has an unexpected file name; skipped", shop);
+                return;
+            }
+            actualId = relative.substring(0, relative.length() - SHOP_SUFFIX.length());
+        } catch (IOException e) {
+            LOGGER.warn("[BeLoong] shop: '{}' path could not be resolved ({}); skipped", shop, e.getMessage());
+            return;
+        }
+        if (!actualId.equals(shop)) {
+            LOGGER.warn("[BeLoong] shop: '{}' matches the file '{}' only by case (Windows); "
+                    + "use the file's actual id; skipped", shop, actualId + SHOP_SUFFIX);
             return;
         }
 
@@ -105,16 +133,31 @@ public final class ShopWorldReload {
             return;
         }
 
-        ShopInfo parsed;
+        Object unwrapped = null;
+        ShopInfo parsed = null;
+        int version = -1;
         try {
-            parsed = decode(rootTag);
+            unwrapped = callStatic(SHOP_CLASS, "unwrapRuntimeTag",
+                    new Class<?>[]{CompoundTag.class}, rootTag);
+            if (unwrapped instanceof CompoundTag tag) {
+                // 上游签名是 getRuntimeDataVersion(rootTag, shopTag)，这里两个参数不能反。
+                version = (Integer) callStatic(SHOP_CLASS, "getRuntimeDataVersion",
+                        new Class<?>[]{CompoundTag.class, CompoundTag.class}, rootTag, tag);
+                parsed = decode(tag, rootTag);
+            }
         } catch (RuntimeException e) {
             LOGGER.warn("[BeLoong] shop: '{}' failed to decode ({}); keeping the saved definition",
                     shop, e.getMessage());
             return;
         }
-        if (parsed == null) {
+        if (!(unwrapped instanceof CompoundTag unwrappedTag) || parsed == null) {
             LOGGER.warn("[BeLoong] shop: '{}' decoded to nothing; keeping the saved definition", shop);
+            return;
+        }
+        String problem = validateDecoded(parsed, unwrappedTag);
+        if (problem != null) {
+            LOGGER.warn("[BeLoong] shop: '{}' is structurally invalid ({}); keeping the saved definition",
+                    shop, problem);
             return;
         }
 
@@ -129,8 +172,71 @@ public final class ShopWorldReload {
         if (!reset) {
             clampStocks(ViscriptShop.getShopSavedData(), shop, parsed);
         }
-        LOGGER.info("[BeLoong] shop: reloaded '{}' from disk ({} categories, reset stocks: {})",
-                shop, categoryCount(parsed), reset);
+        LOGGER.info("[BeLoong] shop: reloaded '{}' from disk ({} categories, version {}, migrated {}, reset stocks: {})",
+                shop, categoryCount(parsed), version, shouldMigrateLegacy(), reset);
+    }
+
+    /**
+     * 检查解码结果与原始 NBT 的结构是否一致可信。
+     *
+     * <p>上游对缺失键容错：一个空 Compound 会被解码成 0 分类的空 {@code ShopInfo}，若直接安装就会
+     * 覆盖存档里的旧定义。这里要求"0 分类"必须由显式的 {@code categoryInfos} 空列表表达；
+     * 非空店只做逐项结构校验（id 非空、stock 合法），避免误伤旧格式/迁移后的文件。
+     *
+     * @return {@code null} 表示通过；否则是给日志的一句话原因
+     */
+    private static String validateDecoded(ShopInfo parsed, CompoundTag unwrapped) {
+        List<?> categories;
+        try {
+            Object value = call(parsed, "getCategoryInfos");
+            if (!(value instanceof List<?> list)) {
+                return "category list is missing";
+            }
+            categories = list;
+        } catch (RuntimeException e) {
+            return "category list is not readable (" + e.getMessage() + ")";
+        }
+        if (!unwrapped.contains("categoryInfos", Tag.TAG_LIST)) {
+            if (unwrapped.contains("categoryInfos")) {
+                return "categoryInfos is not a list";
+            }
+            if (categories.isEmpty()) {
+                return "no category list and no categories";
+            }
+        }
+        for (Object category : categories) {
+            String categoryId;
+            List<?> merchants;
+            try {
+                Object id = call(category, "getId");
+                if (!(id instanceof String text) || text.isBlank()) {
+                    return "category id is blank";
+                }
+                categoryId = text;
+                Object value = call(category, "getMerchants");
+                if (!(value instanceof List<?> list)) {
+                    return "category '" + categoryId + "' has no merchant list";
+                }
+                merchants = list;
+            } catch (RuntimeException e) {
+                return "category is not readable (" + e.getMessage() + ")";
+            }
+            for (Object merchant : merchants) {
+                try {
+                    Object id = call(merchant, "getId");
+                    Object stock = call(merchant, "getStock");
+                    if (!(id instanceof String text) || text.isBlank()) {
+                        return "merchant id is blank in category '" + categoryId + "'";
+                    }
+                    if (!(stock instanceof Integer value) || value < -1) {
+                        return "merchant '" + id + "' has an invalid stock value";
+                    }
+                } catch (RuntimeException e) {
+                    return "merchant is not readable (" + e.getMessage() + ")";
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -140,18 +246,36 @@ public final class ShopWorldReload {
      * {@code StageRestricted}，这些接口来自商店 JAR 内嵌的 ViScriptLib —— 编译期拿不到、运行时由 jarjar 提供。
      * 因此解码与遍历只能走反射；注入点本身不需要触达这些类型。
      */
-    private static ShopInfo decode(CompoundTag rootTag) {
-        Object unwrapped = callStatic(SHOP_CLASS, "unwrapRuntimeTag",
-                new Class<?>[]{CompoundTag.class}, rootTag);
-        if (!(unwrapped instanceof CompoundTag tag)) {
-            return null;
-        }
-        int version = (Integer) callStatic(SHOP_CLASS, "getRuntimeDataVersion",
-                new Class<?>[]{CompoundTag.class, CompoundTag.class}, tag, rootTag);
+    private static ShopInfo decode(CompoundTag unwrapped, CompoundTag rootTag) {
         Object decoded = callStatic(SHOP_CLASS, "deserializeRuntimeInfo",
                 new Class<?>[]{HolderLookup.Provider.class, CompoundTag.class, boolean.class},
-                Platform.getFrozenRegistry(), rootTag, version < RUNTIME_DATA_VERSION);
+                Platform.getFrozenRegistry(), unwrapped, shouldMigrateLegacy());
         return (ShopInfo) decoded;
+    }
+
+    /**
+     * 是否允许旧数据迁移。
+     *
+     * <p>上游 {@code ShopHelper.loadShop} 取的是 {@code Config.enableLegacyDataMigration}（整合包实测为 false），
+     * 而 1.2.5 的 {@code Shop.VERSION} 与文件版本号并不对应这个开关，不能用版本推断。
+     */
+    private static boolean shouldMigrateLegacy() {
+        Boolean cached = legacyMigration;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Class<?> configClass = Class.forName("com.viscriptshop.Config");
+            Object value = configClass.getField("enableLegacyDataMigration").get(null);
+            Object enabled = value.getClass().getMethod("get").invoke(value);
+            cached = enabled instanceof Boolean bool && bool;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOGGER.warn("[BeLoong] shop: cannot read upstream enableLegacyDataMigration ({}); "
+                    + "legacy data migration stays disabled", e.getMessage());
+            cached = false;
+        }
+        legacyMigration = cached;
+        return cached;
     }
 
     /** 定义里的新上限低于旧余额时封顶；调高则保留旧余额（不额外补货）。 */

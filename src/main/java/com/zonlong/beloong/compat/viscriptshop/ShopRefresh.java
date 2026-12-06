@@ -95,7 +95,8 @@ public final class ShopRefresh {
         if (!Double.isFinite(hours) || hours <= 0.0D || hours > MAX_HOURS) {
             return 0L;
         }
-        return (long) (hours * HOUR_MILLIS);
+        // 极小的正数会在 long 截断后变成 0；周期至少 1ms，避免"开着补货却永不触发"。
+        return Math.max(1L, (long) (hours * HOUR_MILLIS));
     }
 
     private static String normalize(String rawShopId) {
