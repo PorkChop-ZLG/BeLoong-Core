@@ -128,14 +128,14 @@ config = "beloong.mixins.json"
 [[dependencies.${mod_id}]]
     modId="dragonsurvival"
     type="required"
-    versionRange="[2.0.53,)"
+    versionRange="[2.0.75,)"
     ordering="AFTER"
     side="BOTH"
 
 [[dependencies.${mod_id}]]
     modId="geckolib"
     type="required"
-    versionRange="[4.6,)"
+    versionRange="[4.9.6,)"
     ordering="AFTER"
     side="BOTH"
 
