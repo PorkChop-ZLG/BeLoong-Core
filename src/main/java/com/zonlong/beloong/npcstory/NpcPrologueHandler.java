@@ -268,6 +268,11 @@ public final class NpcPrologueHandler {
                 abort(opening, "could not create the opening double", true);
                 return;
             }
+            // 表演者的动画被推迟时，先藏起来再让客户端准备 —— 否则淡入黑场里会看到站立姿势。
+            // 之后由 CgCompletionHandler 在动画起播的同一 tick 取消隐藏（任何中断路径都会清掉）。
+            if (opening.cutscene.hidesActorBeforeAnimation()) {
+                opening.actor.setCutsceneHidden(true);
+            }
             // 生成时开场记录尚未绑定实体，主动刷新一次跟踪资格。
             player.serverLevel().getChunkSource().move(player);
             player.connection.send(new NpcOpeningPreparePayload(opening.id, opening.actor.getId(),

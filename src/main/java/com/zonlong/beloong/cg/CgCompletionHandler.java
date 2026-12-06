@@ -36,9 +36,16 @@ public final class CgCompletionHandler {
         private boolean awaitingOpeningConfirmation;
         private long deadline;
         @Nullable private Integer emoteRevision;
+        /** 尚未到点触发的表情动画；{@code null} = 没有排队的动画。 */
+        @Nullable private String pendingAnimation;
+        /** 表情动画应当被触发的游戏时刻（tick）。 */
+        private final long animationTriggerAt;
+        /** 本场演出是否负责在动画开始前隐藏演员。 */
+        private final boolean hidActor;
 
         private Playback(ServerPlayer viewer, UUID id, String name, int durationTicks,
-                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening,
+                         @Nullable String pendingAnimation, long animationTriggerAt, boolean hidActor) {
             this.id = id;
             this.viewer = viewer.getUUID();
             this.level = viewer.serverLevel();
@@ -47,6 +54,9 @@ public final class CgCompletionHandler {
             this.advancement = advancement;
             this.actor = actor;
             this.awaitingOpeningConfirmation = opening;
+            this.pendingAnimation = pendingAnimation;
+            this.animationTriggerAt = animationTriggerAt;
+            this.hidActor = hidActor;
             this.refreshDeadline();
         }
 
@@ -70,7 +80,8 @@ public final class CgCompletionHandler {
     }
 
     static boolean begin(ServerPlayer viewer, UUID id, String name, int durationTicks,
-                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening) {
+                         @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening,
+                         @Nullable String pendingAnimation, long animationTriggerAt, boolean hideActor) {
         if (!canPlay(viewer, opening) || (actor != null && actorIsBusy(actor, viewer))) {
             return false;
         }
@@ -83,12 +94,17 @@ public final class CgCompletionHandler {
             }
         }
 
-        Playback playback = new Playback(viewer, id, name, durationTicks, advancement, actor, opening);
+        Playback playback = new Playback(viewer, id, name, durationTicks, advancement, actor, opening,
+                pendingAnimation, animationTriggerAt, hideActor);
         BY_VIEWER.put(playback.viewer, playback);
         if (actor != null) {
             BY_ACTOR.put(actor.getUUID(), playback);
             if (actor.getLookControl() instanceof NpcLookControl control) {
                 control.clearAutomaticLook();
+            }
+            // 动画延迟的演出必须先藏起来，否则淡入黑场期间会看到站立姿势的 NPC。
+            if (hideActor) {
+                actor.setCutsceneHidden(true);
             }
         }
         return true;
@@ -99,6 +115,26 @@ public final class CgCompletionHandler {
         if (playback != null) {
             playback.emoteRevision = revision;
         }
+    }
+
+    /**
+     * 到点触发被推迟的表情动画：先在**同一 tick** 取消隐藏，再起表，随后记下新序号。
+     * <p>
+     * 顺序不能反：先起表会在一帧里露出"站立姿势 + 动画第一帧"的混合；先取消隐藏再起表，
+     * 客户端仍走"同步数据先到、下一帧再渲染"的节奏，最多一帧的同刻状态，肉眼不可见。
+     */
+    private static void triggerPendingAnimation(Playback playback) {
+        NpcEntity actor = playback.actor;
+        String animation = playback.pendingAnimation;
+        playback.pendingAnimation = null;
+        if (actor == null || animation == null || actor.isRemoved()) {
+            return;
+        }
+        actor.setCutsceneHidden(false);
+        actor.setEmote(animation);
+        playback.emoteRevision = actor.emoteRevision();
+        BeLoongCore.LOGGER.debug("[BeLoong] cg '{}': deferred animation '{}' started on {}",
+                playback.name, animation, actor.getUUID());
     }
 
     public static boolean hasPending(ServerPlayer player, ResourceLocation advancement) {
@@ -195,9 +231,15 @@ public final class CgCompletionHandler {
 
     private static void release(Playback playback, boolean clearEmote) {
         BY_VIEWER.remove(playback.viewer, playback);
+        // 无论本场演出是否已经触发动画，退出时都要清掉待触发项与隐藏标记：
+        // pendingAnimation 只是"还没轮到"，不能留到下一场演出里被误触发。
+        playback.pendingAnimation = null;
         NpcEntity actor = playback.actor;
         if (actor == null) {
             return;
+        }
+        if (!actor.isRemoved()) {
+            actor.setCutsceneHidden(false);
         }
         boolean releasedActor = BY_ACTOR.remove(actor.getUUID(), playback);
         if (releasedActor && playback.emoteRevision != null && !actor.isRemoved()
@@ -259,6 +301,9 @@ public final class CgCompletionHandler {
                 release(playback, true);
             } else if (!hasValidActors(playback, viewer)) {
                 finish(playback, viewer, "the cutscene was interrupted", true);
+            } else if (playback.pendingAnimation != null
+                    && playback.level.getGameTime() >= playback.animationTriggerAt) {
+                triggerPendingAnimation(playback);
             } else if (playback.level.getGameTime() >= playback.deadline) {
                 finish(playback, viewer, "cutscene completion timed out", true);
             }

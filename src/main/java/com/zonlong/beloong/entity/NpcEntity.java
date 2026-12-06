@@ -452,6 +452,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     /**
+     * <b>过场前临时隐藏</b> —— 只覆盖"CG 起点到表情动画真正开始"这段窗口（开场淡入与建连余量）。
+     * <p>
+     * 与 {@link #DATA_EMOTE} 一样走同步数据：必须让<b>客户端</b>在渲染前读到它，普通字段做不到。
+     * <b>刻意不落盘</b>：它描述的是"此刻正在演出"，重登后演出已经不存在，残留只会让 NPC 永久隐身。
+     * <p>
+     * 所有写入都集中在 {@code CgCompletionHandler}：开始演出的那一步置位，{@code release}
+     * 无条件清位 —— 因此中途断线、被替换、超时等任何退出路径都不会留下隐藏标记。
+     */
+    private static final EntityDataAccessor<Boolean> DATA_CG_HIDDEN =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /**
      * 移动指令的目标点；{@code null} = 没有移动指令。<b>地面与飞行共用同一套。</b>
      * <p>
      * <b>为什么要把目标点存下来而不是只调一次 {@code getNavigation().moveTo(...)}</b>：
@@ -585,6 +597,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 同步数据表是客户端读表情的唯一来源（见 DATA_EMOTE 的注释）。
         builder.define(DATA_EMOTE, "");
         builder.define(DATA_EMOTE_REVISION, 0);
+        builder.define(DATA_CG_HIDDEN, false);
     }
 
     // ===================== 定义性语义 =====================
@@ -964,6 +977,24 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.setEmote("");
     }
 
+    /**
+     * 现在是否因为"过场动画还没开始"而被临时隐藏。客户端渲染层据此跳过本体。
+     * <p>
+     * 只在演出窗口内为 {@code true}；动画开始的同一 tick 由
+     * {@code CgCompletionHandler#triggerPendingAnimation} 清掉，之后恢复正常渲染。
+     */
+    public boolean isCutsceneHidden() {
+        return this.entityData.get(DATA_CG_HIDDEN);
+    }
+
+    /** 设置过场前隐藏。<b>只在服务端生效</b>，与 {@link #setEmote} 同构。 */
+    public void setCutsceneHidden(boolean hidden) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.entityData.set(DATA_CG_HIDDEN, hidden);
+    }
+
     // ===================== 状态机 =====================
 
     /**
@@ -1206,6 +1237,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 2026-09-29：补上遗漏的一步 —— reset 也要清表情。
         // （原先漏了；现由探针 S2 的 B12 守着，防止再漏。）
         this.clearEmote();
+        // 过场前隐藏是纯瞬态；reset 必须把它恢复，否则异常中断后 NPC 会一直隐身。
+        this.setCutsceneHidden(false);
         this.setState(NpcState.IDLE);
         this.navigation.stop();
         this.setNoGravity(false);
@@ -1389,6 +1422,10 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 公共锚点**并打开它的对话（用户实机发现）—— 与 D9"只看不动"矛盾。现在两条路径统一走本方法。
      */
     public boolean isTalkableBy(net.minecraft.world.entity.player.Player player) {
+        // 演出开始前本体不可见，也不能在此时被右键打开对话（否则会在淡入黑场里弹出窗口）。
+        if (this.isCutsceneHidden()) {
+            return false;
+        }
         if (this.owner == null) {
             return NpcStoryLoader.INSTANCE.get(this.getType()) == null;
         }

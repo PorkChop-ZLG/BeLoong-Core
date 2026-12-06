@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.IdentityHashMap;
 import java.util.UUID;
 
 /**
@@ -52,7 +53,7 @@ import java.util.UUID;
  * </ol>
  *
  * <p>除预检之外，{@link #play} 还会在发包前做一件**表现层**的事：
- * 若本 CG 声明了 {@link #viewerInvisibilityTicks()}，就给观察者上一个原版隐身效果
+ * 若本 CG 声明了 {@link #viewerInvisibilityTicks(int)}，就给观察者上一个原版隐身效果
  * （理由与代价见该方法的注释 —— 简言之：fdlib 不隐藏玩家自己的身体）。
  *
  * <p>设计文档：{@code docs/plans/2026-09-30-cg-system-design.md}（§1 架构 / §2 组件 / §5 错误处理）。
@@ -107,8 +108,8 @@ public abstract class CgAnimation {
      *       机位在 t=0 恰在玩家眼位上，而 {@code armorCutoutNoCull} 不做背面剔除
      *       ⇒ 穿甲时可能看到"贴脸的盔甲几何"。<b>实机验收请脱甲、清空双手。</b></li>
      *   <li>若玩家已有一个<b>等级更高</b>的隐身，我们的实例会被挂进 {@code hiddenEffect}
-     *       （{@code MobEffectInstance.update}）⇒ 那 130 tick 要等原效果结束后才生效，
-     *       "6.5 秒后自动结束"不再是字面事实。极端边界，知道即可。</li>
+     *       （{@code MobEffectInstance.update}）⇒ 那 186 tick 要等原效果结束后才生效，
+     *       "9.3 秒后自动结束"不再是字面事实。极端边界，知道即可。</li>
      *   <li>若玩家所在队伍开了 {@code seeFriendlyInvisibles}，自己与自己必然同队 ⇒
      *       {@code isInvisibleTo} 为 false ⇒ 身体会以约 15% 不透明度渲染出来。原版默认不开启。</li>
      * </ol>
@@ -118,14 +119,14 @@ public abstract class CgAnimation {
      *
      * @see #viewerInvisibilityAmplifier()
      */
-    protected int viewerInvisibilityTicks() {
+    protected int viewerInvisibilityTicks(int totalTicks) {
         return 0;
     }
 
     /**
      * 隐身效果的等级（{@code amplifier}）。{@code 1} 即游戏内显示的"隐身 II"。
      *
-     * @see #viewerInvisibilityTicks()
+     * @see #viewerInvisibilityTicks(int)
      */
     protected int viewerInvisibilityAmplifier() {
         return 0;
@@ -135,6 +136,52 @@ public abstract class CgAnimation {
     @Nullable
     protected ResourceLocation completionAdvancement() {
         return null;
+    }
+
+    /**
+     * 整条过场链的总时长（tick）—— 包含 {@code nextCutscene} 链接的后续段。
+     * <p>
+     * 任何一段时长为 0/负数、或链上出现**同一个对象**（环）⇒ 返回 0，由 {@link #play} 拒绝播放。
+     * 用 {@link IdentityHashMap} 按对象判环，而不是按 equals：{@code CutsceneData} 没有值语义，
+     * "两个字段相同的不同过场"是完全合法的。
+     * <p>
+     * <b>为什么不能只看 {@code data.getCutsceneTime()}：</b>FDLib 的完成信号按整条时间轴判定，
+     * 而 {@code getCutsceneTime()} 只描述单段；用单段时长算出的"完成时刻"会早于实际播放结束。
+     */
+    public static int totalCutsceneTicks(CutsceneData first) {
+        IdentityHashMap<CutsceneData, Boolean> seen = new IdentityHashMap<>();
+        int total = 0;
+        for (CutsceneData data = first; data != null; data = data.getNextCutscene()) {
+            if (seen.put(data, Boolean.TRUE) != null) {
+                return 0;
+            }
+            if (data.getCutsceneTime() <= 0) {
+                return 0;
+            }
+            total += data.getCutsceneTime();
+        }
+        return total;
+    }
+
+    /**
+     * 表情动画在过场内的启动延迟（tick）。{@code 0} = 立即启动（默认）。
+     * <p>
+     * 声明了正值时，{@link #play} 不会立刻给演员设表情；改为在演出开始后的第
+     * {@code animationDelayTicks()} tick 由 {@code CgCompletionHandler} 触发。
+     * 配合 {@link #hidesActorBeforeAnimation()} 可以在开场黑场里藏住演员。
+     */
+    public int animationDelayTicks() {
+        return 0;
+    }
+
+    /**
+     * 动画开始前是否要隐藏演员本体（默认 {@code false}）。
+     * <p>
+     * 只有与 {@link #animationDelayTicks()} 配合才有意义；隐藏标记是瞬态的同步数据，
+     * 任何退出路径都会由 {@code CgCompletionHandler#release} 清掉。
+     */
+    public boolean hidesActorBeforeAnimation() {
+        return false;
     }
 
     /** 下发普通 CG，保留命令播放失败时补授进度的规则。 */
@@ -172,26 +219,40 @@ public abstract class CgAnimation {
             return this.fail(viewer, opening, "building the cutscene threw: " + t);
         }
 
-        if (data == null || data.getCameraPositions().isEmpty() || data.getCutsceneTime() <= 0) {
-            return this.fail(viewer, opening, "empty camera track or nonpositive duration");
+        int totalTicks = totalCutsceneTicks(data);
+        if (data == null || data.getCameraPositions().isEmpty() || totalTicks <= 0) {
+            return this.fail(viewer, opening, "empty camera track or nonpositive total duration");
         }
 
         String animation = this.animationName();
-        if (!animation.isEmpty() && actor == null) {
+        boolean hidesActor = this.hidesActorBeforeAnimation();
+        if ((!animation.isEmpty() || hidesActor) && actor == null) {
             return this.fail(viewer, opening, "declared an animation for a target that is not an NPC");
         }
+        int animationDelay = this.animationDelayTicks();
+        if (animationDelay < 0 || animationDelay >= totalTicks) {
+            return this.fail(viewer, opening,
+                    "animation delay " + animationDelay + " is outside the cutscene's " + totalTicks + " ticks");
+        }
+        boolean delayAnimation = animationDelay > 0 && !animation.isEmpty();
+        long animationTriggerAt = delayAnimation
+                ? viewer.serverLevel().getGameTime() + animationDelay
+                : 0L;
+        BeLoongCore.LOGGER.debug("[BeLoong] cg '{}': prepared totalTicks={}, animationDelay={}, hideActor={}",
+                this.name(), totalTicks, delayAnimation ? animationDelay : 0, hidesActor);
 
         try {
             // 先暂停自动注视及其上次的请求，再触发表情和相机。
-            if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), data.getCutsceneTime(),
-                    this.completionAdvancement(), actor, opening)) {
+            if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), totalTicks,
+                    this.completionAdvancement(), actor, opening,
+                    delayAnimation ? animation : null, animationTriggerAt, delayAnimation && hidesActor)) {
                 return 0;
             }
-            if (actor != null && !animation.isEmpty()) {
+            if (actor != null && !animation.isEmpty() && !delayAnimation) {
                 actor.setEmote(animation);
                 CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
             }
-            this.applyViewerInvisibility(viewer);
+            this.applyViewerInvisibility(viewer, totalTicks);
 
             // 通知包先到，客户端以 FDLib 的镜头接管确认实际开播。
             viewer.connection.send(new CgStartedPayload(sessionId, this.name(), data.getCutsceneTime()));
@@ -205,7 +266,7 @@ public abstract class CgAnimation {
                 "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={})",
                 this.name(), viewer.getGameProfile().getName(), target.getType(), animation,
                 ctx.anchor(), ctx.anchorToViewer(), data.getCameraPositions().getFirst().getPos(),
-                data.getCameraPositions().size(), data.getCutsceneTime());
+                data.getCameraPositions().size(), totalTicks, delayAnimation ? animationDelay : 0);
         return 1;
     }
 
@@ -219,8 +280,8 @@ public abstract class CgAnimation {
         return 0;
     }
 
-    private void applyViewerInvisibility(ServerPlayer viewer) {
-        int ticks = this.viewerInvisibilityTicks();
+    private void applyViewerInvisibility(ServerPlayer viewer, int totalTicks) {
+        int ticks = this.viewerInvisibilityTicks(totalTicks);
         if (ticks <= 0) {
             return;
         }

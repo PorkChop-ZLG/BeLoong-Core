@@ -6,6 +6,7 @@
     "dragonsurvival.AbilityButtonMixin",
     "dragonsurvival.AbilityAndPenaltyTooltipRendererMixin",
     "dragonsurvival.ClientFlightHandlerMixin",
+    "dragonsurvival.CompatDisplayNeckMixin",
     "fdbosses.BossClientEventsMixin",
     "fsweep.FSweepButtonControlMixin",
     "asteorbar.AsteorBarHealthFixMixin",
