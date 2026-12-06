@@ -12,7 +12,7 @@
 
 ## 二、证据
 
-在云端环境（Linux，Java 21）执行：
+在云端环境（Linux）执行：
 
 ```
 ./gradlew createMinecraftArtifacts                                   # 生成并解压原版源码到 build/review-src/
@@ -22,6 +22,7 @@
 - 改动前基线：2026-12-06T19:08:45Z–19:09:21Z，`BUILD SUCCESSFUL`，退出码 0，javac 警告 0。
 - 改动后：2026-12-06T19:10:28Z–19:10:35Z，`BUILD SUCCESSFUL`，退出码 0，javac 警告 0。`javap` 确认产物含 `NpcEntity#aiStep`、`NpcEntity#isDormant` 与 `NpcPrologueHandler.SCAN_INTERVAL_TICKS = 20`。
 - 补入流体条件后（PR #7 Codex 评审）：2026-12-06T20:25:01Z–20:25:30Z，`BUILD SUCCESSFUL`，退出码 0，javac 警告 0。
+- 合并上游 `ccd7a1b`（1.1.1：龙之生存与 GeckoLib 升级）后完整构建 `./gradlew build --rerun-tasks --no-build-cache --warning-mode all`：2026-12-06T20:32:35Z–20:32:45Z，`BUILD SUCCESSFUL`，退出码 0，javac 警告 0；产物 `build/libs/beloong-1.1.1.jar`，`javap` 确认含上述成员，jar 内无 `*_test` / 探针条目。
 - 各次构建日志里都有 `build.gradle:300-301` 的两条 Gradle DSL 弃用提示，是原有内容，不属于 javac 警告。
 - 未运行 `runClient` / `runServer`，未做 spark 对照。
 

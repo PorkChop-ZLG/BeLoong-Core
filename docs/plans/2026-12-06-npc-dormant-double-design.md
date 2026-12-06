@@ -10,7 +10,7 @@
 
 **问题**。末的剧情 `keep_after_finish: true`，通关分身永久保留并停在 `mo_route_2` 终点 `[0,78,-108]`，数量等于通关玩家数。私有分身对非主人不可见（`NpcEntity#visibleTo`），但服务端照常运算：只要有玩家在模拟距离内，每只每 tick 都跑一遍 `LivingEntity#aiStep`。
 
-**原版取证**（`build/review-src/neoforge-21.1.236`）：
+**原版取证**（`build/review-src/neoforge-<版本>`）：
 - `LivingEntity.java:2767` 的 `serverAiStep` 与 `:2848` 的 `pushEntities()` 都在 `aiStep` 里。推挤查询不受 AI 开关影响。
 - `pushEntities` 先按碰撞箱查询实体（`:2895`），过滤条件 `EntitySelector.pushableBy` 在 `:57` 才用 `isPushable()` 排除候选。所以 `isPushable() = false` 只让结果为空，区域扫描照做；N 只叠在一处时合计 O(N²)。
 - 追踪：`ChunkMap.java:1331-1335` 按水平距离判断，阈值不超过 `getScaledTrackingDistance(clientTrackingRange × 16)`（`:1348`、`DedicatedServer.java:585` 按 `entity-broadcast-range-percentage` 缩放）。
