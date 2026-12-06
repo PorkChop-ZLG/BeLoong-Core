@@ -135,9 +135,9 @@ configurations {
 
 dependencies {
     // Dragon Survival - 龙之生存
-    implementation "curse.maven:dragons-survival-420799:8973485"
+    implementation "curse.maven:dragons-survival-420799:10073669"
     // GeckoLib
-    implementation "curse.maven:geckolib-388172:8893490"
+    implementation "curse.maven:geckolib-388172:9939003"
 
     // ChatBox — 对话框
     implementation "curse.maven:chatbox-for-mc-1276866:9036122"
