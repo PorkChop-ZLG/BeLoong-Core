@@ -18,11 +18,21 @@
         "options": [
           {
             "text": "beloong.chatbox.mo.option_ok",
-            "next": "-1",
-            "click": {
-              "type": "command",
-              "value": "execute as @s run advancement grant @s only beloong:npc/1_1; execute as @s run beloong route beloong:mo_route_1"
-            }
+            "next": "2"
+          }
+        ]
+      },
+      {
+        "dialogBox": {
+          "name": "",
+          "text": ""
+        },
+        "command": "execute as @s run advancement grant @s only beloong:npc/1_1; execute as @s run beloong route beloong:mo_route_1",
+        "renderEvents": [
+          {
+            "trigger": "ON_START",
+            "type": "JUMP",
+            "value": "-1"
           }
         ]
       }
@@ -82,11 +92,21 @@
         "options": [
           {
             "text": "beloong.chatbox.mo.option_ok",
-            "next": "-1",
-            "click": {
-              "type": "command",
-              "value": "execute as @s run advancement grant @s only beloong:npc/2_1; execute as @s run beloong route beloong:mo_route_2"
-            }
+            "next": "6"
+          }
+        ]
+      },
+      {
+        "dialogBox": {
+          "name": "",
+          "text": ""
+        },
+        "command": "execute as @s run advancement grant @s only beloong:npc/2_1; execute as @s run beloong route beloong:mo_route_2",
+        "renderEvents": [
+          {
+            "trigger": "ON_START",
+            "type": "JUMP",
+            "value": "-1"
           }
         ]
       }

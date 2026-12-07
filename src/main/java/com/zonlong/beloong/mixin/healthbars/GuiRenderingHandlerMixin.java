@@ -1,10 +1,13 @@
 package com.zonlong.beloong.mixin.healthbars;
 
+import com.finderfeed.fdlib.systems.cutscenes.CutsceneCameraHandler;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.compat.healthbars.ExecuteLineOverlay;
 import fuzs.healthbars.client.handler.GuiRenderingHandler;
 import fuzs.healthbars.client.helper.HealthTracker;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.LivingEntity;
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -16,9 +19,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 把 Health Bars **左上角那条血条**的几何与实体转交给 {@link ExecuteLineOverlay}，
- * 由后者画出斩杀线覆盖层。本类<b>不含任何几何或颜色逻辑</b>（与同目录的
- * {@code HealthTrackerHandlerMixin} 同一风格）。
+ * Health Bars 左上角 GUI 血条兼容：
+ * <ol>
+ *   <li>FDLib 过场播放期间（{@link CutsceneCameraHandler#isCutsceneActive()}）在
+ *       {@code onAfterRenderGui} 入口直接取消渲染，避免左上角血条在过场中露出（同时不触碰原版
+ *       {@code GameRenderer}/{@code Gui}，避免与 Gnetum 等 HUD 缓存模组冲突）；</li>
+ *   <li>把左上角血条的几何与实体转交给 {@link ExecuteLineOverlay}，由后者画出斩杀线覆盖层。
+ *       本类<b>不含任何几何或颜色逻辑</b>（与同目录的 {@code HealthTrackerHandlerMixin} 同一风格）。</li>
+ * </ol>
  *
  * <h3>为什么注入 GUI 专属的私有方法</h3>
  * 上游有两条血条路径：{@code GuiRenderingHandler}（准星拾取怪物的左上角血条，本类要的）
@@ -54,6 +62,28 @@ public abstract class GuiRenderingHandlerMixin {
     /** 锚点日志是否已打过（进程内一次）。 */
     @Unique
     private static boolean beloong$anchorLogged;
+
+    /**
+     * FDLib 过场激活期间跳过 Health Bars 左上角 GUI 血条渲染。
+     *
+     * <p>方法描述符来自实际依赖 jar 的 {@code javap}：{@code onAfterRenderGui} 为
+     * {@code public static}、3 参。</p>
+     */
+    @Inject(
+            method = "onAfterRenderGui(Lnet/minecraft/client/gui/Gui;"
+                    + "Lnet/minecraft/client/gui/GuiGraphics;"
+                    + "Lnet/minecraft/client/DeltaTracker;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0,
+            remap = false)
+    private static void beloong$hideDuringCutscene(final Gui gui, final GuiGraphics guiGraphics,
+                                                   final DeltaTracker deltaTracker,
+                                                   final CallbackInfo ci) {
+        if (CutsceneCameraHandler.isCutsceneActive()) {
+            ci.cancel();
+        }
+    }
 
     /**
      * 在血条画完、伤害飘字画之前，插入斩杀线覆盖层。

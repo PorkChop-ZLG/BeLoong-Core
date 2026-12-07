@@ -11,8 +11,7 @@
     "fsweep.FSweepButtonControlMixin",
     "asteorbar.AsteorBarHealthFixMixin",
     "healthbars.HealthTrackerHandlerMixin",
-    "healthbars.GuiRenderingHandlerMixin",
-    "minecraft.CutsceneGuiRenderMixin"
+    "healthbars.GuiRenderingHandlerMixin"
   ],
   "mixins": [
     "dragonsurvival.DragonDestructionHandlerMixin",
