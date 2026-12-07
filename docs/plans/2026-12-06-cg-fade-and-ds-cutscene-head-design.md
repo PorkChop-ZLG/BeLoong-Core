@@ -1,6 +1,7 @@
 # 末的登场 CG 黑场淡入淡出与龙之生存过场“无头”修复设计
 
-> 状态：**设计定案，待实施（交由执行智能体按配套计划落地）**
+> **现行状态**：开场黑场与视角编排以文末 **§5 修订 rev 1（2026-12-07）** 为准（§3.1 的 166 tick 时间轴与 0 tick 纯黑淡入已被取代）；其余章节（任务 1 隐身派生与隐藏机制、任务 2 Mixin）继续有效。
+> 状态：**已实施（含审查修复与 rev 1 修订），待实机验收**
 > 配套实施计划：[2026-12-06-cg-fade-and-ds-cutscene-head-plan.md](2026-12-06-cg-fade-and-ds-cutscene-head-plan.md)
 > 适用分支：`NPC`（工作目录 `D:\Minecraft\BeLoong-Core-NPC`，仅改模组侧，不改整合包侧与第三方参考源码）
 
@@ -172,3 +173,36 @@ tick:  0           20   22                                    142  144         1
 - **不改变正常第一人称行为**：非过场时 `CutsceneCameraHandler.isCutsceneActive()` 为 `false`，原方法逻辑原样执行，第一人称正常隐藏龙颈与龙首不挡视野。
 - **覆盖面**：凡调用 FDLib 过场系统的模组（FDBosses / Qliphoth Awakening、本模组 CG、其他 FDLib 附属）均自动受益。
 - **升级必查项**：升级 `dragonsurvival` 或 `fdlib` 时，需用 `javap -p` 复核 `Compat#displayNeck()Z` 与 `CutsceneCameraHandler#isCutsceneActive()Z` 签名是否变更。
+
+---
+
+## 5. 修订 rev 1（2026-12-07）｜开场改为先渐黑 1 秒（正视前方）→ 现身并切仰视 → 消退 0.5 秒 → 播 `descend`
+
+> 触发原因：用户实机审查后裁定调整开场节奏与初始视角，同时修复首轮实施审查发现的 5 项偏差。本节取代 §3.1 的开场时间轴与总时长数值。
+
+### 5.1 新时间轴（总长 `178 tick = 8.9 秒`）
+
+```text
+tick:  0           20 21 22         32  34                                    154  156         176  178       186       206
+       |<--渐黑20-->|<黑2>|<--消退10->|<2>|<---------- descend 无损 120 --------->|<2>|<--淡出20-->|<2>|<黑保持8>|<--渐亮20-->|
+黑场:  0.0 ────> 1.0  1.0  0.9 ──> 0.0 0.0 ───────────────────────────────> 0.0    0.0 ────> 1.0  1.0 ────> 1.0 ────> 0.0
+视角:  [正视前方 0°] [t=21纯黑切62.25°][仰望 62.25°] [原6段运镜整体 +34 偏移]       [近距3格 平视0°] [t=178 纯黑切回玩家]
+末NPC: [隐藏不渲染]  [t=21 现身]       [已现身]     [t=34 起播 descend]       [→idle]
+隐身:  |<=============================== 178 + 20 = 198 tick（动态派生自 totalTicks）=================================>|
+```
+
+- **开场黑场**：`tick = 0` 挂 `ScreenColorData(0,0,0,1)`，参数 `(in=20, stay=2, out=10)`：
+  - `0 → 20` tick（1.0s）：视角正视前方（`PITCH_LEVEL_DEG = 0°`）、远距 8 格、末隐藏，画面平滑渐黑至纯黑。
+  - `20 → 22` tick（纯黑遮罩内）：`ACTOR_REVEAL_TICK = 21` 时，服务端解除末隐藏（`CgAnimation#actorRevealDelayTicks()` 独立于 `animationDelayTicks()`），同时相机仰角在纯黑内切至 `62.25°`（不露出抬头跳变）。
+  - `23 → 32` tick（0.5s）：黑场从纯黑消退至完全透明；留 `2` tick 透明缓冲（`POST_FADE_IN_GAP_TICKS = 2`），于 `ANIMATION_START_TICK = 34` 起播 `descend`（120 tick 无损，零黑场叠加）。
+- **结尾淡出**：`FADE_OUT_START_TICK = 156`（`34 + 120 + 2`），参数 `(in=20, stay=10, out=20)`，`TOTAL_DURATION_TICKS = 178`（纯黑内延伸 2 tick 后结束）。
+- **隐身时长**：`MoEntrance#viewerInvisibilityTicks(int totalTicks)` 直接返回 `totalTicks + INVISIBILITY_MARGIN_TICKS`（当前 `198 tick ≈ 9.9 秒`）。
+
+### 5.2 首轮审查修复汇总
+
+1. `MoEntrance#viewerInvisibilityTicks(int totalTicks)` 改为直接使用形参 `totalTicks + INVISIBILITY_MARGIN_TICKS`（删除硬编码 `INVISIBILITY_TICKS`）。
+2. `CgAnimation#play` 成功日志补齐 `revealDelay={}`、`animationDelay={}` 占位符，与实参个数严格一致。
+3. `CgCompletionHandler.Playback.hidActor` 改为可变状态位，仅在持有隐藏标记（且 `release` 中 `releasedActor == true`）时取消隐藏，避免误清其他演出的隐藏态。
+4. `CgCompletionHandler#onServerTick` 将超时 `deadline` 判据提前至延迟现身/动画分支之前，并在 `revealActor` / `triggerPendingAnimation` 补 `!actor.isAlive()` 检查。
+5. `CgAnimation#play` 非 NPC 失败提示更新为 `"declared an animation or actor hiding for a target that is not an NPC"`。
+

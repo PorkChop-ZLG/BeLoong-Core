@@ -17,28 +17,31 @@ import java.util.List;
 /**
  * 第一条 CG：**末的登场**（{@code mo_entrance}）。
  *
- * <h2>总时间轴（166 tick ≈ 8.3 秒，2026-12-06 加入淡入淡出）</h2>
+ * <h2>总时间轴（178 tick ≈ 8.9 秒，2026-12-07 修订开场与初段视角）</h2>
  * <pre>
  *   tick        画面
- *   0  → 20     纯黑 → 透明（淡入，20 tick；黑场由 fdlib 屏幕效果绘制）
- *   20 → 22     透明保持 2 tick
- *   22 → 142    descend 登场动画（120 tick，相机六段轨迹照旧）
- *   144 → 164   透明 → 纯黑（淡出 20 tick；倒计时从黑场开始，而非"动画结束"）
- *   164 → 166   纯黑保持 2 tick（CG 在这 2 tick 内被 stopCutscene）
+ *   0  → 20     透明 → 纯黑（渐黑 1.0 秒；全程平视 0°，末隐藏）
+ *   20 → 22     纯黑保持（tick 21 末现身；仍保持平视 0°）
+ *   23 → 32     纯黑 → 透明（黑场消退 0.5 秒；仍保持平视 0°）
+ *   32 → 34     透明保持 2 tick（平视 0°，确保 descend 零黑场叠加）
+ *   34 → 154    descend 登场动画（120 tick，0–16 tick 仰角 24.75°，后续段照旧）
+ *   154 → 156   动画收尾缓冲 2 tick
+ *   156 → 176   透明 → 纯黑（结尾淡出 1.0 秒）
+ *   176 → 178   纯黑保持 2 tick（CG 在纯黑下结束并归还镜头）
  *   +10 / +20   黑场继续 hold 10 tick，再用 20 tick 渐亮（黑场独立于 CG 生命周期）
  * </pre>
- * 演员（末）在 <b>0 → 22</b> 之间由 {@link #hidesActorBeforeAnimation()} 隐藏，
- * 动画起播的同一 tick 取消隐藏 —— 黑场淡出时不会先看到"站立姿势"。
+ * 演员（末）在 <b>0 → 21</b> 之间由 {@link #hidesActorBeforeAnimation()} 隐藏，
+ * 渐黑 1 秒后（{@link #ACTOR_REVEAL_TICK} = 21，纯黑中）取消隐藏；开场全程保持平视 0°，
+ * 黑场消退 0.5 秒后再于 {@link #ANIMATION_START_TICK} = 34 起播 {@code descend}。
  *
- * <h2>相机六段（偏移 {@link #ANIMATION_START_TICK} = 22 tick）</h2>
+ * <h2>相机分段（偏移 {@link #ANIMATION_START_TICK} = 34 tick）</h2>
  * <pre>
  *   段  秒区间        tick       相机距离   仰角（游戏内 xRot）      缓动
- *   ①   0 → 0.25      0 →  5     8 格       −62.25 → −24.75        ease-out
- *   ②   0.25 → 0.8    5 → 16     8 格       保持 −24.75             —
- *   ③   0.8 → 1.2    16 → 24     8 格       −24.75 → −46.00        ease-in-out
- *   ④   1.2 → 2.2    24 → 44     8 格       保持 −46.00             —
- *   ⑤   2.2 → 2.5    44 → 50     8 → 3 格   −46.00 → 0（平视）      仰角 linear / 距离 ease-in-out
- *   ⑥   2.5 → 6.0    50 → 120    3 格       保持 0                  —
+ *   ①   0 → 0.8       0 → 16     8 格       保持 −24.75             —
+ *   ②   0.8 → 1.2    16 → 24     8 格       −24.75 → −46.00        ease-in-out
+ *   ③   1.2 → 2.2    24 → 44     8 格       保持 −46.00             —
+ *   ④   2.2 → 2.5    44 → 50     8 → 3 格   −46.00 → 0（平视）      仰角 linear / 距离 ease-in-out
+ *   ⑤   2.5 → 6.0    50 → 120    3 格       保持 0                  —
  * </pre>
  * 表里的 tick 是**动画内**相对时间；实现里统一加 {@link #ANIMATION_START_TICK} 换算成 CG 时间。
  * <b>第⑤段同时做两件事</b>：仰角下拉与相机推进挤在同一个 6 tick 窗口里（用户 2026-09-30 要求
@@ -121,26 +124,36 @@ public final class MoEntrance extends CgAnimation {
     /** 开场黑场开始（0 = CG 起点）。 */
     private static final int FADE_IN_START_TICK = 0;
 
-    /** 开场黑场淡入时长：纯黑 → 透明。 */
-    private static final int FADE_IN_TICKS = 20;
+    /** 开场渐黑时长：透明 → 纯黑（1.0 秒；此期间正视前方、末隐藏）。 */
+    private static final int FADE_IN_DARKEN_TICKS = 20;
 
-    /** 淡入结束后、动画开始前的透明间隔。 */
+    /** 开场纯黑停留时长：在 100% 纯黑遮罩内完成末现身。 */
+    private static final int FADE_IN_BLACK_STAY_TICKS = 2;
+
+    /** 开场黑场消退时长：纯黑 → 透明（0.5 秒）。 */
+    private static final int FADE_IN_CLEAR_TICKS = 10;
+
+    /** 末现身的时刻：渐黑 1 秒刚达纯黑后。 */
+    private static final int ACTOR_REVEAL_TICK = FADE_IN_DARKEN_TICKS + 1;
+
+    /** 黑场完全消退后、登场动画开始前的透明缓冲，确保 descend 零黑场叠加。 */
     private static final int POST_FADE_IN_GAP_TICKS = 2;
 
-    /** 登场动画开始时刻（也是表演者取消隐藏、起表的时刻）。 */
-    private static final int ANIMATION_START_TICK = FADE_IN_TICKS + POST_FADE_IN_GAP_TICKS;
+    /** 登场动画开始时刻（= 渐黑 20 + 纯黑保持 2 + 消退 10 + 缓冲 2 = 34）。 */
+    private static final int ANIMATION_START_TICK =
+            FADE_IN_DARKEN_TICKS + FADE_IN_BLACK_STAY_TICKS + FADE_IN_CLEAR_TICKS + POST_FADE_IN_GAP_TICKS;
 
     /** 动画结束后、淡出开始前的间隔。 */
     private static final int PRE_FADE_OUT_GAP_TICKS = 2;
 
-    /** 淡出开始时刻：透明 → 纯黑。 */
+    /** 淡出开始时刻：透明 → 纯黑（= 34 + 120 + 2 = 156）。 */
     private static final int FADE_OUT_START_TICK =
             ANIMATION_START_TICK + ANIMATION_DURATION_TICKS + PRE_FADE_OUT_GAP_TICKS;
 
     /** 淡出（到纯黑）用时。 */
     private static final int FADE_OUT_IN_TICKS = 20;
 
-    /** CG 在"已经纯黑"之后再保留的 tick 数，给 stopCutscene 留出这一帧。 */
+    /** CG 在"已经纯黑"之后再保留的 tick 数，给 stopCutscene 留出纯黑遮罩。 */
     private static final int FADE_OUT_BLACK_HOLD_IN_CG_TICKS = 2;
 
     /** 黑场在 CG 结束后继续保持纯黑的时间（fdlib 侧独立计时）。 */
@@ -150,7 +163,7 @@ public final class MoEntrance extends CgAnimation {
     private static final int FADE_OUT_RECOVER_TICKS = 20;
 
     /**
-     * 整条过场时长（tick）＝ 淡入 20 + 间隔 2 + 动画 120 + 间隔 2 + 淡出 20 + 纯黑保持 2。
+     * 整条过场时长（tick）＝ 渐黑 20 + 纯黑 2 + 消退 10 + 缓冲 2 + 动画 120 + 缓冲 2 + 淡出 20 + 纯黑保持 2 = 178。
      * <p>
      * ⚠️ 它不再等于动画长度：动画被安排在 {@link #ANIMATION_START_TICK} 开始，
      * 相机轨迹按动画内时间烘制（见 {@code distanceAt}/{@code elevationAt} 的偏移）。
@@ -158,32 +171,26 @@ public final class MoEntrance extends CgAnimation {
     private static final int TOTAL_DURATION_TICKS =
             FADE_OUT_START_TICK + FADE_OUT_IN_TICKS + FADE_OUT_BLACK_HOLD_IN_CG_TICKS;
 
-    /** 玩家隐身在整条过场结束后再多留的 tick 数（覆盖客户端收包/接管的一帧余量）。 */
+    /** 玩家隐身在整条过场结束后再多留的 tick 数（覆盖客户端收包/接管余量）。 */
     private static final int INVISIBILITY_MARGIN_TICKS = 20;
 
     // ===================== 时间轴断点（tick）=====================
 
-    /** ① 结束 / ② 开始：0.25 秒 —— 从起始仰角甩到低位，此后保持。 */
-    private static final int T_DROP_END = 5;
-
-    /** ② 结束 / ③ 开始：0.8 秒 —— 低位保持结束，开始爬升。 */
+    /** ① 结束 / ② 开始：0.8 秒 —— 低位仰角保持结束，开始爬升。 */
     private static final int T_RISE_START = 16;
 
-    /** ③ 结束 / ④ 开始：1.2 秒 —— 爬升到位，此后一直保持到 2.2 秒。 */
+    /** ② 结束 / ③ 开始：1.2 秒 —— 爬升到位，此后一直保持到 2.2 秒。 */
     private static final int T_RISE_END = 24;
 
-    /** ④ 结束 / ⑤ 开始：2.2 秒 —— 高位保持结束，开始"仰角下拉 + 相机推进"。 */
+    /** ③ 结束 / ④ 开始：2.2 秒 —— 高位保持结束，开始"仰角下拉 + 相机推进"。 */
     private static final int T_SNAP_START = 44;
 
-    /** ⑤ 结束 / ⑥ 开始：2.5 秒 —— 已到平视 + 3 格，此后**全程静止**。 */
+    /** ④ 结束 / ⑤ 开始：2.5 秒 —— 已到平视 + 3 格，此后**全程静止**。 */
     private static final int T_SNAP_END = 50;
 
     // ===================== 仰角（度；正 = 上看 = 游戏内 xRot 取负）=====================
 
-    /** 起始仰角：游戏内 {@code xRot = −62.25}。 */
-    private static final double PITCH_START_DEG = 62.25D;
-
-    /** 低位仰角：游戏内 {@code xRot = −24.75}。 */
+    /** 主体演出初段（0–16 tick）仰角：游戏内 {@code xRot = −24.75}。 */
     private static final double PITCH_LOW_DEG = 24.75D;
 
     /** 高位仰角：游戏内 {@code xRot = −46.00}。 */
@@ -224,17 +231,6 @@ public final class MoEntrance extends CgAnimation {
 
     // ===================== 观察者隐身 =====================
 
-    /**
-     * 隐身时长（tick）= {@link #TOTAL_DURATION_TICKS} + {@link #INVISIBILITY_MARGIN_TICKS}。
-     * <p>
-     * 用户 2026-09-30 要求"刚好和动画长度一样"，但效果是**服务端先上**的，而相机要等
-     * 客户端下一个 tick 才接管 ⇒ 留余量，避免结尾闪一帧自己的身体；2026-12-06 起总时长
-     * 已包含淡出与黑场，余量仍取 20 tick。
-     * <p>
-     * 到点自动结束，我们不做任何移除（见 {@link CgAnimation#viewerInvisibilityTicks(int)}）。
-     */
-    private static final int INVISIBILITY_TICKS = TOTAL_DURATION_TICKS + INVISIBILITY_MARGIN_TICKS;
-
     /** 隐身等级：{@code amplifier = 1} 即游戏内显示的"隐身 II"。 */
     private static final int INVISIBILITY_AMPLIFIER = 1;
 
@@ -260,27 +256,33 @@ public final class MoEntrance extends CgAnimation {
         return ANIMATION_NAME;
     }
 
-    /** 登场动画在 CG 内延迟 {@link #ANIMATION_START_TICK} tick 启动（先淡入、再起表）。 */
+    /** 登场动画在 CG 内延迟 {@link #ANIMATION_START_TICK} tick 启动（渐黑 1s → 现身 → 消退 0.5s → 起表）。 */
     @Override
     public int animationDelayTicks() {
         return ANIMATION_START_TICK;
     }
 
-    /** 动画开始前隐藏演员，避免淡入黑场里看到站立姿势的末。 */
+    /** 渐黑 1 秒后（纯黑遮罩下）让末现身，随后黑场消退 0.5 秒（视角全程保持平视）。 */
+    @Override
+    public int actorRevealDelayTicks() {
+        return ACTOR_REVEAL_TICK;
+    }
+
+    /** 渐黑 1 秒期间隐藏演员，避免在正视前方的渐黑画面里看到站立姿势的末。 */
     @Override
     public boolean hidesActorBeforeAnimation() {
         return true;
     }
 
     /**
-     * 观察者隐身 9.3 秒（186 tick = CG 166 + 余量 20；无粒子、不显示图标）。
+     * 观察者隐身时长按实际 CG 总时长动态派生（当前 178 + 余量 20 = 198 tick ≈ 9.9 秒；无粒子、不显示图标）。
      * <p>
      * 理由与代价见 {@link CgAnimation#viewerInvisibilityTicks(int)} 的注释：fdlib 不隐藏玩家自己的身体，
      * 而 NeoForge 的 {@code LevelRenderer} 补丁会在"相机不是玩家"时把本地玩家渲染出来。
      */
     @Override
     protected int viewerInvisibilityTicks(int totalTicks) {
-        return INVISIBILITY_TICKS;
+        return totalTicks + INVISIBILITY_MARGIN_TICKS;
     }
 
     @Override
@@ -309,10 +311,11 @@ public final class MoEntrance extends CgAnimation {
         for (CameraPos pos : track) {
             data.addCameraPos(pos);
         }
-        // 开场：纯黑 → 透明（inTime=0 才不会被 fdlib 的 "inTime==0 && stayTime>0" 分支漏掉一 tick）。
+        // 开场：透明 → 纯黑（1.0s）→ 纯黑保持（2 tick，内切仰视并现身）→ 消退（0.5s）。
         data.addScreenEffect(FADE_IN_START_TICK, FDScreenEffects.SCREEN_COLOR,
-                new ScreenColorData(0.0F, 0.0F, 0.0F, 1.0F), 0, 0, FADE_IN_TICKS);
-        // 收场：透明 → 纯黑，CG 结束后黑场继续 hold + 渐亮（stay/out 由 fdlib 独立计时）。
+                new ScreenColorData(0.0F, 0.0F, 0.0F, 1.0F),
+                FADE_IN_DARKEN_TICKS, FADE_IN_BLACK_STAY_TICKS, FADE_IN_CLEAR_TICKS);
+        // 收场：透明 → 纯黑（1.0s），CG 在纯黑内结束后黑场继续 hold + 渐亮（stay/out 由 fdlib 独立计时）。
         data.addScreenEffect(FADE_OUT_START_TICK, FDScreenEffects.SCREEN_COLOR,
                 new ScreenColorData(0.0F, 0.0F, 0.0F, 1.0F),
                 FADE_OUT_IN_TICKS, FADE_OUT_STAY_TICKS, FADE_OUT_RECOVER_TICKS);
@@ -351,14 +354,12 @@ public final class MoEntrance extends CgAnimation {
      * 与 FDBosses 自己的过场同一族函数，整包观感一致。
      */
     private static double elevationAt(double tick) {
+        // 开场渐黑与黑场消退期间（tick < 34）全程平视 0°，不抬头仰视。
         double animTick = tick - ANIMATION_START_TICK;
-        if (animTick <= 0) {
-            return PITCH_START_DEG;
+        if (animTick < 0.0D) {
+            return PITCH_LEVEL_DEG;
         }
-        if (animTick <= T_DROP_END) {
-            double p = animTick / (double) T_DROP_END;
-            return lerp(PITCH_START_DEG, PITCH_LOW_DEG, FDEasings.easeOut((float) p));
-        }
+        // 主体演出 0–16 tick 统一保持仰角 24.75°。
         if (animTick <= T_RISE_START) {
             return PITCH_LOW_DEG;
         }

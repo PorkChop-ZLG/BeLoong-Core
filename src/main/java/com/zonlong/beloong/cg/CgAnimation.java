@@ -108,8 +108,8 @@ public abstract class CgAnimation {
      *       机位在 t=0 恰在玩家眼位上，而 {@code armorCutoutNoCull} 不做背面剔除
      *       ⇒ 穿甲时可能看到"贴脸的盔甲几何"。<b>实机验收请脱甲、清空双手。</b></li>
      *   <li>若玩家已有一个<b>等级更高</b>的隐身，我们的实例会被挂进 {@code hiddenEffect}
-     *       （{@code MobEffectInstance.update}）⇒ 那 186 tick 要等原效果结束后才生效，
-     *       "9.3 秒后自动结束"不再是字面事实。极端边界，知道即可。</li>
+     *       （{@code MobEffectInstance.update}）⇒ 隐身时长要等原效果结束后才生效，
+     *       "按 CG 总时长自动结束"不再是字面事实。极端边界，知道即可。</li>
      *   <li>若玩家所在队伍开了 {@code seeFriendlyInvisibles}，自己与自己必然同队 ⇒
      *       {@code isInvisibleTo} 为 false ⇒ 身体会以约 15% 不透明度渲染出来。原版默认不开启。</li>
      * </ol>
@@ -175,9 +175,18 @@ public abstract class CgAnimation {
     }
 
     /**
+     * 演员在过场内解除隐藏的延迟（tick）。默认与 {@link #animationDelayTicks()} 一致；
+     * 若希望演员早于表情动画现身（例如在纯黑转场中先现身、黑场消退后再起播动画），可单独覆写本方法。
+     * 仅在 {@link #hidesActorBeforeAnimation()} 为 {@code true} 时生效。
+     */
+    public int actorRevealDelayTicks() {
+        return this.animationDelayTicks();
+    }
+
+    /**
      * 动画开始前是否要隐藏演员本体（默认 {@code false}）。
      * <p>
-     * 只有与 {@link #animationDelayTicks()} 配合才有意义；隐藏标记是瞬态的同步数据，
+     * 需配合正的 {@link #actorRevealDelayTicks()} 使用；隐藏标记是瞬态的同步数据，
      * 任何退出路径都会由 {@code CgCompletionHandler#release} 清掉。
      */
     public boolean hidesActorBeforeAnimation() {
@@ -227,25 +236,35 @@ public abstract class CgAnimation {
         String animation = this.animationName();
         boolean hidesActor = this.hidesActorBeforeAnimation();
         if ((!animation.isEmpty() || hidesActor) && actor == null) {
-            return this.fail(viewer, opening, "declared an animation for a target that is not an NPC");
+            return this.fail(viewer, opening, "declared an animation or actor hiding for a target that is not an NPC");
         }
         int animationDelay = this.animationDelayTicks();
-        if (animationDelay < 0 || animationDelay >= totalTicks) {
+        if (animationDelay < 0 || (!animation.isEmpty() && animationDelay >= totalTicks)) {
             return this.fail(viewer, opening,
                     "animation delay " + animationDelay + " is outside the cutscene's " + totalTicks + " ticks");
         }
+        int revealDelay = hidesActor ? this.actorRevealDelayTicks() : 0;
+        if (hidesActor && (revealDelay <= 0 || revealDelay >= totalTicks)) {
+            return this.fail(viewer, opening,
+                    "actor reveal delay " + revealDelay + " is outside the cutscene's " + totalTicks + " ticks");
+        }
+        if (hidesActor && !animation.isEmpty() && revealDelay > animationDelay) {
+            return this.fail(viewer, opening,
+                    "actor reveal delay " + revealDelay + " exceeds animation delay " + animationDelay);
+        }
         boolean delayAnimation = animationDelay > 0 && !animation.isEmpty();
-        long animationTriggerAt = delayAnimation
-                ? viewer.serverLevel().getGameTime() + animationDelay
-                : 0L;
-        BeLoongCore.LOGGER.debug("[BeLoong] cg '{}': prepared totalTicks={}, animationDelay={}, hideActor={}",
-                this.name(), totalTicks, delayAnimation ? animationDelay : 0, hidesActor);
+        long now = viewer.serverLevel().getGameTime();
+        long revealAt = hidesActor ? now + revealDelay : 0L;
+        long animationTriggerAt = delayAnimation ? now + animationDelay : 0L;
+        BeLoongCore.LOGGER.debug(
+                "[BeLoong] cg '{}': prepared totalTicks={}, revealDelay={}, animationDelay={}, hideActor={}",
+                this.name(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0, hidesActor);
 
         try {
             // 先暂停自动注视及其上次的请求，再触发表情和相机。
             if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), totalTicks,
                     this.completionAdvancement(), actor, opening,
-                    delayAnimation ? animation : null, animationTriggerAt, delayAnimation && hidesActor)) {
+                    delayAnimation ? animation : null, animationTriggerAt, hidesActor, revealAt)) {
                 return 0;
             }
             if (actor != null && !animation.isEmpty() && !delayAnimation) {
@@ -263,10 +282,10 @@ public abstract class CgAnimation {
         }
 
         BeLoongCore.LOGGER.info(
-                "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={})",
+                "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={}, revealDelay={}, animationDelay={})",
                 this.name(), viewer.getGameProfile().getName(), target.getType(), animation,
                 ctx.anchor(), ctx.anchorToViewer(), data.getCameraPositions().getFirst().getPos(),
-                data.getCameraPositions().size(), totalTicks, delayAnimation ? animationDelay : 0);
+                data.getCameraPositions().size(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0);
         return 1;
     }
 
