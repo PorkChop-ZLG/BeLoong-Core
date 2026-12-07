@@ -456,8 +456,10 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     public static final int EMOTE_MODE_NORMAL = 0;
     /** CG 开场首帧定格模式：零过渡直达第 0 帧且播速为 0，不上报时长、不本地到期。 */
     public static final int EMOTE_MODE_FROZEN_FIRST_FRAME = 1;
-    /** CG 正式播放并保持末帧模式：零过渡起播，播完后保持最后一帧直至服务端显式清除。 */
+    /** CG 正式播放并保持末帧模式：零过渡起播，播完后保持最后一帧（循环动画则持续循环）直至服务端显式清除。 */
     public static final int EMOTE_MODE_CG_PLAY_AND_HOLD = 2;
+    /** CG 串联平滑过渡模式：保留默认 5 tick 融合过渡，不上报时长、不本地到期，直至下一段动画或服务端清除。 */
+    public static final int EMOTE_MODE_CG_BLENDED_HOLD = 3;
 
     /** 表情播放模式（瞬态同步数据，不落盘；取值见 {@code EMOTE_MODE_*}）。 */
     private static final EntityDataAccessor<Integer> DATA_EMOTE_PLAYBACK_MODE =
@@ -474,6 +476,16 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final EntityDataAccessor<Boolean> DATA_CG_HIDDEN =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /**
+     * <b>过场朝向硬锁</b>（度；{@link Float#NaN} 表示未锁定，纯瞬态不落盘）。
+     * <p>
+     * 在需要以 NPC 正脸为轴心拍贴脸特写的 CG 中，第 0 tick 纯黑遮罩内写入目标偏航角，
+     * 双端同步把 {@code yRot / yHeadRot / yBodyRot} 锁死并归零 {@code xRot}，既消除原版
+     * {@code BodyRotationControl} 的 20 tick 慢速跟转延迟，又彻底杜绝旁人靠近干扰朝向。
+     */
+    private static final EntityDataAccessor<Float> DATA_CG_LOCKED_YAW =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.FLOAT);
 
     /**
      * 移动指令的目标点；{@code null} = 没有移动指令。<b>地面与飞行共用同一套。</b>
@@ -611,6 +623,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         builder.define(DATA_EMOTE_REVISION, 0);
         builder.define(DATA_EMOTE_PLAYBACK_MODE, EMOTE_MODE_NORMAL);
         builder.define(DATA_CG_HIDDEN, false);
+        builder.define(DATA_CG_LOCKED_YAW, Float.NaN);
     }
 
     // ===================== 定义性语义 =====================
@@ -1021,13 +1034,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.emotePlaybackMode() == EMOTE_MODE_FROZEN_FIRST_FRAME && !this.emote().isEmpty();
     }
 
-    /** 当前是否处于 CG 正式播放并保持末帧态。 */
+    /** 当前是否处于 CG 托管播放并保持末帧/循环态。 */
     public boolean isEmoteCgHeld() {
-        return this.emotePlaybackMode() == EMOTE_MODE_CG_PLAY_AND_HOLD && !this.emote().isEmpty();
+        int mode = this.emotePlaybackMode();
+        return (mode == EMOTE_MODE_CG_PLAY_AND_HOLD || mode == EMOTE_MODE_CG_BLENDED_HOLD)
+                && !this.emote().isEmpty();
     }
 
     private static int normalizeEmotePlaybackMode(int mode) {
-        return mode == EMOTE_MODE_FROZEN_FIRST_FRAME || mode == EMOTE_MODE_CG_PLAY_AND_HOLD
+        return mode == EMOTE_MODE_FROZEN_FIRST_FRAME
+                || mode == EMOTE_MODE_CG_PLAY_AND_HOLD
+                || mode == EMOTE_MODE_CG_BLENDED_HOLD
                 ? mode : EMOTE_MODE_NORMAL;
     }
 
@@ -1052,6 +1069,55 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         this.entityData.set(DATA_CG_HIDDEN, hidden);
+    }
+
+    /** 当前是否启用了过场朝向硬锁（双端可读）。 */
+    public boolean hasCutsceneLockedYaw() {
+        return Float.isFinite(this.entityData.get(DATA_CG_LOCKED_YAW));
+    }
+
+    /** 过场锁定的偏航角（度）；未锁定时为 {@link Float#NaN}。 */
+    public float cutsceneLockedYaw() {
+        return this.entityData.get(DATA_CG_LOCKED_YAW);
+    }
+
+    /** 锁定过场朝向并立即在服务端对齐身体与头部。仅服务端生效。 */
+    public void setCutsceneLockedYaw(float yaw) {
+        if (this.level().isClientSide() || !Float.isFinite(yaw)) {
+            return;
+        }
+        this.entityData.set(DATA_CG_LOCKED_YAW, yaw);
+        this.applyCutsceneLockedYaw(yaw);
+    }
+
+    /** 解除过场朝向硬锁。仅服务端生效。 */
+    public void clearCutsceneLockedYaw() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        if (Float.isFinite(this.entityData.get(DATA_CG_LOCKED_YAW))) {
+            this.entityData.set(DATA_CG_LOCKED_YAW, Float.NaN);
+        }
+    }
+
+    private void applyCutsceneLockedYaw(float yaw) {
+        this.setYRot(yaw);
+        this.yRotO = yaw;
+        this.setYHeadRot(yaw);
+        this.yHeadRotO = yaw;
+        this.setYBodyRot(yaw);
+        this.yBodyRotO = yaw;
+        this.setXRot(0.0F);
+        this.xRotO = 0.0F;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        float lockedYaw = this.cutsceneLockedYaw();
+        if (Float.isFinite(lockedYaw)) {
+            this.applyCutsceneLockedYaw(lockedYaw);
+        }
     }
 
     // ===================== 状态机 =====================
@@ -1296,8 +1362,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 2026-09-29：补上遗漏的一步 —— reset 也要清表情。
         // （原先漏了；现由探针 S2 的 B12 守着，防止再漏。）
         this.clearEmote();
-        // 过场前隐藏是纯瞬态；reset 必须把它恢复，否则异常中断后 NPC 会一直隐身。
+        // 过场前隐藏与朝向锁都是纯瞬态；reset 必须把它们恢复，否则异常中断后会残留。
         this.setCutsceneHidden(false);
+        this.clearCutsceneLockedYaw();
         this.setState(NpcState.IDLE);
         this.navigation.stop();
         this.setNoGravity(false);
@@ -2012,11 +2079,19 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         int mode = this.emotePlaybackMode();
-        if (mode == EMOTE_MODE_FROZEN_FIRST_FRAME || mode == EMOTE_MODE_CG_PLAY_AND_HOLD) {
-            // CG 托管模式：零过渡直接就位/起播，不上报时长、不触发本地到期，
-            // 播完后由 thenPlayAndHold 保持末帧直至服务端在结尾黑场或早退时显式 clearEmote()。
+        if (mode == EMOTE_MODE_FROZEN_FIRST_FRAME) {
+            // CG 首帧定格模式：零过渡直达第 0 帧，不上报时长、不触发本地到期。
             controller.transitionLength(0);
             return RawAnimation.begin().thenPlayAndHold(name);
+        }
+        if (mode == EMOTE_MODE_CG_PLAY_AND_HOLD || mode == EMOTE_MODE_CG_BLENDED_HOLD) {
+            // CG 托管模式：按模式选择零过渡或 5 tick 平滑融合，不上报时长、不触发本地到期；
+            // 循环资产（如 sit）持续循环，单次资产播完后保持末帧直至下一段 cue 或服务端 clearEmote()。
+            controller.transitionLength(mode == EMOTE_MODE_CG_BLENDED_HOLD
+                    ? this.animationTransitionTicks() : 0);
+            return animation.loopType() == Animation.LoopType.LOOP
+                    ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name);
         }
 
         boolean manualAttack = this.blendsBackAfterAttack() && name.equals(this.attackAnimationName());

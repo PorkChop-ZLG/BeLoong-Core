@@ -12,7 +12,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -59,6 +61,9 @@ import java.util.UUID;
  * <p>设计文档：{@code docs/plans/2026-09-30-cg-system-design.md}（§1 架构 / §2 组件 / §5 错误处理）。
  */
 public abstract class CgAnimation {
+
+    /** 多段串联过场的单条表情调度项（时刻相对 CG 起点，模式见 {@code NpcEntity.EMOTE_MODE_*}）。 */
+    public record EmoteCue(int delayTicks, String animationName, int playbackMode) {}
 
     /** CG 的指令名（如 {@code mo_entrance}），也是 {@code CgRegistry} 的键。 */
     public abstract String name();
@@ -213,6 +218,25 @@ public abstract class CgAnimation {
         return 0;
     }
 
+    /**
+     * 多段表情串联时间表（默认空列表 = 走单条 {@link #animationName()} 逻辑）。
+     * <p>
+     * 非空时优先于 {@link #animationName()}，每条 {@link EmoteCue} 按相对过场起点的
+     * {@code delayTicks} 顺序触发，适用于由多支资产动画拼接而成的长演出。
+     */
+    protected List<EmoteCue> emoteSequence() {
+        return List.of();
+    }
+
+    /**
+     * 开场第 0 tick 是否将演员朝向对齐并全程锁定面向观察者（默认 {@code false}）。
+     * <p>
+     * 贴脸特写类 CG 启用此开关后，演员在纯黑遮罩内即完成双端对齐，且过场期间不受旁人靠近干扰。
+     */
+    public boolean facesViewerOnStart() {
+        return false;
+    }
+
     /** 下发普通 CG，保留命令播放失败时补授进度的规则。 */
     public final int play(ServerPlayer viewer, Entity target) {
         return this.play(viewer, target, UUID.randomUUID(), viewer.position(), false);
@@ -249,17 +273,21 @@ public abstract class CgAnimation {
         }
 
         int totalTicks = totalCutsceneTicks(data);
-        if (data == null || data.getCameraPositions().isEmpty() || totalTicks <= 0) {
+        if (data == null || totalTicks <= 0 || hasEmptyCameraTrack(data)) {
             return this.fail(viewer, opening, "empty camera track or nonpositive total duration");
         }
 
-        String animation = this.animationName();
+        List<EmoteCue> sequence = this.emoteSequence();
+        boolean useSequence = !sequence.isEmpty();
+        String animation = useSequence ? "" : this.animationName();
         boolean hidesActor = this.hidesActorBeforeAnimation();
-        if ((!animation.isEmpty() || hidesActor) && actor == null) {
-            return this.fail(viewer, opening, "declared an animation or actor hiding for a target that is not an NPC");
+        boolean facesViewer = this.facesViewerOnStart();
+        if ((useSequence || !animation.isEmpty() || hidesActor || facesViewer) && actor == null) {
+            return this.fail(viewer, opening,
+                    "declared an animation, actor hiding, or facing lock for a target that is not an NPC");
         }
         int animationDelay = this.animationDelayTicks();
-        if (animationDelay < 0 || (!animation.isEmpty() && animationDelay >= totalTicks)) {
+        if (!useSequence && (animationDelay < 0 || (!animation.isEmpty() && animationDelay >= totalTicks))) {
             return this.fail(viewer, opening,
                     "animation delay " + animationDelay + " is outside the cutscene's " + totalTicks + " ticks");
         }
@@ -268,55 +296,104 @@ public abstract class CgAnimation {
             return this.fail(viewer, opening,
                     "actor reveal delay " + revealDelay + " is outside the cutscene's " + totalTicks + " ticks");
         }
-        if (hidesActor && !animation.isEmpty() && revealDelay > animationDelay) {
+        if (hidesActor && !useSequence && !animation.isEmpty() && revealDelay > animationDelay) {
             return this.fail(viewer, opening,
                     "actor reveal delay " + revealDelay + " exceeds animation delay " + animationDelay);
         }
         boolean freezeFirstFrame = this.freezesFirstFrameBeforeAnimation();
-        if (freezeFirstFrame && (animation.isEmpty() || !hidesActor || revealDelay >= animationDelay)) {
+        if (freezeFirstFrame && (useSequence || animation.isEmpty() || !hidesActor || revealDelay >= animationDelay)) {
             return this.fail(viewer, opening,
-                    "freezeFirstFrame requires a non-empty animation, actor hiding, and revealDelay < animationDelay");
+                    "freezeFirstFrame requires a single non-empty animation, actor hiding, and revealDelay < animationDelay");
         }
+
+        int lastCueDelay = animationDelay;
+        if (useSequence) {
+            int prevDelay = -1;
+            for (EmoteCue cue : sequence) {
+                if (cue == null || cue.animationName() == null || cue.animationName().isEmpty()) {
+                    return this.fail(viewer, opening, "emote sequence contains a null or empty animation name");
+                }
+                if (cue.delayTicks() < 0 || cue.delayTicks() >= totalTicks) {
+                    return this.fail(viewer, opening,
+                            "emote cue '" + cue.animationName() + "' delay " + cue.delayTicks()
+                                    + " is outside the cutscene's " + totalTicks + " ticks");
+                }
+                if (cue.delayTicks() < prevDelay) {
+                    return this.fail(viewer, opening, "emote sequence delays must be non-decreasing");
+                }
+                prevDelay = cue.delayTicks();
+            }
+            if (hidesActor && revealDelay > sequence.getFirst().delayTicks()) {
+                return this.fail(viewer, opening,
+                        "actor reveal delay " + revealDelay + " exceeds first emote cue delay "
+                                + sequence.getFirst().delayTicks());
+            }
+            lastCueDelay = prevDelay;
+        }
+
         int emoteClearDelay = this.emoteClearDelayTicks();
         if (emoteClearDelay < 0) {
             return this.fail(viewer, opening,
                     "emote clear delay " + emoteClearDelay + " must not be negative");
         }
         if (emoteClearDelay > 0) {
-            if (animation.isEmpty()) {
+            if (!useSequence && animation.isEmpty()) {
                 return this.fail(viewer, opening,
                         "declared emote clear delay " + emoteClearDelay + " without an animation");
             }
-            if (emoteClearDelay <= animationDelay || emoteClearDelay >= totalTicks) {
+            if (emoteClearDelay <= lastCueDelay || emoteClearDelay >= totalTicks) {
                 return this.fail(viewer, opening,
-                        "emote clear delay " + emoteClearDelay + " must be strictly between animation delay "
-                                + animationDelay + " and total duration " + totalTicks);
+                        "emote clear delay " + emoteClearDelay + " must be strictly between last animation delay "
+                                + lastCueDelay + " and total duration " + totalTicks);
             }
         }
-        boolean delayAnimation = animationDelay > 0 && !animation.isEmpty();
+        boolean delayAnimation = !useSequence && animationDelay > 0 && !animation.isEmpty();
         long now = viewer.serverLevel().getGameTime();
         long revealAt = hidesActor ? now + revealDelay : 0L;
         long animationTriggerAt = delayAnimation ? now + animationDelay : 0L;
         long emoteClearAt = emoteClearDelay > 0 ? now + emoteClearDelay : 0L;
+        float lockedYaw = facesViewer ? ctx.viewerFacingYaw() : Float.NaN;
+
+        List<EmoteCue> immediateCues = new ArrayList<>();
+        List<CgCompletionHandler.ScheduledEmote> scheduledCues = new ArrayList<>();
+        if (useSequence) {
+            for (EmoteCue cue : sequence) {
+                if (cue.delayTicks() == 0) {
+                    immediateCues.add(cue);
+                } else {
+                    scheduledCues.add(new CgCompletionHandler.ScheduledEmote(
+                            now + cue.delayTicks(), cue.animationName(), cue.playbackMode()));
+                }
+            }
+        }
+
         BeLoongCore.LOGGER.debug(
-                "[BeLoong] cg '{}': prepared totalTicks={}, revealDelay={}, animationDelay={}, emoteClearDelay={}, hideActor={}, freezeFirstFrame={}",
+                "[BeLoong] cg '{}': prepared totalTicks={}, revealDelay={}, animationDelay={}, emoteClearDelay={}, hideActor={}, freezeFirstFrame={}, sequenceCues={}, lockFacing={}",
                 this.name(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0,
-                emoteClearDelay, hidesActor, freezeFirstFrame);
+                emoteClearDelay, hidesActor, freezeFirstFrame, sequence.size(), facesViewer);
 
         try {
             // 先暂停自动注视及其上次的请求，再触发表情和相机。
             if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), totalTicks,
                     this.completionAdvancement(), actor, opening,
                     delayAnimation ? animation : null, animationTriggerAt,
-                    hidesActor, revealAt, freezeFirstFrame, emoteClearAt)) {
+                    hidesActor, revealAt, freezeFirstFrame, emoteClearAt,
+                    scheduledCues, lockedYaw)) {
                 return 0;
             }
-            if (actor != null && !animation.isEmpty() && !delayAnimation) {
-                int mode = emoteClearDelay > 0
-                        ? NpcEntity.EMOTE_MODE_CG_PLAY_AND_HOLD
-                        : NpcEntity.EMOTE_MODE_NORMAL;
-                actor.setEmote(animation, mode);
-                CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
+            if (actor != null) {
+                if (useSequence) {
+                    for (EmoteCue cue : immediateCues) {
+                        actor.setEmote(cue.animationName(), cue.playbackMode());
+                        CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
+                    }
+                } else if (!animation.isEmpty() && !delayAnimation) {
+                    int mode = emoteClearDelay > 0
+                            ? NpcEntity.EMOTE_MODE_CG_PLAY_AND_HOLD
+                            : NpcEntity.EMOTE_MODE_NORMAL;
+                    actor.setEmote(animation, mode);
+                    CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
+                }
             }
             this.applyViewerInvisibility(viewer, totalTicks);
 
@@ -328,13 +405,29 @@ public abstract class CgAnimation {
             return this.fail(viewer, opening, "starting the cutscene threw: " + t);
         }
 
+        String loggedAnimation = useSequence
+                ? sequence.getFirst().animationName() + "(+" + (sequence.size() - 1) + ")"
+                : animation;
         BeLoongCore.LOGGER.info(
                 "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={}, revealDelay={}, animationDelay={}, emoteClearDelay={})",
-                this.name(), viewer.getGameProfile().getName(), target.getType(), animation,
+                this.name(), viewer.getGameProfile().getName(), target.getType(), loggedAnimation,
                 ctx.anchor(), ctx.anchorToViewer(), data.getCameraPositions().getFirst().getPos(),
                 data.getCameraPositions().size(), totalTicks, revealDelay,
                 delayAnimation ? animationDelay : 0, emoteClearDelay);
         return 1;
+    }
+
+    private static boolean hasEmptyCameraTrack(CutsceneData first) {
+        IdentityHashMap<CutsceneData, Boolean> seen = new IdentityHashMap<>();
+        for (CutsceneData data = first; data != null; data = data.getNextCutscene()) {
+            if (seen.put(data, Boolean.TRUE) != null) {
+                return true;
+            }
+            if (data.getCameraPositions().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int fail(ServerPlayer viewer, boolean opening, String reason) {

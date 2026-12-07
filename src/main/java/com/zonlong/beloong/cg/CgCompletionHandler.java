@@ -25,6 +25,9 @@ import java.util.UUID;
 public final class CgCompletionHandler {
     private static final int COMPLETION_GRACE_TICKS = 200;
 
+    /** 服务端已换算成绝对游戏时刻的表情串联任务项。 */
+    record ScheduledEmote(long triggerAt, String animationName, int playbackMode) {}
+
     private static final class Playback {
         private final UUID id;
         private final UUID viewer;
@@ -54,11 +57,18 @@ public final class CgCompletionHandler {
         private final long emoteClearAt;
         /** 是否仍有待执行的定时清除表情任务。 */
         private boolean emoteClearPending;
+        /** 按时间排序的多段表情串联队列。 */
+        private final List<ScheduledEmote> pendingSequence;
+        /** 下一条待触发的串联队列下标。 */
+        private int nextCueIndex;
+        /** 本场演出当前是否持有演员的朝向硬锁。 */
+        private boolean lockedFacing;
 
         private Playback(ServerPlayer viewer, UUID id, String name, int durationTicks,
                          @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening,
                          @Nullable String pendingAnimation, long animationTriggerAt,
-                         boolean hidActor, long revealAt, boolean freezeFirstFrame, long emoteClearAt) {
+                         boolean hidActor, long revealAt, boolean freezeFirstFrame, long emoteClearAt,
+                         List<ScheduledEmote> pendingSequence, boolean lockedFacing) {
             this.id = id;
             this.viewer = viewer.getUUID();
             this.level = viewer.serverLevel();
@@ -73,9 +83,11 @@ public final class CgCompletionHandler {
             this.revealAt = revealAt;
             this.freezeFirstFrame = freezeFirstFrame;
             this.holdLastFrame = emoteClearAt > 0L;
-            this.managesEmoteLifecycle = freezeFirstFrame || emoteClearAt > 0L;
+            this.pendingSequence = List.copyOf(pendingSequence);
+            this.managesEmoteLifecycle = freezeFirstFrame || emoteClearAt > 0L || !this.pendingSequence.isEmpty();
             this.emoteClearAt = emoteClearAt;
             this.emoteClearPending = emoteClearAt > 0L;
+            this.lockedFacing = lockedFacing;
             this.refreshDeadline();
         }
 
@@ -101,7 +113,8 @@ public final class CgCompletionHandler {
     static boolean begin(ServerPlayer viewer, UUID id, String name, int durationTicks,
                          @Nullable ResourceLocation advancement, @Nullable NpcEntity actor, boolean opening,
                          @Nullable String pendingAnimation, long animationTriggerAt,
-                         boolean hideActor, long revealAt, boolean freezeFirstFrame, long emoteClearAt) {
+                         boolean hideActor, long revealAt, boolean freezeFirstFrame, long emoteClearAt,
+                         List<ScheduledEmote> pendingSequence, float lockedYaw) {
         if (!canPlay(viewer, opening) || (actor != null && actorIsBusy(actor, viewer))) {
             return false;
         }
@@ -115,13 +128,18 @@ public final class CgCompletionHandler {
         }
 
         boolean trackHidden = actor != null && hideActor;
+        boolean trackFacing = actor != null && Float.isFinite(lockedYaw);
         Playback playback = new Playback(viewer, id, name, durationTicks, advancement, actor, opening,
-                pendingAnimation, animationTriggerAt, trackHidden, revealAt, freezeFirstFrame, emoteClearAt);
+                pendingAnimation, animationTriggerAt, trackHidden, revealAt, freezeFirstFrame, emoteClearAt,
+                pendingSequence, trackFacing);
         BY_VIEWER.put(playback.viewer, playback);
         if (actor != null) {
             BY_ACTOR.put(actor.getUUID(), playback);
             if (actor.getLookControl() instanceof NpcLookControl control) {
                 control.clearAutomaticLook();
+            }
+            if (trackFacing) {
+                actor.setCutsceneLockedYaw(lockedYaw);
             }
             // 开场需要隐藏演员的演出必须先藏起来，避免渐黑阶段露出站立姿势。
             if (trackHidden) {
@@ -181,6 +199,22 @@ public final class CgCompletionHandler {
         }
         BeLoongCore.LOGGER.debug("[BeLoong] cg '{}': deferred animation '{}' started on {} (mode={})",
                 playback.name, animation, actor.getUUID(), playMode);
+    }
+
+    /** 到点触发多段串联中的下一条表情动画。 */
+    private static void triggerScheduledEmote(Playback playback, ScheduledEmote cue) {
+        NpcEntity actor = playback.actor;
+        if (actor == null || actor.isRemoved() || !actor.isAlive()) {
+            return;
+        }
+        if (playback.hidActor) {
+            actor.setCutsceneHidden(false);
+            playback.hidActor = false;
+        }
+        actor.setEmote(cue.animationName(), cue.playbackMode());
+        playback.emoteRevision = actor.emoteRevision();
+        BeLoongCore.LOGGER.debug("[BeLoong] cg '{}': sequence emote '{}' started on {} (mode={})",
+                playback.name, cue.animationName(), actor.getUUID(), cue.playbackMode());
     }
 
     /** 在结尾纯黑遮罩内主动清除 CG 托管表情，让演员在黑场中切回基础姿态。 */
@@ -294,10 +328,12 @@ public final class CgCompletionHandler {
         // 无论本场演出是否已经触发动画，退出时都要清掉待触发项与隐藏标记：
         // pendingAnimation 只是"还没轮到"，不能留到下一场演出里被误触发。
         playback.pendingAnimation = null;
+        playback.nextCueIndex = playback.pendingSequence.size();
         playback.emoteClearPending = false;
         NpcEntity actor = playback.actor;
         if (actor == null) {
             playback.hidActor = false;
+            playback.lockedFacing = false;
             return;
         }
         boolean releasedActor = BY_ACTOR.remove(actor.getUUID(), playback);
@@ -305,6 +341,10 @@ public final class CgCompletionHandler {
             if (playback.hidActor) {
                 actor.setCutsceneHidden(false);
                 playback.hidActor = false;
+            }
+            if (playback.lockedFacing) {
+                actor.clearCutsceneLockedYaw();
+                playback.lockedFacing = false;
             }
             if (playback.emoteRevision != null
                     && actor.emoteRevision() == playback.emoteRevision
@@ -314,6 +354,7 @@ public final class CgCompletionHandler {
             }
         } else {
             playback.hidActor = false;
+            playback.lockedFacing = false;
         }
     }
 
@@ -378,6 +419,11 @@ public final class CgCompletionHandler {
                 }
                 if (playback.pendingAnimation != null && now >= playback.animationTriggerAt) {
                     triggerPendingAnimation(playback);
+                }
+                while (playback.nextCueIndex < playback.pendingSequence.size()
+                        && now >= playback.pendingSequence.get(playback.nextCueIndex).triggerAt()) {
+                    ScheduledEmote cue = playback.pendingSequence.get(playback.nextCueIndex++);
+                    triggerScheduledEmote(playback, cue);
                 }
                 if (playback.emoteClearPending && now >= playback.emoteClearAt) {
                     clearManagedEmote(playback);

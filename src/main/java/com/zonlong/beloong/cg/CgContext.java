@@ -2,6 +2,7 @@ package com.zonlong.beloong.cg;
 
 import com.finderfeed.fdlib.systems.cutscenes.CameraPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -84,6 +85,9 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
      */
     private static final double DIRECTION_EPSILON = 1.0E-6D;
 
+    /** FDLib {@code ClientCameraEntity} 的实际眼高（{@code 0.2 × 0.85} 格），用于贴脸特写精确对齐视线。 */
+    public static final double CAMERA_ENTITY_EYE_HEIGHT = 0.17D;
+
     /**
      * 构造上下文。{@code anchorToViewer} 是从锚点指向观察起点的水平单位向量，
      * 由 {@code viewOrigin.subtract(anchor)} 取 XZ 后归一化。
@@ -127,6 +131,50 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
      */
     public Vec3 towardViewer(double blocks) {
         return anchor.add(anchorToViewer.scale(blocks));
+    }
+
+    /**
+     * 演员面向观察者时的**左手侧**水平单位向量（即观众视角的画面右侧）。
+     * <p>
+     * 符号自查：若 {@code anchorToViewer = (0, 0, +1)}（朝南），则 {@code actorLeft = (+1, 0, 0)}（朝东）。
+     */
+    public Vec3 actorLeft() {
+        return new Vec3(this.anchorToViewer.z, 0.0D, -this.anchorToViewer.x);
+    }
+
+    /** 让演员正面对准观察者所需的原版水平偏航角（度）。 */
+    public float viewerFacingYaw() {
+        return (float) (Mth.atan2(-this.anchorToViewer.x, this.anchorToViewer.z) * Mth.RAD_TO_DEG);
+    }
+
+    /**
+     * 在演员局部坐标系下的世界坐标（相对于脚底 {@link #anchor}）。
+     *
+     * @param leftBlocks    向演员左手侧（画面右侧）偏移的格数；负值 = 演员右手侧（画面左侧）
+     * @param upBlocks      相对脚底的竖直高度（格）
+     * @param forwardBlocks 向演员正前方（观察者侧）偏移的格数
+     */
+    public Vec3 localPoint(double leftBlocks, double upBlocks, double forwardBlocks) {
+        return this.anchor
+                .add(this.actorLeft().scale(leftBlocks))
+                .add(0.0D, upBlocks, 0.0D)
+                .add(this.anchorToViewer.scale(forwardBlocks));
+    }
+
+    /**
+     * 按柱面坐标生成机位（已扣除 {@link #CAMERA_ENTITY_EYE_HEIGHT}，使相机实际眼高精确落在 {@code desiredEyeHeight}）。
+     *
+     * @param distance         水平距离（格）
+     * @param azimuthDeg       相对正前方的水平方位角（度；正 = 演员左手侧/画面右侧，负 = 演员右手侧/画面左侧）
+     * @param desiredEyeHeight 期望的相机实际眼高（相对演员脚底，格）
+     */
+    public Vec3 orbitPos(double distance, double azimuthDeg, double desiredEyeHeight) {
+        double rad = Math.toRadians(azimuthDeg);
+        Vec3 horizontalDir = this.anchorToViewer.scale(Math.cos(rad))
+                .add(this.actorLeft().scale(Math.sin(rad)));
+        return this.anchor
+                .add(horizontalDir.scale(distance))
+                .add(0.0D, desiredEyeHeight - CAMERA_ENTITY_EYE_HEIGHT, 0.0D);
     }
 
     /**
@@ -211,6 +259,32 @@ public record CgContext(ServerPlayer viewer, Entity target, Vec3 anchor, Vec3 an
             double tick = (double) i * totalTicks / intervals;
             Vec3 camPos = cameraAt.apply(tick);
             positions.add(new CameraPos(camPos, sightLine(camPos, this.anchor, elevationAt.applyAsDouble(tick))));
+        }
+        return positions;
+    }
+
+    /**
+     * 采样一条带三维注视点与翻滚角（roll）的电影机位轨迹。
+     * <p>
+     * 视线方向从相机实际眼位（{@code camPos.y + CAMERA_ENTITY_EYE_HEIGHT}）指向 {@code aimPoint}，
+     * 保证 1 格级贴脸特写不会产生约 9° 的纵向构图偏差；同样按 fdlib 等距公式反算采样时刻。
+     */
+    public List<CameraPos> track3D(int durationTicks, int sampleStep,
+                                   DoubleFunction<Vec3> camPosAt,
+                                   DoubleFunction<Vec3> aimPointAt,
+                                   DoubleUnaryOperator rollDegAt) {
+        int intervals = Math.max(1, durationTicks / Math.max(1, sampleStep));
+        List<CameraPos> positions = new ArrayList<>(intervals + 1);
+        for (int i = 0; i <= intervals; i++) {
+            double tick = (double) i * durationTicks / intervals;
+            Vec3 camPos = camPosAt.apply(tick);
+            Vec3 camEye = camPos.add(0.0D, CAMERA_ENTITY_EYE_HEIGHT, 0.0D);
+            Vec3 aimPoint = aimPointAt.apply(tick);
+            Vec3 look = aimPoint.subtract(camEye);
+            if (!(look.x * look.x + look.z * look.z > DIRECTION_EPSILON)) {
+                look = this.anchorToViewer.scale(-1.0D);
+            }
+            positions.add(new CameraPos(camPos, look, (float) rollDegAt.applyAsDouble(tick)));
         }
         return positions;
     }

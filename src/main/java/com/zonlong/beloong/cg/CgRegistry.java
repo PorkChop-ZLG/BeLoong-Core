@@ -2,6 +2,7 @@ package com.zonlong.beloong.cg;
 
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.cg.instances.MoEntrance;
+import com.zonlong.beloong.cg.instances.WhiteDragonEntrance;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,6 +51,7 @@ public final class CgRegistry {
     static {
         // ⚠️ 新增一条 CG 就在这里加一行。顺序 = 指令补全顺序。
         register(new MoEntrance());
+        register(new WhiteDragonEntrance());
     }
 
     private CgRegistry() {

@@ -1,6 +1,7 @@
 package com.zonlong.beloong.client;
 
 import com.finderfeed.fdlib.systems.cutscenes.CutsceneCameraHandler;
+import com.finderfeed.fdlib.systems.cutscenes.CutsceneData;
 import com.finderfeed.fdlib.systems.cutscenes.CutsceneExecutor;
 import com.zonlong.beloong.cg.CgFinishedPayload;
 import com.zonlong.beloong.entity.NpcEntity;
@@ -125,8 +126,14 @@ public final class NpcClientSyncHandler {
             executor = CutsceneCameraHandler.getCutsceneExecutor();
         }
         if (playingCg != null && (executor != playingCg.executor() || !CutsceneCameraHandler.isCutsceneActive())) {
-            PacketDistributor.sendToServer(new CgFinishedPayload(playingCg.id()));
-            playingCg = null;
+            if (CutsceneCameraHandler.isCutsceneActive()
+                    && executor != null
+                    && isChainedCutscene(playingCg.executor().getData(), executor.getData())) {
+                playingCg = new PlayingCg(playingCg.id(), playingCg.level(), playingCg.player(), executor);
+            } else {
+                PacketDistributor.sendToServer(new CgFinishedPayload(playingCg.id()));
+                playingCg = null;
+            }
         }
 
         if (waitingCg == null) {
@@ -165,6 +172,16 @@ public final class NpcClientSyncHandler {
         readyReported = false;
         lastReportedLevel = null;
         clientTick = 0;
+    }
+
+    private static boolean isChainedCutscene(CutsceneData current, CutsceneData candidate) {
+        CutsceneData cursor = current.getNextCutscene();
+        for (int hops = 0; cursor != null && hops < 16; hops++, cursor = cursor.getNextCutscene()) {
+            if (cursor == candidate) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void stopIfStillPlaying(PlayingCg cg) {
