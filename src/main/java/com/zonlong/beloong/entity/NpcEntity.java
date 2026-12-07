@@ -5,6 +5,7 @@ import com.zonlong.beloong.route.NpcRoute;
 import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
+import com.zonlong.beloong.client.animation.NpcMainAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
 import com.zonlong.beloong.entity.ai.NpcFlyingPathNavigation;
@@ -451,6 +452,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> DATA_EMOTE_REVISION =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
+    /** 常规表情播放模式：使用默认过渡、申报动画时长并在本地到期后切回基础姿态。 */
+    public static final int EMOTE_MODE_NORMAL = 0;
+    /** CG 开场首帧定格模式：零过渡直达第 0 帧且播速为 0，不上报时长、不本地到期。 */
+    public static final int EMOTE_MODE_FROZEN_FIRST_FRAME = 1;
+    /** CG 正式播放并保持末帧模式：零过渡起播，播完后保持最后一帧直至服务端显式清除。 */
+    public static final int EMOTE_MODE_CG_PLAY_AND_HOLD = 2;
+
+    /** 表情播放模式（瞬态同步数据，不落盘；取值见 {@code EMOTE_MODE_*}）。 */
+    private static final EntityDataAccessor<Integer> DATA_EMOTE_PLAYBACK_MODE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+
     /**
      * <b>过场前临时隐藏</b> —— 只覆盖"CG 起点到表情动画真正开始"这段窗口（开场淡入与建连余量）。
      * <p>
@@ -597,6 +609,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 同步数据表是客户端读表情的唯一来源（见 DATA_EMOTE 的注释）。
         builder.define(DATA_EMOTE, "");
         builder.define(DATA_EMOTE_REVISION, 0);
+        builder.define(DATA_EMOTE_PLAYBACK_MODE, EMOTE_MODE_NORMAL);
         builder.define(DATA_CG_HIDDEN, false);
     }
 
@@ -963,13 +976,59 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 每次指令都递增播放序号，以便客户端区分同名重播。
      */
     public void setEmote(String animationName) {
+        this.setEmote(animationName, EMOTE_MODE_NORMAL);
+    }
+
+    /**
+     * 设置表情与播放模式。<b>只在服务端生效</b>（{@code playbackMode} 取值见 {@code EMOTE_MODE_*}）。
+     * 空动画名会强制把播放模式复位为 {@link #EMOTE_MODE_NORMAL}。
+     */
+    public void setEmote(String animationName, int playbackMode) {
         if (this.level().isClientSide()) {
             return;
         }
-        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName);
+        String normalized = animationName == null ? "" : animationName;
+        int resolvedMode = normalized.isEmpty() ? EMOTE_MODE_NORMAL : normalizeEmotePlaybackMode(playbackMode);
+        this.entityData.set(DATA_EMOTE, normalized);
+        this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, resolvedMode);
         this.entityData.set(DATA_EMOTE_REVISION, this.emoteRevision() + 1);
         this.emoteSetAt = this.level().getGameTime();
         NpcEmoteExpiryHandler.cancel(this);
+    }
+
+    /**
+     * 仅切换当前表情的播放模式（不递增 {@link #DATA_EMOTE_REVISION}），供 CG 将首帧定格无缝解冻为播放态。
+     * 仅服务端生效；当前无表情时强制归零。
+     */
+    public void setEmotePlaybackMode(int playbackMode) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        if (this.emote().isEmpty()) {
+            this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, EMOTE_MODE_NORMAL);
+            return;
+        }
+        this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, normalizeEmotePlaybackMode(playbackMode));
+    }
+
+    /** 当前表情播放模式（双端可读）。 */
+    public int emotePlaybackMode() {
+        return this.entityData.get(DATA_EMOTE_PLAYBACK_MODE);
+    }
+
+    /** 当前是否处于 CG 首帧定格态（播速应为 0）。 */
+    public boolean isEmoteFrozen() {
+        return this.emotePlaybackMode() == EMOTE_MODE_FROZEN_FIRST_FRAME && !this.emote().isEmpty();
+    }
+
+    /** 当前是否处于 CG 正式播放并保持末帧态。 */
+    public boolean isEmoteCgHeld() {
+        return this.emotePlaybackMode() == EMOTE_MODE_CG_PLAY_AND_HOLD && !this.emote().isEmpty();
+    }
+
+    private static int normalizeEmotePlaybackMode(int mode) {
+        return mode == EMOTE_MODE_FROZEN_FIRST_FRAME || mode == EMOTE_MODE_CG_PLAY_AND_HOLD
+                ? mode : EMOTE_MODE_NORMAL;
     }
 
     /** 清除表情（等价于 {@code setEmote("")}）。{@code play … stop} 与 {@code reset} 都走它。 */
@@ -1883,7 +1942,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
         }
 
-        controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), state -> {
+        AnimationController.AnimationStateHandler<NpcEntity> mainHandler = state -> {
             NpcEntity npc = state.getAnimatable();
             RawAnimation emote = npc.activeEmoteAnimation(state.getController());
             if (emote != null) {
@@ -1902,7 +1961,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             boolean speedBoosted = npc.getAttributeValue(Attributes.MOVEMENT_SPEED)
                     > npc.getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
             return state.setAndContinue(speedBoosted ? run : walk);
-        }));
+        };
+        if (this.level().isClientSide()) {
+            controllers.add(this.createMainController(mainHandler));
+        } else {
+            controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), mainHandler));
+        }
 
         // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
         if (this.level().isClientSide() && this.blendsBackAfterAttack()) {
@@ -1912,6 +1976,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                             state -> PlayState.STOP)
                     .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
         }
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private AnimationController<NpcEntity> createMainController(
+            AnimationController.AnimationStateHandler<NpcEntity> handler) {
+        return new NpcMainAnimationController(this, "main", this.animationTransitionTicks(), handler);
     }
 
     @OnlyIn(Dist.CLIENT)
@@ -1939,6 +2009,14 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             this.emoteReported = false;
             this.emoteDone = false;
             controller.forceAnimationReset();
+        }
+
+        int mode = this.emotePlaybackMode();
+        if (mode == EMOTE_MODE_FROZEN_FIRST_FRAME || mode == EMOTE_MODE_CG_PLAY_AND_HOLD) {
+            // CG 托管模式：零过渡直接就位/起播，不上报时长、不触发本地到期，
+            // 播完后由 thenPlayAndHold 保持末帧直至服务端在结尾黑场或早退时显式 clearEmote()。
+            controller.transitionLength(0);
+            return RawAnimation.begin().thenPlayAndHold(name);
         }
 
         boolean manualAttack = this.blendsBackAfterAttack() && name.equals(this.attackAnimationName());

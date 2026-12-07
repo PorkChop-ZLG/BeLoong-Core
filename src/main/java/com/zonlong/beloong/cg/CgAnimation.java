@@ -193,6 +193,26 @@ public abstract class CgAnimation {
         return false;
     }
 
+    /**
+     * 演员现身后、正式开播动画前是否将动画定格在第 0 帧（默认 {@code false}）。
+     * <p>
+     * 为 {@code true} 时，必须同时满足 {@link #hidesActorBeforeAnimation()} 为 {@code true}、
+     * {@link #animationName()} 非空，且 {@link #actorRevealDelayTicks()} &lt; {@link #animationDelayTicks()}。
+     */
+    public boolean freezesFirstFrameBeforeAnimation() {
+        return false;
+    }
+
+    /**
+     * CG 托管表情时，由服务端在过场内主动清除表情切回基础姿态的延迟（tick）。{@code 0} = 不启用（默认）。
+     * <p>
+     * 设为正值时，动画以 {@link NpcEntity#EMOTE_MODE_CG_PLAY_AND_HOLD} 播放并在播完后保持最后一帧，
+     * 直到过场开始后第 {@code emoteClearDelayTicks()} tick（通常位于结尾纯黑遮罩内）才清除表情。
+     */
+    public int emoteClearDelayTicks() {
+        return 0;
+    }
+
     /** 下发普通 CG，保留命令播放失败时补授进度的规则。 */
     public final int play(ServerPlayer viewer, Entity target) {
         return this.play(viewer, target, UUID.randomUUID(), viewer.position(), false);
@@ -252,23 +272,50 @@ public abstract class CgAnimation {
             return this.fail(viewer, opening,
                     "actor reveal delay " + revealDelay + " exceeds animation delay " + animationDelay);
         }
+        boolean freezeFirstFrame = this.freezesFirstFrameBeforeAnimation();
+        if (freezeFirstFrame && (animation.isEmpty() || !hidesActor || revealDelay >= animationDelay)) {
+            return this.fail(viewer, opening,
+                    "freezeFirstFrame requires a non-empty animation, actor hiding, and revealDelay < animationDelay");
+        }
+        int emoteClearDelay = this.emoteClearDelayTicks();
+        if (emoteClearDelay < 0) {
+            return this.fail(viewer, opening,
+                    "emote clear delay " + emoteClearDelay + " must not be negative");
+        }
+        if (emoteClearDelay > 0) {
+            if (animation.isEmpty()) {
+                return this.fail(viewer, opening,
+                        "declared emote clear delay " + emoteClearDelay + " without an animation");
+            }
+            if (emoteClearDelay <= animationDelay || emoteClearDelay >= totalTicks) {
+                return this.fail(viewer, opening,
+                        "emote clear delay " + emoteClearDelay + " must be strictly between animation delay "
+                                + animationDelay + " and total duration " + totalTicks);
+            }
+        }
         boolean delayAnimation = animationDelay > 0 && !animation.isEmpty();
         long now = viewer.serverLevel().getGameTime();
         long revealAt = hidesActor ? now + revealDelay : 0L;
         long animationTriggerAt = delayAnimation ? now + animationDelay : 0L;
+        long emoteClearAt = emoteClearDelay > 0 ? now + emoteClearDelay : 0L;
         BeLoongCore.LOGGER.debug(
-                "[BeLoong] cg '{}': prepared totalTicks={}, revealDelay={}, animationDelay={}, hideActor={}",
-                this.name(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0, hidesActor);
+                "[BeLoong] cg '{}': prepared totalTicks={}, revealDelay={}, animationDelay={}, emoteClearDelay={}, hideActor={}, freezeFirstFrame={}",
+                this.name(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0,
+                emoteClearDelay, hidesActor, freezeFirstFrame);
 
         try {
             // 先暂停自动注视及其上次的请求，再触发表情和相机。
             if (!CgCompletionHandler.begin(viewer, sessionId, this.name(), totalTicks,
                     this.completionAdvancement(), actor, opening,
-                    delayAnimation ? animation : null, animationTriggerAt, hidesActor, revealAt)) {
+                    delayAnimation ? animation : null, animationTriggerAt,
+                    hidesActor, revealAt, freezeFirstFrame, emoteClearAt)) {
                 return 0;
             }
             if (actor != null && !animation.isEmpty() && !delayAnimation) {
-                actor.setEmote(animation);
+                int mode = emoteClearDelay > 0
+                        ? NpcEntity.EMOTE_MODE_CG_PLAY_AND_HOLD
+                        : NpcEntity.EMOTE_MODE_NORMAL;
+                actor.setEmote(animation, mode);
                 CgCompletionHandler.holdEmote(viewer, sessionId, actor.emoteRevision());
             }
             this.applyViewerInvisibility(viewer, totalTicks);
@@ -282,10 +329,11 @@ public abstract class CgAnimation {
         }
 
         BeLoongCore.LOGGER.info(
-                "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={}, revealDelay={}, animationDelay={})",
+                "[BeLoong] cg '{}' playing for {} on {} (animation='{}', anchor={}, anchorToViewer={}, cameraPos={}, keys={}, ticks={}, revealDelay={}, animationDelay={}, emoteClearDelay={})",
                 this.name(), viewer.getGameProfile().getName(), target.getType(), animation,
                 ctx.anchor(), ctx.anchorToViewer(), data.getCameraPositions().getFirst().getPos(),
-                data.getCameraPositions().size(), totalTicks, revealDelay, delayAnimation ? animationDelay : 0);
+                data.getCameraPositions().size(), totalTicks, revealDelay,
+                delayAnimation ? animationDelay : 0, emoteClearDelay);
         return 1;
     }
 
