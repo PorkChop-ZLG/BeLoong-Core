@@ -570,7 +570,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Nullable
     private PathNavigation groundNavigation;
 
-    /** 到位判定（水平距离，格）。与寻路 {@code accuracy=1} 的口径一致。 */
+    /** 地面到位判定半径（格），相对导航实际引导的方块停靠点计量（{@link #navigationAnchor(Vec3)}）。 */
     private static final double MOVE_ARRIVE_DISTANCE = 1.0D;
 
     /** 路线的路点用方块坐标，允许脚底和目标高度相差两格。 */
@@ -1895,22 +1895,28 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         // 到位判定的口径**按状态分叉**：
+        //  · 水平参考点统一对齐到原版寻路最终引导的方块停靠点（Math.floor(x/z) + nodeOffset），
+        //    配合下方 moveTo(..., accuracy = 0, 1.0D) 真正走到目标格内，避免整数方块角坐标相对方块中心
+        //    与 maxDistanceToWaypoint 产生 1.34~1.58 格几何偏差而卡死。
         //  · 地面单点指令：只看水平。原版地面导航会把 Y 规整到可站立面。
         //  · 地面路线：允许正常脚底落差，但不能把高空路点正下方算作到位。
         //  · 空中：必须三维。FlyingPathNavigation **没有**那套吸附
         //    （它不覆写 createPath(BlockPos)），Y 本身就是目标的一部分 ——
         //    "起飞"这件事就是靠 Y 完成的。
-        final double dx = this.moveTarget.x - this.getX();
-        final double dy = this.moveTarget.y - this.getY();
-        final double dz = this.moveTarget.z - this.getZ();
+        final Vec3 anchor = this.navigationAnchor(this.moveTarget);
+        final double dx = anchor.x - this.getX();
+        final double dy = anchor.y - this.getY();
+        final double dz = anchor.z - this.getZ();
         final boolean flying = this.isFlying();
         final double horizontalDistSqr = dx * dx + dz * dz;
         final double arrivalDistSqr = flying ? horizontalDistSqr + dy * dy : horizontalDistSqr;
-        final double arriveDistance = flying ? FLY_ARRIVE_DISTANCE : MOVE_ARRIVE_DISTANCE;
+        final double arriveDistance = flying
+                ? FLY_ARRIVE_DISTANCE
+                : Math.max(MOVE_ARRIVE_DISTANCE, this.getBbWidth() * 0.75D);
         final boolean heightReached = flying || !this.routeMove || Math.abs(dy) <= ROUTE_WAYPOINT_Y_TOLERANCE;
 
         if (heightReached && (arrivalDistSqr <= arriveDistance * arriveDistance
-                || this.passedMoveTarget(flying, arriveDistance))) {
+                || this.passedMoveTarget(anchor, flying, arriveDistance))) {
             this.finishMove(MoveResult.ARRIVED);
             return;
         }
@@ -1944,19 +1950,31 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         this.moveRepathCooldown = MOVE_REPATH_INTERVAL;
-        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D)) {
+        // 传 accuracy=0（而非默认 1）：让 PathFinder 走到目标方块本身，而不是在相邻格提前结束。
+        // 若目标格本身不可站立，PathFinder 仍会返回可达的最近邻格部分路径，不会因此失路。
+        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 0, 1.0D)) {
             this.navigation.stop();
         }
     }
 
+    /**
+     * 原版 {@code Path#getEntityPosAtNode} 引导实体走向 {@code BlockPos.containing(target)} 的方块停靠点
+     * （X/Z 加 {@code ((int)(bbWidth + 1)) / 2.0}）。到位与进展计量必须对齐同一锚点，
+     * 否则数据里的方块角坐标会相对实体真实停靠位置恒偏半格以上。
+     */
+    private Vec3 navigationAnchor(Vec3 target) {
+        double offset = (int) (this.getBbWidth() + 1.0F) * 0.5D;
+        return new Vec3(Math.floor(target.x) + offset, target.y, Math.floor(target.z) + offset);
+    }
+
     /** 最终目标的地面/飞行半径不变。也接受一个真实位移横穿该范围的情形。 */
-    private boolean passedMoveTarget(boolean flying, double radius) {
+    private boolean passedMoveTarget(Vec3 target, boolean flying, double radius) {
         Vec3 from = this.previousMovementPosition();
         if (from == null) {
             return false;
         }
         Vec3 delta = this.position().subtract(from);
-        Vec3 offset = this.moveTarget.subtract(from);
+        Vec3 offset = target.subtract(from);
         if (!flying) {
             delta = delta.multiply(1.0D, 0.0D, 1.0D);
             offset = offset.multiply(1.0D, 0.0D, 1.0D);

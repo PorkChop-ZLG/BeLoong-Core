@@ -80,7 +80,15 @@ public class NpcRouteGoal extends Goal {
             this.issueWaypoint(index, target);
             return;
         }
+        boolean last = index == route.size() - 1;
         if (result == NpcEntity.MoveResult.FAILED) {
+            // 终点块若被装饰微挡导致无法进精确中心，但实体已停稳在 arrival_radius 与高度容差内，
+            // 仍视为正常抵达并触发终点表情；远离终点或高度超差才中止路线并报 WARN。
+            if (last && this.withinWaypoint(route, target)) {
+                this.npc.advanceRouteIndex();
+                route.endEmote().ifPresent(this.npc::setEmote);
+                return;
+            }
             BeLoongCore.LOGGER.warn("[BeLoong] npc '{}' stopped route '{}' after no progress toward waypoint {} at {}",
                     this.npc.getUUID(), this.npc.routeName(), index + 1, target);
             this.npc.clearRoute();
@@ -88,7 +96,6 @@ public class NpcRouteGoal extends Goal {
             return;
         }
 
-        boolean last = index == route.size() - 1;
         boolean arrived = result == NpcEntity.MoveResult.ARRIVED;
         if (!arrived && (last || !this.withinWaypoint(route, target))) {
             return;
