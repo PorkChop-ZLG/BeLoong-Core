@@ -26,6 +26,7 @@ public final class NpcClientSyncHandler {
 
     private static int readyStreak;
     private static boolean readyReported;
+    private static ClientLevel lastReportedLevel;
     private static long clientTick;
     private static Opening opening;
     private static CgNotice waitingCg;
@@ -76,6 +77,11 @@ public final class NpcClientSyncHandler {
             this.clearConnection();
             return;
         }
+        if (minecraft.level != lastReportedLevel) {
+            lastReportedLevel = minecraft.level;
+            readyStreak = 0;
+            readyReported = false;
+        }
         ++clientTick;
         this.reportClientReady(minecraft);
 
@@ -98,7 +104,7 @@ public final class NpcClientSyncHandler {
         if (readyReported) {
             return;
         }
-        if (isLoadingLevel(minecraft)) {
+        if (!isReadyForPrologue(minecraft)) {
             readyStreak = 0;
             return;
         }
@@ -157,6 +163,7 @@ public final class NpcClientSyncHandler {
         playingCg = null;
         readyStreak = 0;
         readyReported = false;
+        lastReportedLevel = null;
         clientTick = 0;
     }
 
@@ -172,6 +179,15 @@ public final class NpcClientSyncHandler {
 
     private static boolean isLoadingLevel(Minecraft minecraft) {
         return minecraft.getOverlay() != null || minecraft.screen instanceof ReceivingLevelScreen;
+    }
+
+    /** 首次/切维就绪判据：不在加载态、无任何界面、窗口聚焦且玩家存活。 */
+    private static boolean isReadyForPrologue(Minecraft minecraft) {
+        return !isLoadingLevel(minecraft)
+                && minecraft.screen == null
+                && minecraft.isWindowActive()
+                && minecraft.player != null
+                && minecraft.player.isAlive();
     }
 
     private static final class Opening {

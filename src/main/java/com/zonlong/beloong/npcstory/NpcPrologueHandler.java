@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.DimensionTransition;
@@ -33,13 +34,19 @@ import java.util.UUID;
 
 /** 末的首次开场与超时重开。准备中的分身随开场提交或清理。 */
 public final class NpcPrologueHandler {
-    private static final ResourceLocation ENTRANCE_DONE = ResourceLocation.parse("beloong:npc/1_0");
+    static final ResourceLocation ENTRANCE_DONE = ResourceLocation.parse("beloong:npc/1_0");
     private static final int PREPARATION_TIMEOUT_TICKS = 200;
     private static final float ENTRANCE_YAW = 180.0F;
+
+    /** 手动 grant/revoke root 后开始采集静止基线前的最小防抖缓冲（tick），避开关闭聊天栏瞬间。 */
+    private static final int MANUAL_REARM_MIN_TICKS = 10;
 
     private static final Map<UUID, Long> CLIENT_READY_AT = new HashMap<>();
     private static final Map<UUID, Opening> OPENINGS = new HashMap<>();
     private static final Set<UUID> FAILED_AUTOMATIC_OPENINGS = new HashSet<>();
+    private static final Map<UUID, Long> DIMENSION_ENTERED_AT = new HashMap<>();
+    private static final Map<UUID, Long> MANUAL_REARM_AT = new HashMap<>();
+    private static final Map<UUID, InputBaseline> INPUT_BASELINES = new HashMap<>();
 
     private static final class Opening {
         private final UUID id = UUID.randomUUID();
@@ -65,6 +72,61 @@ public final class NpcPrologueHandler {
         }
     }
 
+    /** 服务端记录的玩家静止基线，用于 1A 实机操作检测（忽略重力自然下落）。 */
+    private static final class InputBaseline {
+        private static final double HORIZONTAL_MOVE_THRESHOLD_SQR = 0.1D * 0.1D;
+        private static final double VERTICAL_JUMP_THRESHOLD = 0.1D;
+        private static final float LOOK_THRESHOLD_DEG = 3.0F;
+
+        private final ServerLevel level;
+        private final double x;
+        private double minY;
+        private final double z;
+        private final float yRot;
+        private final float xRot;
+        private final boolean shifting;
+
+        private InputBaseline(ServerLevel level, double x, double minY, double z,
+                              float yRot, float xRot, boolean shifting) {
+            this.level = level;
+            this.x = x;
+            this.minY = minY;
+            this.z = z;
+            this.yRot = yRot;
+            this.xRot = xRot;
+            this.shifting = shifting;
+        }
+
+        private static InputBaseline capture(ServerPlayer player) {
+            return new InputBaseline(player.serverLevel(),
+                    player.getX(), player.getY(), player.getZ(),
+                    player.getYRot(), player.getXRot(), player.isShiftKeyDown());
+        }
+
+        private boolean hasPlayerInput(ServerPlayer player) {
+            if (player.serverLevel() != this.level) {
+                return false;
+            }
+            if (player.getY() < this.minY) {
+                this.minY = player.getY();
+            }
+            double dx = player.getX() - this.x;
+            double dz = player.getZ() - this.z;
+            if (dx * dx + dz * dz > HORIZONTAL_MOVE_THRESHOLD_SQR) {
+                return true;
+            }
+            if (player.getY() - this.minY > VERTICAL_JUMP_THRESHOLD) {
+                return true;
+            }
+            if (player.isShiftKeyDown() != this.shifting) {
+                return true;
+            }
+            float yawDiff = Math.abs(Mth.wrapDegrees(player.getYRot() - this.yRot));
+            float pitchDiff = Math.abs(player.getXRot() - this.xRot);
+            return yawDiff > LOOK_THRESHOLD_DEG || pitchDiff > LOOK_THRESHOLD_DEG;
+        }
+    }
+
     private static long clock(ServerPlayer player) {
         return player.server.overworld().getGameTime();
     }
@@ -83,6 +145,20 @@ public final class NpcPrologueHandler {
         return type == ModEntities.MO.get();
     }
 
+    /** 手动授予或撤回 root 后重设等待玩家操作门禁，回归首次开场流程（3B）。 */
+    static void armAfterManualRootChange(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        FAILED_AUTOMATIC_OPENINGS.remove(uuid);
+        INPUT_BASELINES.remove(uuid);
+        NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
+        if (story != null && isInStoryDimension(player, story)) {
+            int delayTicks = Math.max(MANUAL_REARM_MIN_TICKS, Config.NpcStory.prologueDelaySeconds.get() * 20);
+            MANUAL_REARM_AT.put(uuid, clock(player) + delayTicks);
+        } else {
+            MANUAL_REARM_AT.remove(uuid);
+        }
+    }
+
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
         return Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
                 && !anchor.isPrivate() && anchor.level() == player.level() && isInStoryDimension(player, story)
@@ -99,6 +175,8 @@ public final class NpcPrologueHandler {
             return false;
         }
         if (canOpen(player)) {
+            INPUT_BASELINES.remove(player.getUUID());
+            MANUAL_REARM_AT.remove(player.getUUID());
             beginOpening(player, story, true);
         }
         return true;
@@ -107,6 +185,9 @@ public final class NpcPrologueHandler {
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         resetPlayer(event.getEntity().getUUID());
+        if (event.getEntity() instanceof ServerPlayer player) {
+            DIMENSION_ENTERED_AT.put(player.getUUID(), clock(player));
+        }
     }
 
     @SubscribeEvent
@@ -117,11 +198,16 @@ public final class NpcPrologueHandler {
     @SubscribeEvent
     public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            Opening opening = OPENINGS.get(player.getUUID());
+            UUID uuid = player.getUUID();
+            Opening opening = OPENINGS.get(uuid);
             if (opening != null && opening.level != player.serverLevel()) {
                 abort(opening, "player left the story dimension", true);
             }
-            FAILED_AUTOMATIC_OPENINGS.remove(player.getUUID());
+            CLIENT_READY_AT.remove(uuid);
+            INPUT_BASELINES.remove(uuid);
+            MANUAL_REARM_AT.remove(uuid);
+            FAILED_AUTOMATIC_OPENINGS.remove(uuid);
+            DIMENSION_ENTERED_AT.put(uuid, clock(player));
         }
     }
 
@@ -139,6 +225,9 @@ public final class NpcPrologueHandler {
     public void onServerStopped(ServerStoppedEvent event) {
         OPENINGS.clear();
         CLIENT_READY_AT.clear();
+        DIMENSION_ENTERED_AT.clear();
+        MANUAL_REARM_AT.clear();
+        INPUT_BASELINES.clear();
         FAILED_AUTOMATIC_OPENINGS.clear();
     }
 
@@ -172,42 +261,87 @@ public final class NpcPrologueHandler {
             abort(opening, "player disconnected", false);
         }
         CLIENT_READY_AT.remove(playerId);
+        DIMENSION_ENTERED_AT.remove(playerId);
+        MANUAL_REARM_AT.remove(playerId);
+        INPUT_BASELINES.remove(playerId);
         FAILED_AUTOMATIC_OPENINGS.remove(playerId);
     }
 
     private static void checkAutomaticOpening(ServerPlayer player) {
+        UUID uuid = player.getUUID();
         NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
         if (story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
+            INPUT_BASELINES.remove(uuid);
             return;
         }
-
-        int delay = Config.NpcStory.prologueDelaySeconds.get() * 20;
-        Long readyAt = CLIENT_READY_AT.get(player.getUUID());
-        if (readyAt == null ? player.tickCount < delay + Config.NpcStory.readyFallbackGraceSeconds.get() * 20
-                : clock(player) - readyAt < delay) {
+        if (!hasAdvancements(player, story)) {
             return;
         }
-        if (!hasAdvancements(player, story) || NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+        if (NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+            INPUT_BASELINES.remove(uuid);
+            MANUAL_REARM_AT.remove(uuid);
             return;
         }
         if (NpcDialogueStage.isEarned(player, story.startAdvancement())) {
-            if (!NpcDialogueStage.isEarned(player, ENTRANCE_DONE)
-                    && !CgCompletionHandler.hasPending(player, ENTRANCE_DONE)) {
-                awardStart(player, ENTRANCE_DONE);
+            if (NpcDialogueStage.isEarned(player, ENTRANCE_DONE)) {
+                INPUT_BASELINES.remove(uuid);
+                MANUAL_REARM_AT.remove(uuid);
+                return;
             }
-            return;
+            if (PendingStoryRevoke.current(player.server, uuid, ModEntities.MO.get()) != null) {
+                if (!CgCompletionHandler.hasPending(player, ENTRANCE_DONE)) {
+                    awardStart(player, ENTRANCE_DONE);
+                }
+                INPUT_BASELINES.remove(uuid);
+                MANUAL_REARM_AT.remove(uuid);
+                return;
+            }
+            // 外部指令/数据包授予 root 且尚未登记本轮分身：不跳过 CG，继续回归主开场流程（3B）。
         }
-        if (FAILED_AUTOMATIC_OPENINGS.contains(player.getUUID())
-                || PendingStoryRevoke.isWaiting(player, ModEntities.MO.get()) || CgCompletionHandler.isPlaying(player)) {
+        if (FAILED_AUTOMATIC_OPENINGS.contains(uuid)
+                || PendingStoryRevoke.isWaiting(player, ModEntities.MO.get())
+                || CgCompletionHandler.isPlaying(player)) {
+            INPUT_BASELINES.remove(uuid);
             return;
         }
 
-        if (readyAt == null) {
-            BeLoongCore.LOGGER.warn("[BeLoong] npc prologue: player '{}' did not report ready before preparation",
-                    player.getGameProfile().getName());
+        long now = clock(player);
+        int delay = Config.NpcStory.prologueDelaySeconds.get() * 20;
+        Long manualRearmAt = MANUAL_REARM_AT.get(uuid);
+        Long readyAt = CLIENT_READY_AT.get(uuid);
+        if (manualRearmAt != null) {
+            if (now < manualRearmAt) {
+                return;
+            }
+        } else if (readyAt == null) {
+            long enteredAt = DIMENSION_ENTERED_AT.computeIfAbsent(uuid, ignored -> now);
+            int fallback = Config.NpcStory.readyFallbackGraceSeconds.get() * 20;
+            if (now - enteredAt < delay + fallback) {
+                return;
+            }
+        } else if (now - readyAt < delay) {
+            return;
         }
+
+        InputBaseline baseline = INPUT_BASELINES.get(uuid);
+        if (baseline == null || baseline.level != player.serverLevel()) {
+            INPUT_BASELINES.put(uuid, InputBaseline.capture(player));
+            if (manualRearmAt == null && readyAt == null) {
+                BeLoongCore.LOGGER.warn("[BeLoong] npc prologue: player '{}' did not report ready before waiting for input",
+                        player.getGameProfile().getName());
+            }
+            BeLoongCore.LOGGER.debug("[BeLoong] npc prologue: armed player-input wait for '{}'",
+                    player.getGameProfile().getName());
+            return;
+        }
+        if (!baseline.hasPlayerInput(player)) {
+            return;
+        }
+
+        INPUT_BASELINES.remove(uuid);
+        MANUAL_REARM_AT.remove(uuid);
         if (!beginOpening(player, story, false)) {
-            FAILED_AUTOMATIC_OPENINGS.add(player.getUUID());
+            FAILED_AUTOMATIC_OPENINGS.add(uuid);
         }
     }
 
