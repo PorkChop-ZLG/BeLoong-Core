@@ -1,6 +1,7 @@
 package com.zonlong.beloong.client;
 
 import com.finderfeed.fdlib.systems.cutscenes.CutsceneCameraHandler;
+import com.finderfeed.fdlib.systems.cutscenes.CutsceneData;
 import com.finderfeed.fdlib.systems.cutscenes.CutsceneExecutor;
 import com.zonlong.beloong.cg.CgFinishedPayload;
 import com.zonlong.beloong.entity.NpcEntity;
@@ -26,6 +27,7 @@ public final class NpcClientSyncHandler {
 
     private static int readyStreak;
     private static boolean readyReported;
+    private static ClientLevel lastReportedLevel;
     private static long clientTick;
     private static Opening opening;
     private static CgNotice waitingCg;
@@ -76,6 +78,11 @@ public final class NpcClientSyncHandler {
             this.clearConnection();
             return;
         }
+        if (minecraft.level != lastReportedLevel) {
+            lastReportedLevel = minecraft.level;
+            readyStreak = 0;
+            readyReported = false;
+        }
         ++clientTick;
         this.reportClientReady(minecraft);
 
@@ -98,7 +105,7 @@ public final class NpcClientSyncHandler {
         if (readyReported) {
             return;
         }
-        if (isLoadingLevel(minecraft)) {
+        if (!isReadyForPrologue(minecraft)) {
             readyStreak = 0;
             return;
         }
@@ -119,8 +126,14 @@ public final class NpcClientSyncHandler {
             executor = CutsceneCameraHandler.getCutsceneExecutor();
         }
         if (playingCg != null && (executor != playingCg.executor() || !CutsceneCameraHandler.isCutsceneActive())) {
-            PacketDistributor.sendToServer(new CgFinishedPayload(playingCg.id()));
-            playingCg = null;
+            if (CutsceneCameraHandler.isCutsceneActive()
+                    && executor != null
+                    && isChainedCutscene(playingCg.executor().getData(), executor.getData())) {
+                playingCg = new PlayingCg(playingCg.id(), playingCg.level(), playingCg.player(), executor);
+            } else {
+                PacketDistributor.sendToServer(new CgFinishedPayload(playingCg.id()));
+                playingCg = null;
+            }
         }
 
         if (waitingCg == null) {
@@ -157,7 +170,18 @@ public final class NpcClientSyncHandler {
         playingCg = null;
         readyStreak = 0;
         readyReported = false;
+        lastReportedLevel = null;
         clientTick = 0;
+    }
+
+    private static boolean isChainedCutscene(CutsceneData current, CutsceneData candidate) {
+        CutsceneData cursor = current.getNextCutscene();
+        for (int hops = 0; cursor != null && hops < 16; hops++, cursor = cursor.getNextCutscene()) {
+            if (cursor == candidate) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void stopIfStillPlaying(PlayingCg cg) {
@@ -172,6 +196,15 @@ public final class NpcClientSyncHandler {
 
     private static boolean isLoadingLevel(Minecraft minecraft) {
         return minecraft.getOverlay() != null || minecraft.screen instanceof ReceivingLevelScreen;
+    }
+
+    /** 首次/切维就绪判据：不在加载态、无任何界面、窗口聚焦且玩家存活。 */
+    private static boolean isReadyForPrologue(Minecraft minecraft) {
+        return !isLoadingLevel(minecraft)
+                && minecraft.screen == null
+                && minecraft.isWindowActive()
+                && minecraft.player != null
+                && minecraft.player.isAlive();
     }
 
     private static final class Opening {

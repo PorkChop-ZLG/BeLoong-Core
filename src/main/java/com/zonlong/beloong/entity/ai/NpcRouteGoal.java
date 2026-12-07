@@ -20,6 +20,7 @@ public class NpcRouteGoal extends Goal {
     private static final Set<ResourceLocation> WARNED_MISSING = new HashSet<>();
 
     private final NpcEntity npc;
+    private final Set<Integer> warnedStalledWaypoints = new HashSet<>();
     private NpcRoute assignedRoute;
     private long routeRevision;
     private long moveRevision;
@@ -71,24 +72,34 @@ public class NpcRouteGoal extends Goal {
         Vec3 target = route.waypoint(index);
         if (route != this.assignedRoute || assignment != this.routeRevision) {
             this.stop();
+            this.warnedStalledWaypoints.clear();
             this.assignedRoute = route;
             this.routeRevision = assignment;
         }
 
         NpcEntity.MoveResult result = this.npc.moveResult(this.moveRevision);
-        if (this.waypointIndex != index || result == NpcEntity.MoveResult.CANCELLED) {
+        if (this.waypointIndex != index || result == NpcEntity.MoveResult.CANCELLED
+                || result == NpcEntity.MoveResult.FAILED) {
             this.issueWaypoint(index, target);
             return;
         }
-        if (result == NpcEntity.MoveResult.FAILED) {
-            BeLoongCore.LOGGER.warn("[BeLoong] npc '{}' stopped route '{}' after no progress toward waypoint {} at {}",
-                    this.npc.getUUID(), this.npc.routeName(), index + 1, target);
-            this.npc.clearRoute();
-            this.stop();
-            return;
+        boolean last = index == route.size() - 1;
+        if (this.npc.isRouteMoveStalled(this.moveRevision)) {
+            // 终点块若被装饰微挡导致无法进精确中心，但实体已停稳在 arrival_radius 与高度容差内，
+            // 仍视为正常抵达并触发终点表情；其余情况每路点只打一次 WARN 并保持低频重试，不清路线。
+            if (last && this.withinWaypoint(route, target)) {
+                this.npc.stopRouteMove(this.moveRevision);
+                this.npc.advanceRouteIndex();
+                route.endEmote().ifPresent(this.npc::setEmote);
+                return;
+            }
+            if (this.warnedStalledWaypoints.add(index)) {
+                BeLoongCore.LOGGER.warn(
+                        "[BeLoong] npc '{}' is stalled on route '{}' toward waypoint {} at {} - continuing low-frequency retry",
+                        this.npc.getUUID(), this.npc.routeName(), index + 1, target);
+            }
         }
 
-        boolean last = index == route.size() - 1;
         boolean arrived = result == NpcEntity.MoveResult.ARRIVED;
         if (!arrived && (last || !this.withinWaypoint(route, target))) {
             return;

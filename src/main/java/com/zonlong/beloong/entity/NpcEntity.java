@@ -5,6 +5,7 @@ import com.zonlong.beloong.route.NpcRoute;
 import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.animation.NpcAttackAnimationController;
+import com.zonlong.beloong.client.animation.NpcMainAnimationController;
 import com.zonlong.beloong.client.model.EmoteAnimationLookup;
 import com.zonlong.beloong.entity.ai.NpcAttackGoal;
 import com.zonlong.beloong.entity.ai.NpcFlyingPathNavigation;
@@ -18,12 +19,14 @@ import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import com.zonlong.beloong.emote.NpcEmoteDurationPayload;
 import com.zonlong.beloong.emote.NpcEmoteExpiryHandler;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntitySelector;
@@ -451,6 +454,41 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private static final EntityDataAccessor<Integer> DATA_EMOTE_REVISION =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
+    /** 常规表情播放模式：使用默认过渡、申报动画时长并在本地到期后切回基础姿态。 */
+    public static final int EMOTE_MODE_NORMAL = 0;
+    /** CG 开场首帧定格模式：零过渡直达第 0 帧且播速为 0，不上报时长、不本地到期。 */
+    public static final int EMOTE_MODE_FROZEN_FIRST_FRAME = 1;
+    /** CG 正式播放并保持末帧模式：零过渡起播，播完后保持最后一帧（循环动画则持续循环）直至服务端显式清除。 */
+    public static final int EMOTE_MODE_CG_PLAY_AND_HOLD = 2;
+    /** CG 串联平滑过渡模式：保留默认 5 tick 融合过渡，不上报时长、不本地到期，直至下一段动画或服务端清除。 */
+    public static final int EMOTE_MODE_CG_BLENDED_HOLD = 3;
+
+    /** 表情播放模式（瞬态同步数据，不落盘；取值见 {@code EMOTE_MODE_*}）。 */
+    private static final EntityDataAccessor<Integer> DATA_EMOTE_PLAYBACK_MODE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+
+    /**
+     * <b>过场前临时隐藏</b> —— 只覆盖"CG 起点到表情动画真正开始"这段窗口（开场淡入与建连余量）。
+     * <p>
+     * 与 {@link #DATA_EMOTE} 一样走同步数据：必须让<b>客户端</b>在渲染前读到它，普通字段做不到。
+     * <b>刻意不落盘</b>：它描述的是"此刻正在演出"，重登后演出已经不存在，残留只会让 NPC 永久隐身。
+     * <p>
+     * 所有写入都集中在 {@code CgCompletionHandler}：开始演出的那一步置位，{@code release}
+     * 无条件清位 —— 因此中途断线、被替换、超时等任何退出路径都不会留下隐藏标记。
+     */
+    private static final EntityDataAccessor<Boolean> DATA_CG_HIDDEN =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /**
+     * <b>过场朝向硬锁</b>（度；{@link Float#NaN} 表示未锁定，纯瞬态不落盘）。
+     * <p>
+     * 在需要以 NPC 正脸为轴心拍贴脸特写的 CG 中，第 0 tick 纯黑遮罩内写入目标偏航角，
+     * 双端同步把 {@code yRot / yHeadRot / yBodyRot} 锁死并归零 {@code xRot}，既消除原版
+     * {@code BodyRotationControl} 的 20 tick 慢速跟转延迟，又彻底杜绝旁人靠近干扰朝向。
+     */
+    private static final EntityDataAccessor<Float> DATA_CG_LOCKED_YAW =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.FLOAT);
+
     /**
      * 移动指令的目标点；{@code null} = 没有移动指令。<b>地面与飞行共用同一套。</b>
      * <p>
@@ -499,6 +537,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private long moveRevision;
     private MoveResult moveResult = MoveResult.CANCELLED;
     private boolean routeMove;
+    private boolean routeStalled;
     private long routeRevision;
 
     private record MoveSample(Vec3 from, Vec3 to, int tick, long revision) {}
@@ -534,7 +573,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Nullable
     private PathNavigation groundNavigation;
 
-    /** 到位判定（水平距离，格）。与寻路 {@code accuracy=1} 的口径一致。 */
+    /** 地面到位判定半径（格），相对导航实际引导的方块停靠点计量（{@link #navigationAnchor(Vec3)}）。 */
     private static final double MOVE_ARRIVE_DISTANCE = 1.0D;
 
     /** 路线的路点用方块坐标，允许脚底和目标高度相差两格。 */
@@ -547,8 +586,20 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final int MOVE_REPATH_INTERVAL = 20;
 
-    /** 路线连续 5 次续路未取得进展时失败。单点指令沿用原有失败阈值。 */
+    /** 路线受阻进入低频重试态后的重寻路间隔（tick；2 秒一次，避免无谓搜索）。 */
+    private static final int ROUTE_STALL_REPATH_INTERVAL = 40;
+
+    /** 单点指令连续无进展放弃阈值，以及路线进入低频重试与记录一次 WARN 的阈值。 */
     private static final int MOVE_MAX_NO_PROGRESS = 5;
+
+    /**
+     * 地面超远分段趋近的触发阈值（格）：对齐原版 {@code PathNavigationRegion} 的半宽
+     * （{@code FOLLOW_RANGE(16) + regionOffset(8) = 24}）。
+     */
+    private static final double RELAY_TRIGGER_DISTANCE = 24.0D;
+
+    /** 超远中继步长候选（格，严格小于 {@code FOLLOW_RANGE=16}；靠区块边界时逐档回退）。 */
+    private static final double[] RELAY_STEPS = {14.0D, 10.0D, 6.0D};
 
     /**
      * 飞行时的到位判定半径（格）。比地面那个 1.0 略宽 ——
@@ -585,6 +636,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 同步数据表是客户端读表情的唯一来源（见 DATA_EMOTE 的注释）。
         builder.define(DATA_EMOTE, "");
         builder.define(DATA_EMOTE_REVISION, 0);
+        builder.define(DATA_EMOTE_PLAYBACK_MODE, EMOTE_MODE_NORMAL);
+        builder.define(DATA_CG_HIDDEN, false);
+        builder.define(DATA_CG_LOCKED_YAW, Float.NaN);
     }
 
     // ===================== 定义性语义 =====================
@@ -950,18 +1004,135 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 每次指令都递增播放序号，以便客户端区分同名重播。
      */
     public void setEmote(String animationName) {
+        this.setEmote(animationName, EMOTE_MODE_NORMAL);
+    }
+
+    /**
+     * 设置表情与播放模式。<b>只在服务端生效</b>（{@code playbackMode} 取值见 {@code EMOTE_MODE_*}）。
+     * 空动画名会强制把播放模式复位为 {@link #EMOTE_MODE_NORMAL}。
+     */
+    public void setEmote(String animationName, int playbackMode) {
         if (this.level().isClientSide()) {
             return;
         }
-        this.entityData.set(DATA_EMOTE, animationName == null ? "" : animationName);
+        String normalized = animationName == null ? "" : animationName;
+        int resolvedMode = normalized.isEmpty() ? EMOTE_MODE_NORMAL : normalizeEmotePlaybackMode(playbackMode);
+        this.entityData.set(DATA_EMOTE, normalized);
+        this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, resolvedMode);
         this.entityData.set(DATA_EMOTE_REVISION, this.emoteRevision() + 1);
         this.emoteSetAt = this.level().getGameTime();
         NpcEmoteExpiryHandler.cancel(this);
     }
 
+    /**
+     * 仅切换当前表情的播放模式（不递增 {@link #DATA_EMOTE_REVISION}），供 CG 将首帧定格无缝解冻为播放态。
+     * 仅服务端生效；当前无表情时强制归零。
+     */
+    public void setEmotePlaybackMode(int playbackMode) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        if (this.emote().isEmpty()) {
+            this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, EMOTE_MODE_NORMAL);
+            return;
+        }
+        this.entityData.set(DATA_EMOTE_PLAYBACK_MODE, normalizeEmotePlaybackMode(playbackMode));
+    }
+
+    /** 当前表情播放模式（双端可读）。 */
+    public int emotePlaybackMode() {
+        return this.entityData.get(DATA_EMOTE_PLAYBACK_MODE);
+    }
+
+    /** 当前是否处于 CG 首帧定格态（播速应为 0）。 */
+    public boolean isEmoteFrozen() {
+        return this.emotePlaybackMode() == EMOTE_MODE_FROZEN_FIRST_FRAME && !this.emote().isEmpty();
+    }
+
+    /** 当前是否处于 CG 托管播放并保持末帧/循环态。 */
+    public boolean isEmoteCgHeld() {
+        int mode = this.emotePlaybackMode();
+        return (mode == EMOTE_MODE_CG_PLAY_AND_HOLD || mode == EMOTE_MODE_CG_BLENDED_HOLD)
+                && !this.emote().isEmpty();
+    }
+
+    private static int normalizeEmotePlaybackMode(int mode) {
+        return mode == EMOTE_MODE_FROZEN_FIRST_FRAME
+                || mode == EMOTE_MODE_CG_PLAY_AND_HOLD
+                || mode == EMOTE_MODE_CG_BLENDED_HOLD
+                ? mode : EMOTE_MODE_NORMAL;
+    }
+
     /** 清除表情（等价于 {@code setEmote("")}）。{@code play … stop} 与 {@code reset} 都走它。 */
     public void clearEmote() {
         this.setEmote("");
+    }
+
+    /**
+     * 现在是否因为"过场动画还没开始"而被临时隐藏。客户端渲染层据此跳过本体。
+     * <p>
+     * 只在演出窗口内为 {@code true}；动画开始的同一 tick 由
+     * {@code CgCompletionHandler#triggerPendingAnimation} 清掉，之后恢复正常渲染。
+     */
+    public boolean isCutsceneHidden() {
+        return this.entityData.get(DATA_CG_HIDDEN);
+    }
+
+    /** 设置过场前隐藏。<b>只在服务端生效</b>，与 {@link #setEmote} 同构。 */
+    public void setCutsceneHidden(boolean hidden) {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        this.entityData.set(DATA_CG_HIDDEN, hidden);
+    }
+
+    /** 当前是否启用了过场朝向硬锁（双端可读）。 */
+    public boolean hasCutsceneLockedYaw() {
+        return Float.isFinite(this.entityData.get(DATA_CG_LOCKED_YAW));
+    }
+
+    /** 过场锁定的偏航角（度）；未锁定时为 {@link Float#NaN}。 */
+    public float cutsceneLockedYaw() {
+        return this.entityData.get(DATA_CG_LOCKED_YAW);
+    }
+
+    /** 锁定过场朝向并立即在服务端对齐身体与头部。仅服务端生效。 */
+    public void setCutsceneLockedYaw(float yaw) {
+        if (this.level().isClientSide() || !Float.isFinite(yaw)) {
+            return;
+        }
+        this.entityData.set(DATA_CG_LOCKED_YAW, yaw);
+        this.applyCutsceneLockedYaw(yaw);
+    }
+
+    /** 解除过场朝向硬锁。仅服务端生效。 */
+    public void clearCutsceneLockedYaw() {
+        if (this.level().isClientSide()) {
+            return;
+        }
+        if (Float.isFinite(this.entityData.get(DATA_CG_LOCKED_YAW))) {
+            this.entityData.set(DATA_CG_LOCKED_YAW, Float.NaN);
+        }
+    }
+
+    private void applyCutsceneLockedYaw(float yaw) {
+        this.setYRot(yaw);
+        this.yRotO = yaw;
+        this.setYHeadRot(yaw);
+        this.yHeadRotO = yaw;
+        this.setYBodyRot(yaw);
+        this.yBodyRotO = yaw;
+        this.setXRot(0.0F);
+        this.xRotO = 0.0F;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        float lockedYaw = this.cutsceneLockedYaw();
+        if (Float.isFinite(lockedYaw)) {
+            this.applyCutsceneLockedYaw(lockedYaw);
+        }
     }
 
     // ===================== 状态机 =====================
@@ -1206,6 +1377,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         // 2026-09-29：补上遗漏的一步 —— reset 也要清表情。
         // （原先漏了；现由探针 S2 的 B12 守着，防止再漏。）
         this.clearEmote();
+        // 过场前隐藏与朝向锁都是纯瞬态；reset 必须把它们恢复，否则异常中断后会残留。
+        this.setCutsceneHidden(false);
+        this.clearCutsceneLockedYaw();
         this.setState(NpcState.IDLE);
         this.navigation.stop();
         this.setNoGravity(false);
@@ -1304,11 +1478,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.moveRepathCooldown = 0;
         this.moveBestDistSqr = Double.MAX_VALUE;
         this.moveNoProgressCount = 0;
+        this.routeStalled = false;
         this.moveSample = null;
     }
 
     public MoveResult moveResult(long revision) {
         return revision == this.moveRevision ? this.moveResult : MoveResult.CANCELLED;
+    }
+
+    /** 当前路线移动是否已连续无进展并转入低频重试（供路线 Goal 记录一次性 WARN 与终点兜底）。 */
+    public boolean isRouteMoveStalled(long revision) {
+        return revision == this.moveRevision && this.routeMove
+                && this.moveResult == MoveResult.ACTIVE && this.routeStalled;
     }
 
     /** 路线被抢占或挂起时，不能顺带清掉之后收到的单点移动。 */
@@ -1389,6 +1570,10 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 公共锚点**并打开它的对话（用户实机发现）—— 与 D9"只看不动"矛盾。现在两条路径统一走本方法。
      */
     public boolean isTalkableBy(net.minecraft.world.entity.player.Player player) {
+        // 演出开始前本体不可见，也不能在此时被右键打开对话（否则会在淡入黑场里弹出窗口）。
+        if (this.isCutsceneHidden()) {
+            return false;
+        }
         if (this.owner == null) {
             return NpcStoryLoader.INSTANCE.get(this.getType()) == null;
         }
@@ -1732,22 +1917,28 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
 
         // 到位判定的口径**按状态分叉**：
+        //  · 水平参考点统一对齐到原版寻路最终引导的方块停靠点（Math.floor(x/z) + nodeOffset），
+        //    配合下方 moveTo(..., accuracy = 0, 1.0D) 真正走到目标格内，避免整数方块角坐标相对方块中心
+        //    与 maxDistanceToWaypoint 产生 1.34~1.58 格几何偏差而卡死。
         //  · 地面单点指令：只看水平。原版地面导航会把 Y 规整到可站立面。
         //  · 地面路线：允许正常脚底落差，但不能把高空路点正下方算作到位。
         //  · 空中：必须三维。FlyingPathNavigation **没有**那套吸附
         //    （它不覆写 createPath(BlockPos)），Y 本身就是目标的一部分 ——
         //    "起飞"这件事就是靠 Y 完成的。
-        final double dx = this.moveTarget.x - this.getX();
-        final double dy = this.moveTarget.y - this.getY();
-        final double dz = this.moveTarget.z - this.getZ();
+        final Vec3 anchor = this.navigationAnchor(this.moveTarget);
+        final double dx = anchor.x - this.getX();
+        final double dy = anchor.y - this.getY();
+        final double dz = anchor.z - this.getZ();
         final boolean flying = this.isFlying();
         final double horizontalDistSqr = dx * dx + dz * dz;
         final double arrivalDistSqr = flying ? horizontalDistSqr + dy * dy : horizontalDistSqr;
-        final double arriveDistance = flying ? FLY_ARRIVE_DISTANCE : MOVE_ARRIVE_DISTANCE;
+        final double arriveDistance = flying
+                ? FLY_ARRIVE_DISTANCE
+                : Math.max(MOVE_ARRIVE_DISTANCE, this.getBbWidth() * 0.75D);
         final boolean heightReached = flying || !this.routeMove || Math.abs(dy) <= ROUTE_WAYPOINT_Y_TOLERANCE;
 
         if (heightReached && (arrivalDistSqr <= arriveDistance * arriveDistance
-                || this.passedMoveTarget(flying, arriveDistance))) {
+                || this.passedMoveTarget(anchor, flying, arriveDistance))) {
             this.finishMove(MoveResult.ARRIVED);
             return;
         }
@@ -1767,33 +1958,102 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return;
         }
 
-        int failureLimit = this.routeMove ? MOVE_MAX_NO_PROGRESS : MOVE_MAX_NO_PROGRESS + 1;
         if (improved) {
             this.moveBestDistSqr = remainingDistSqr;
             this.moveNoProgressCount = 0;
-        } else if (++this.moveNoProgressCount >= failureLimit) {
+            this.routeStalled = false;
+        } else {
+            ++this.moveNoProgressCount;
             if (!this.routeMove) {
-                BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
-                        this.blockPosition(), this.moveTarget);
+                if (this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
+                    BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
+                            this.blockPosition(), this.moveTarget);
+                    this.finishMove(MoveResult.FAILED);
+                    return;
+                }
+            } else if (this.moveNoProgressCount >= MOVE_MAX_NO_PROGRESS) {
+                // 路线不因暂卡、绕路或目标区块未加载而销毁：标记停滞并退避到低频重试，条件恢复后继续走。
+                this.routeStalled = true;
             }
-            this.finishMove(MoveResult.FAILED);
-            return;
         }
 
-        this.moveRepathCooldown = MOVE_REPATH_INTERVAL;
-        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 1.0D)) {
+        this.moveRepathCooldown = this.routeMove && this.routeStalled
+                ? ROUTE_STALL_REPATH_INTERVAL : MOVE_REPATH_INTERVAL;
+        if (!this.issueNavigationTo(this.moveTarget, flying)) {
             this.navigation.stop();
         }
     }
 
+    /**
+     * 下发一次原版寻路：
+     * <ul>
+     *   <li>传 {@code accuracy=0}（而非默认 1）让 {@code PathFinder} 真正走到目标方块内部；</li>
+     *   <li>地面目标所在区块未加载时，原版 {@code GroundPathNavigation#createPath} 会直接返回 {@code null}；
+     *       或目标超出局部搜索区域（{@value #RELAY_TRIGGER_DISTANCE} 格）且直达规划失败时，
+     *       自动沿目标方向在已加载区块内取 14/10/6 格临时中继点，让 NPC 立刻朝目标方向趋近。</li>
+     * </ul>
+     */
+    private boolean issueNavigationTo(Vec3 target, boolean flying) {
+        if (flying) {
+            return this.navigation.moveTo(target.x, target.y, target.z, 0, 1.0D);
+        }
+        boolean targetLoaded = this.isChunkLoadedAt(target.x, target.z);
+        if (targetLoaded && this.navigation.moveTo(target.x, target.y, target.z, 0, 1.0D)) {
+            return true;
+        }
+        return this.tryFarRelayMove(target, targetLoaded);
+    }
+
+    private boolean isChunkLoadedAt(double x, double z) {
+        return this.level().getChunkSource().getChunkNow(
+                SectionPos.blockToSectionCoord(Mth.floor(x)),
+                SectionPos.blockToSectionCoord(Mth.floor(z))) != null;
+    }
+
+    private boolean tryFarRelayMove(Vec3 target, boolean targetLoaded) {
+        double dx = target.x - this.getX();
+        double dy = target.y - this.getY();
+        double dz = target.z - this.getZ();
+        double horizontal = Math.hypot(dx, dz);
+        if (targetLoaded && horizontal <= RELAY_TRIGGER_DISTANCE) {
+            return false;
+        }
+        if (horizontal < 1.0D) {
+            return false;
+        }
+        for (double step : RELAY_STEPS) {
+            if (step >= horizontal) {
+                continue;
+            }
+            double ratio = step / horizontal;
+            double rx = this.getX() + dx * ratio;
+            double ry = this.getY() + dy * ratio;
+            double rz = this.getZ() + dz * ratio;
+            if (this.isChunkLoadedAt(rx, rz) && this.navigation.moveTo(rx, ry, rz, 0, 1.0D)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 原版 {@code Path#getEntityPosAtNode} 引导实体走向 {@code BlockPos.containing(target)} 的方块停靠点
+     * （X/Z 加 {@code ((int)(bbWidth + 1)) / 2.0}）。到位与进展计量必须对齐同一锚点，
+     * 否则数据里的方块角坐标会相对实体真实停靠位置恒偏半格以上。
+     */
+    private Vec3 navigationAnchor(Vec3 target) {
+        double offset = (int) (this.getBbWidth() + 1.0F) * 0.5D;
+        return new Vec3(Math.floor(target.x) + offset, target.y, Math.floor(target.z) + offset);
+    }
+
     /** 最终目标的地面/飞行半径不变。也接受一个真实位移横穿该范围的情形。 */
-    private boolean passedMoveTarget(boolean flying, double radius) {
+    private boolean passedMoveTarget(Vec3 target, boolean flying, double radius) {
         Vec3 from = this.previousMovementPosition();
         if (from == null) {
             return false;
         }
         Vec3 delta = this.position().subtract(from);
-        Vec3 offset = this.moveTarget.subtract(from);
+        Vec3 offset = target.subtract(from);
         if (!flying) {
             delta = delta.multiply(1.0D, 0.0D, 1.0D);
             offset = offset.multiply(1.0D, 0.0D, 1.0D);
@@ -1846,7 +2106,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             }
         }
 
-        controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), state -> {
+        AnimationController.AnimationStateHandler<NpcEntity> mainHandler = state -> {
             NpcEntity npc = state.getAnimatable();
             RawAnimation emote = npc.activeEmoteAnimation(state.getController());
             if (emote != null) {
@@ -1865,7 +2125,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             boolean speedBoosted = npc.getAttributeValue(Attributes.MOVEMENT_SPEED)
                     > npc.getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
             return state.setAndContinue(speedBoosted ? run : walk);
-        }));
+        };
+        if (this.level().isClientSide()) {
+            controllers.add(this.createMainController(mainHandler));
+        } else {
+            controllers.add(new AnimationController<>(this, "main", this.animationTransitionTicks(), mainHandler));
+        }
 
         // 最后注册，挥击才能覆盖前面写入的骨骼。收招也以同帧的基础姿态为目标。
         if (this.level().isClientSide() && this.blendsBackAfterAttack()) {
@@ -1875,6 +2140,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                             state -> PlayState.STOP)
                     .triggerableAnim(ATTACK_TRIGGER, RawAnimation.begin().thenPlay(this.attackAnimationName())));
         }
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private AnimationController<NpcEntity> createMainController(
+            AnimationController.AnimationStateHandler<NpcEntity> handler) {
+        return new NpcMainAnimationController(this, "main", this.animationTransitionTicks(), handler);
     }
 
     @OnlyIn(Dist.CLIENT)
@@ -1902,6 +2173,22 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             this.emoteReported = false;
             this.emoteDone = false;
             controller.forceAnimationReset();
+        }
+
+        int mode = this.emotePlaybackMode();
+        if (mode == EMOTE_MODE_FROZEN_FIRST_FRAME) {
+            // CG 首帧定格模式：零过渡直达第 0 帧，不上报时长、不触发本地到期。
+            controller.transitionLength(0);
+            return RawAnimation.begin().thenPlayAndHold(name);
+        }
+        if (mode == EMOTE_MODE_CG_PLAY_AND_HOLD || mode == EMOTE_MODE_CG_BLENDED_HOLD) {
+            // CG 托管模式：按模式选择零过渡或 5 tick 平滑融合，不上报时长、不触发本地到期；
+            // 循环资产（如 sit）持续循环，单次资产播完后保持末帧直至下一段 cue 或服务端 clearEmote()。
+            controller.transitionLength(mode == EMOTE_MODE_CG_BLENDED_HOLD
+                    ? this.animationTransitionTicks() : 0);
+            return animation.loopType() == Animation.LoopType.LOOP
+                    ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name);
         }
 
         boolean manualAttack = this.blendsBackAfterAttack() && name.equals(this.attackAnimationName());

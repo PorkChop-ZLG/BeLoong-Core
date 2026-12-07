@@ -134,6 +134,11 @@ public class NpcStoryHandler {
                     }
                     if (story.startAdvancement().equals(changed)) {
                         PendingStoryRevoke.clearRound(player, type);
+                        if (NpcPrologueHandler.requiresOpeningCg(type)) {
+                            discardOwnedDoublesInHost(player, type, story);
+                            PendingStoryRevoke.clearWaiting(player, type);
+                            NpcPrologueHandler.armAfterManualRootChange(player);
+                        }
                     } else if (story.endAdvancement().equals(changed)) {
                         PendingStoryRevoke.setCompleted(player, type, false);
                     }
@@ -166,6 +171,16 @@ public class NpcStoryHandler {
                 PendingStoryRevoke.clearDeferred(player, type);
             }
             boolean start = story.startAdvancement().equals(changed);
+            if (start && NpcPrologueHandler.requiresOpeningCg(type)) {
+                if (!NpcDialogueStage.isEarned(player, story.endAdvancement())
+                        && !NpcDialogueStage.isEarned(player, NpcPrologueHandler.ENTRANCE_DONE)
+                        && PendingStoryRevoke.current(player.server, player.getUUID(), type) == null) {
+                    PendingStoryRevoke.clearWaiting(player, type);
+                    PendingStoryRevoke.clearDeferred(player, type);
+                    NpcPrologueHandler.armAfterManualRootChange(player);
+                }
+                continue;
+            }
             if (!isInHost(player, story)) {
                 if (start && !PendingStoryRevoke.isWaiting(player, type)
                         && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
@@ -765,6 +780,21 @@ public class NpcStoryHandler {
             }
         }
         return found;
+    }
+
+    /** 手动撤回带开场 CG 剧情的起点进度时，立即清理宿主维度中残留的旧分身。 */
+    private void discardOwnedDoublesInHost(ServerPlayer player, EntityType<?> type, NpcStory story) {
+        ServerLevel level = story.requiredDimension()
+                .map(id -> player.server.getLevel(ResourceKey.create(Registries.DIMENSION, id)))
+                .orElse(player.serverLevel());
+        if (level == null) {
+            return;
+        }
+        for (NpcEntity npc : doublesOf(player, level, type)) {
+            if (!NpcPrologueHandler.isPreparing(npc)) {
+                removeDouble(npc, story, player, "manual_root_revoke", false);
+            }
+        }
     }
 
     /** 分身已于离线时移除。序章先结算这条记录，再判断玩家能否自动开场。 */

@@ -1,6 +1,7 @@
 package com.zonlong.beloong.client;
 
 import com.zonlong.beloong.entity.NpcEntity;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import software.bernie.geckolib.model.GeoModel;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
@@ -48,5 +49,16 @@ public abstract class NpcRenderer<T extends NpcEntity> extends GeoEntityRenderer
     @Override
     protected float getShadowRadius(T entity) {
         return entity.shadowRadius();
+    }
+
+    /**
+     * 过场前隐藏：CG 起点到表情动画开始之间不画本体。
+     * <p>
+     * 只跳过渲染、不取消客户端实体 —— 相机轨迹与"演员存在"的判定都不受影响，
+     * 动画开始后同一 tick 会自动恢复。
+     */
+    @Override
+    public boolean shouldRender(T entity, Frustum frustum, double camX, double camY, double camZ) {
+        return !entity.isCutsceneHidden() && super.shouldRender(entity, frustum, camX, camY, camZ);
     }
 }
