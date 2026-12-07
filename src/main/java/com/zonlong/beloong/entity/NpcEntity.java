@@ -19,12 +19,14 @@ import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import com.zonlong.beloong.emote.NpcEmoteDurationPayload;
 import com.zonlong.beloong.emote.NpcEmoteExpiryHandler;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntitySelector;
@@ -535,6 +537,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     private long moveRevision;
     private MoveResult moveResult = MoveResult.CANCELLED;
     private boolean routeMove;
+    private boolean routeStalled;
     private long routeRevision;
 
     private record MoveSample(Vec3 from, Vec3 to, int tick, long revision) {}
@@ -583,8 +586,20 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     private static final int MOVE_REPATH_INTERVAL = 20;
 
-    /** 路线连续 5 次续路未取得进展时失败。单点指令沿用原有失败阈值。 */
+    /** 路线受阻进入低频重试态后的重寻路间隔（tick；2 秒一次，避免无谓搜索）。 */
+    private static final int ROUTE_STALL_REPATH_INTERVAL = 40;
+
+    /** 单点指令连续无进展放弃阈值，以及路线进入低频重试与记录一次 WARN 的阈值。 */
     private static final int MOVE_MAX_NO_PROGRESS = 5;
+
+    /**
+     * 地面超远分段趋近的触发阈值（格）：对齐原版 {@code PathNavigationRegion} 的半宽
+     * （{@code FOLLOW_RANGE(16) + regionOffset(8) = 24}）。
+     */
+    private static final double RELAY_TRIGGER_DISTANCE = 24.0D;
+
+    /** 超远中继步长候选（格，严格小于 {@code FOLLOW_RANGE=16}；靠区块边界时逐档回退）。 */
+    private static final double[] RELAY_STEPS = {14.0D, 10.0D, 6.0D};
 
     /**
      * 飞行时的到位判定半径（格）。比地面那个 1.0 略宽 ——
@@ -1463,11 +1478,18 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.moveRepathCooldown = 0;
         this.moveBestDistSqr = Double.MAX_VALUE;
         this.moveNoProgressCount = 0;
+        this.routeStalled = false;
         this.moveSample = null;
     }
 
     public MoveResult moveResult(long revision) {
         return revision == this.moveRevision ? this.moveResult : MoveResult.CANCELLED;
+    }
+
+    /** 当前路线移动是否已连续无进展并转入低频重试（供路线 Goal 记录一次性 WARN 与终点兜底）。 */
+    public boolean isRouteMoveStalled(long revision) {
+        return revision == this.moveRevision && this.routeMove
+                && this.moveResult == MoveResult.ACTIVE && this.routeStalled;
     }
 
     /** 路线被抢占或挂起时，不能顺带清掉之后收到的单点移动。 */
@@ -1936,25 +1958,82 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return;
         }
 
-        int failureLimit = this.routeMove ? MOVE_MAX_NO_PROGRESS : MOVE_MAX_NO_PROGRESS + 1;
         if (improved) {
             this.moveBestDistSqr = remainingDistSqr;
             this.moveNoProgressCount = 0;
-        } else if (++this.moveNoProgressCount >= failureLimit) {
+            this.routeStalled = false;
+        } else {
+            ++this.moveNoProgressCount;
             if (!this.routeMove) {
-                BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
-                        this.blockPosition(), this.moveTarget);
+                if (this.moveNoProgressCount > MOVE_MAX_NO_PROGRESS) {
+                    BeLoongCore.LOGGER.debug("[BeLoong] npc move target unreachable, giving up at {} for {}",
+                            this.blockPosition(), this.moveTarget);
+                    this.finishMove(MoveResult.FAILED);
+                    return;
+                }
+            } else if (this.moveNoProgressCount >= MOVE_MAX_NO_PROGRESS) {
+                // 路线不因暂卡、绕路或目标区块未加载而销毁：标记停滞并退避到低频重试，条件恢复后继续走。
+                this.routeStalled = true;
             }
-            this.finishMove(MoveResult.FAILED);
-            return;
         }
 
-        this.moveRepathCooldown = MOVE_REPATH_INTERVAL;
-        // 传 accuracy=0（而非默认 1）：让 PathFinder 走到目标方块本身，而不是在相邻格提前结束。
-        // 若目标格本身不可站立，PathFinder 仍会返回可达的最近邻格部分路径，不会因此失路。
-        if (!this.navigation.moveTo(this.moveTarget.x, this.moveTarget.y, this.moveTarget.z, 0, 1.0D)) {
+        this.moveRepathCooldown = this.routeMove && this.routeStalled
+                ? ROUTE_STALL_REPATH_INTERVAL : MOVE_REPATH_INTERVAL;
+        if (!this.issueNavigationTo(this.moveTarget, flying)) {
             this.navigation.stop();
         }
+    }
+
+    /**
+     * 下发一次原版寻路：
+     * <ul>
+     *   <li>传 {@code accuracy=0}（而非默认 1）让 {@code PathFinder} 真正走到目标方块内部；</li>
+     *   <li>地面目标所在区块未加载时，原版 {@code GroundPathNavigation#createPath} 会直接返回 {@code null}；
+     *       或目标超出局部搜索区域（{@value #RELAY_TRIGGER_DISTANCE} 格）且直达规划失败时，
+     *       自动沿目标方向在已加载区块内取 14/10/6 格临时中继点，让 NPC 立刻朝目标方向趋近。</li>
+     * </ul>
+     */
+    private boolean issueNavigationTo(Vec3 target, boolean flying) {
+        if (flying) {
+            return this.navigation.moveTo(target.x, target.y, target.z, 0, 1.0D);
+        }
+        boolean targetLoaded = this.isChunkLoadedAt(target.x, target.z);
+        if (targetLoaded && this.navigation.moveTo(target.x, target.y, target.z, 0, 1.0D)) {
+            return true;
+        }
+        return this.tryFarRelayMove(target, targetLoaded);
+    }
+
+    private boolean isChunkLoadedAt(double x, double z) {
+        return this.level().getChunkSource().getChunkNow(
+                SectionPos.blockToSectionCoord(Mth.floor(x)),
+                SectionPos.blockToSectionCoord(Mth.floor(z))) != null;
+    }
+
+    private boolean tryFarRelayMove(Vec3 target, boolean targetLoaded) {
+        double dx = target.x - this.getX();
+        double dy = target.y - this.getY();
+        double dz = target.z - this.getZ();
+        double horizontal = Math.hypot(dx, dz);
+        if (targetLoaded && horizontal <= RELAY_TRIGGER_DISTANCE) {
+            return false;
+        }
+        if (horizontal < 1.0D) {
+            return false;
+        }
+        for (double step : RELAY_STEPS) {
+            if (step >= horizontal) {
+                continue;
+            }
+            double ratio = step / horizontal;
+            double rx = this.getX() + dx * ratio;
+            double ry = this.getY() + dy * ratio;
+            double rz = this.getZ() + dz * ratio;
+            if (this.isChunkLoadedAt(rx, rz) && this.navigation.moveTo(rx, ry, rz, 0, 1.0D)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
