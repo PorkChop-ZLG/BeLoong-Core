@@ -291,7 +291,7 @@
   "dragon_ability.beloong.execute.dynamic_desc": "§6斩杀线：%s §6\n冷却时间：%s秒 §6\n斩杀伤害：%s §6\n标记时长：%s秒",
   "dragon_ability.beloong.life_heal": "灵愈",
   "dragon_ability.beloong.life_heal.desc": "§7■回血技能。持续消耗§b魔力值§7，回复自身§a生命值§7。\n\n■§2长按§7施法，受到攻击时会被§c打断§7。\n\n■§a回血速度§7随龙的§2成长提高§7，消耗魔力值也提高。\n\n■每回复§a10点生命值§7消耗§b1点魔力值§7。§r",
-  "dragon_ability.beloong.life_heal.dynamic_desc": "§6每0.5s回复生命值：%s §6\n\n回血量 =§9 消耗魔力值§6 ×§9 10§r",
+  "dragon_ability.beloong.life_heal.dynamic_desc": "§6每秒回复生命值：%s §6\n\n回血量 =§9 消耗魔力值§6 ×§9 10§r",
   "dragon_ability.beloong.tornado": "龙卷风",
   "dragon_ability.beloong.tornado.desc": "§7■向前吹出§b龙卷风§7，§a吸引§7周围的敌人，并持续造成伤害。\n\n■每秒造成§a5次§7伤害，无视受伤冷却。§r",
   "dragon_ability.beloong.tornado.dynamic_desc": "§6每次伤害：%s §6\n持续时间：%s秒 §6\n吸引半径：%s格 §6\n伤害半径：%s格 §6\n\n每次伤害 =§9 基础伤害§6 ×§9 龙技能伤害属性§r",

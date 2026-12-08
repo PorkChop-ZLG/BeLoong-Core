@@ -1,5 +1,6 @@
 package com.zonlong.beloong.ability;
 
+import by.dragonsurvivalteam.dragonsurvival.common.codecs.ability.ActionContainer;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.DragonAbilityInstance;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.entity_effects.AbilityEntityEffect;
 import com.mojang.datafixers.util.Either;
@@ -41,6 +42,9 @@ import java.util.List;
  * @param healAmount 每次触发回复的生命值（固定值，按技能等级取值）
  */
 public record LifeHealEffect(LevelBasedValue healAmount) implements AbilityEntityEffect {
+
+    private static final float TICKS_PER_SECOND = 20.0F;
+    private static final float DEFAULT_TRIGGER_RATE = 10.0F;
 
     /** 同时支持纯数字和 LevelBasedValue 对象格式（与 AirStrikeEffect / TornadoEffect / ExecuteEffect 同一取舍）。 */
     private static final Codec<LevelBasedValue> FLEXIBLE_LBV = Codec.either(
@@ -102,10 +106,22 @@ public record LifeHealEffect(LevelBasedValue healAmount) implements AbilityEntit
     public List<MutableComponent> getDescription(final Player dragon, final DragonAbilityInstance ability) {
         // 未学习（等级 0）时按 1 级展示；LevelBasedValue.Lookup 不接受 level 0（会索引 values.get(-1) 崩溃）。
         int level = Math.max(DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS, ability.level());
+        float healPerSecond = healAmount.calculate(level) * (TICKS_PER_SECOND / resolveTriggerRate(ability, level));
 
         return List.of(
                 Component.translatable("dragon_ability.beloong.life_heal.dynamic_desc",
-                        String.format("%.1f", healAmount.calculate(level)))
+                        String.format("%.1f", healPerSecond))
         );
+    }
+
+    /** 查找承载本效果的动作触发间隔（tick），用于将单次回血量换算为每秒回血量。 */
+    private float resolveTriggerRate(final DragonAbilityInstance ability, final int level) {
+        for (ActionContainer action : ability.value().actions()) {
+            var entityTargeting = action.effect().target().right();
+            if (entityTargeting.isPresent() && entityTargeting.get().effects().stream().anyMatch(e -> e == this)) {
+                return Math.max(1.0F, action.triggerRate().calculate(level));
+            }
+        }
+        return DEFAULT_TRIGGER_RATE;
     }
 }
