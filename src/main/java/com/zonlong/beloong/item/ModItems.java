@@ -5,6 +5,7 @@ import com.zonlong.beloong.item.effect.AmplificationCharmEffect;
 import com.zonlong.beloong.item.effect.DawnLightEffect;
 import com.zonlong.beloong.item.effect.EssenceItem;
 import com.zonlong.beloong.item.effect.EternalPorkchopEffect;
+import com.zonlong.beloong.item.effect.WorryFreeDewItem;
 import com.zonlong.beloong.registry.ModBlocks;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -53,6 +54,10 @@ public class ModItems {
     /** 黎明曙光 */
     public static final DeferredItem<Item> DAWN_LIGHT =
             Items.register("dawn_light", DawnLightEffect::new);
+
+    /** 忘忧露 */
+    public static final DeferredItem<Item> WORRY_FREE_DEW =
+            Items.register("worry_free_dew", WorryFreeDewItem::new);
 
     // ==================== 元素魔源十件套 ====================
     // 十件共用一个具名类 EssenceItem（item/effect/），各自只传"元素 + tooltip 键"。

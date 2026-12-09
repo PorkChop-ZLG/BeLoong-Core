@@ -39,6 +39,7 @@ public class ModCreativeModeTabs {
                         output.accept(ModItems.AMPLIFICATION_CHARM);
                         output.accept(ModItems.DAWN_LIGHT);
                         output.accept(ModItems.ETERNAL_PORKCHOP);
+                        output.accept(ModItems.WORRY_FREE_DEW);
                         // 元素魔源：按五行 + 风雷冰 + 光暗的顺序展示。
                         output.accept(ModItems.METAL_ESSENCE);
                         output.accept(ModItems.WOOD_ESSENCE);
