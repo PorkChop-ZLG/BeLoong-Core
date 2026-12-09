@@ -19,10 +19,10 @@ import java.util.function.DoubleUnaryOperator;
 /**
  * 第二条 CG：**白龙的登场**（{@code white_dragon_entrance}）。
  *
- * <h2>设计要点（599 tick ≈ 29.95 秒，5 镜分镜 + 4 次零残影真硬切）</h2>
+ * <h2>设计要点（595 tick = 29.75 秒，5 镜分镜 + 4 次零残影真硬切）</h2>
  * <ul>
  *   <li>完整无压缩串联 {@code sit} → {@code stretch}(3.0s) → {@code lipstick}(9.75s) → {@code tea}(12.0s) → {@code idle}；</li>
- *   <li>全程可见、不隐藏白龙；与末同款按实际总时长给观察者施加原版隐身（{@code 599 + 20 = 619 tick}）；</li>
+ *   <li>全程可见、不隐藏白龙；与末同款按实际总时长给观察者施加原版隐身（{@code 595 + 20 = 615 tick}）；</li>
  *   <li>第 0 tick 纯黑遮罩内由 {@link #facesViewerOnStart()} 双端对齐并锁死白龙朝向面对观察者，
  *       屏蔽旁人靠近干扰，确保每段贴脸特写精准构图；</li>
  *   <li>为每段 {@link NpcEntity#EMOTE_MODE_CG_BLENDED_HOLD} 显式计入 GeckoLib 的 5 tick 过渡相位，
@@ -35,14 +35,14 @@ import java.util.function.DoubleUnaryOperator;
  *   Shot 2  [130, 185)   55t  右前中近景：侧眸歪头、右手召小手镜、左手召口红
  *   Shot 3  [185, 330)  145t  核心特写 ①（7.25s 长镜头）：左前 +28°→+16° 贴脸 0.98 格对镜点绛唇
  *   Shot 4  [330, 427)   97t  右前绕拍中近景：魔术牌翻转消散、挥袖召茶托满茶、左手端杯
- *   Shot 5  [427, 599)  172t  核心特写 ②（8.60s 长镜头）：右前贴脸闭目轻啜看茶水下降 → 横摇缓拉回眸入黑
+ *   Shot 5  [427, 595)  168t  核心特写 ②（8.40s 长镜头）：右前贴脸闭目轻啜看茶水下降 → 横摇缓拉回眸入黑
  * </pre>
  *
  * <p>设计文档：{@code docs/plans/2026-12-07-white-dragon-entrance-cg-design.md}。</p>
  */
 public final class WhiteDragonEntrance extends CgAnimation {
 
-    /** 指令里使用的名字：{@code /beloong cg <target> play white_dragon_entrance}。 */
+    /** 指令里使用的名字：{@code /beloong npc <target> cg white_dragon_entrance} 或 {@code /beloong mynpc beloong:white_dragon cg white_dragon_entrance}。 */
     public static final String NAME = "white_dragon_entrance";
 
     private static final String ANIM_SIT = "sit";
@@ -89,38 +89,35 @@ public final class WhiteDragonEntrance extends CgAnimation {
     /** tea 100% 播完时刻（= 330 + 5 + 240 = 575）。 */
     private static final int TEA_END_TICK = TEA_START_TICK + BLEND_TICKS + TEA_DURATION_TICKS;
 
-    /** tea 播完后、结尾渐黑前的缓冲（保持末帧）。 */
-    private static final int PRE_FADE_OUT_GAP_TICKS = 2;
+    /** 结尾黑场渐黑起点（= 575，tea 播完即刻入黑并保持末帧）。 */
+    private static final int FADE_OUT_START_TICK = TEA_END_TICK;
 
-    /** 结尾黑场渐黑起点（= 575 + 2 = 577）。 */
-    private static final int FADE_OUT_START_TICK = TEA_END_TICK + PRE_FADE_OUT_GAP_TICKS;
+    /** 结尾渐黑时长（0.5 秒）。 */
+    private static final int FADE_OUT_IN_TICKS = 10;
 
-    /** 结尾渐黑时长（1.0 秒）。 */
-    private static final int FADE_OUT_IN_TICKS = 20;
-
-    /** 服务端在结尾 100% 纯黑内清除表情切回 idle 的时刻（= 577 + 20 + 1 = 598）。 */
+    /** 服务端在结尾 100% 纯黑内清除表情切回 idle 的时刻（= 575 + 10 + 1 = 586）。 */
     private static final int EMOTE_CLEAR_TICK = FADE_OUT_START_TICK + FADE_OUT_IN_TICKS + 1;
 
-    /** CG 在纯黑内保留的收尾 tick 数，确保在纯黑遮罩下归还镜头。 */
-    private static final int FADE_OUT_BLACK_HOLD_IN_CG_TICKS = 2;
+    /** CG 在纯黑内保留的收尾 tick 数（0.5 秒），在结尾 2.0 秒黑场走完一半时结束并归还镜头。 */
+    private static final int FADE_OUT_BLACK_HOLD_IN_CG_TICKS = 10;
 
-    /** 结尾纯黑总停留（归还镜头后剩余约 8 tick 盖住 5 tick 回 idle 过渡）。 */
-    private static final int FADE_OUT_STAY_TICKS = 10;
+    /** 结尾纯黑总停留（1.0 秒；归还镜头后继续保持 10 tick / 0.5 秒纯黑）。 */
+    private static final int FADE_OUT_STAY_TICKS = 20;
 
-    /** 结尾黑场恢复透明时长（1.0 秒）。 */
-    private static final int FADE_OUT_RECOVER_TICKS = 20;
+    /** 结尾黑场恢复透明时长（0.5 秒；结尾黑场总计 0.5 + 1.0 + 0.5 = 2.0 秒）。 */
+    private static final int FADE_OUT_RECOVER_TICKS = 10;
 
-    /** 整条 CG 总时长（= 577 + 20 + 2 = 599 tick ≈ 29.95 秒）。 */
+    /** 整条 CG 总时长（= 575 + 10 + 10 = 595 tick = 29.75 秒）。 */
     private static final int TOTAL_DURATION_TICKS =
             FADE_OUT_START_TICK + FADE_OUT_IN_TICKS + FADE_OUT_BLACK_HOLD_IN_CG_TICKS;
 
-    /** 玩家隐身在整条过场结束后再多留的 tick 数（599 + 20 = 619 tick ≈ 30.95 秒）。 */
+    /** 玩家隐身在整条过场结束后再多留的 tick 数（595 + 20 = 615 tick = 30.75 秒）。 */
     private static final int INVISIBILITY_MARGIN_TICKS = 20;
 
     /** 隐身等级：{@code amplifier = 1} 即游戏内显示的"隐身 II"（与 {@link MoEntrance} 同款）。 */
     private static final int INVISIBILITY_AMPLIFIER = 1;
 
-    // ===================== 五镜段长（合计 = 599 tick）=====================
+    // ===================== 五镜段长（合计 = 595 tick）=====================
 
     private static final int SHOT1_TICKS = LIPSTICK_START_TICK;
     private static final int SHOT2_TICKS = LIPSTICK_CLOSEUP_TICK - LIPSTICK_START_TICK;
@@ -165,7 +162,7 @@ public final class WhiteDragonEntrance extends CgAnimation {
         return EMOTE_CLEAR_TICK;
     }
 
-    /** 观察者隐身时长按实际 CG 总时长动态派生（当前 599 + 余量 20 = 619 tick ≈ 30.95 秒）。 */
+    /** 观察者隐身时长按实际 CG 总时长动态派生（当前 595 + 余量 20 = 615 tick = 30.75 秒）。 */
     @Override
     protected int viewerInvisibilityTicks(int totalTicks) {
         return totalTicks + INVISIBILITY_MARGIN_TICKS;
@@ -310,7 +307,7 @@ public final class WhiteDragonEntrance extends CgAnimation {
                 t -> 0.0D);
     }
 
-    /** Shot 5 [427, 599)：核心特写长镜头 ②（8.60s），右前贴脸闭目品茶 → 慵懒回眸缓拉入黑。 */
+    /** Shot 5 [427, 595)：核心特写长镜头 ②（8.40s），右前贴脸闭目品茶 → 慵懒回眸缓拉入黑。 */
     private static CutsceneData buildShot5(CgContext ctx) {
         final double sipEnd = 41.0D;   // 全局 t = 468（tea 6.65s，闭目轻啜完毕）
         final double pullEnd = 118.0D; // 全局 t = 545（tea 10.50s，回眸定格与茶具消散完毕）
@@ -363,7 +360,7 @@ public final class WhiteDragonEntrance extends CgAnimation {
                     return 0.0D;
                 });
 
-        // 收场黑场：保持 tea 末帧渐黑 1.0s → t=598 纯黑内切 idle → t=599 结束 CG → 纯黑余量 8 tick 后渐亮 1.0s。
+        // 收场黑场：保持 tea 末帧渐黑 0.5s → t=586 纯黑内切 idle → t=595（纯黑走完一半）结束 CG 归还镜头 → 剩余 10 tick（0.5s）纯黑后渐亮 0.5s。
         int fadeOutLocalTick = FADE_OUT_START_TICK - TEA_CLOSEUP_TICK;
         data.addScreenEffect(fadeOutLocalTick, FDScreenEffects.SCREEN_COLOR,
                 new ScreenColorData(0.0F, 0.0F, 0.0F, 1.0F),

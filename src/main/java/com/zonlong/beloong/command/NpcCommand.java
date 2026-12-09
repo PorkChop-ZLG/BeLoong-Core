@@ -9,6 +9,8 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.zonlong.beloong.cg.CgAnimation;
+import com.zonlong.beloong.cg.CgRegistry;
 import com.zonlong.beloong.entity.NpcDebugView;
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.entity.NpcState;
@@ -48,6 +50,9 @@ public final class NpcCommand {
     private static final SuggestionProvider<CommandSourceStack> ROUTE_SUGGESTIONS =
             (ctx, builder) -> SharedSuggestionProvider.suggest(NpcRouteLoader.INSTANCE.nameStrings(), builder);
 
+    private static final SuggestionProvider<CommandSourceStack> CG_SUGGESTIONS =
+            (ctx, builder) -> SharedSuggestionProvider.suggest(CgRegistry.names(), builder);
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext context) {
         dispatcher.register(Commands.literal("beloong")
                 .requires(source -> source.hasPermission(2))
@@ -81,6 +86,11 @@ public final class NpcCommand {
                         .executes(ctx -> execute(ctx, resolver, (npcs, source) ->
                                 play(npcs, StringArgumentType.getString(ctx, "animation"), source))))
                 .then(Commands.literal("stop").executes(ctx -> execute(ctx, resolver, NpcCommand::stopEmote))));
+        targets.then(Commands.literal("cg")
+                .then(Commands.argument("name", StringArgumentType.word())
+                        .suggests(CG_SUGGESTIONS)
+                        .executes(ctx -> execute(ctx, resolver, (npcs, source) ->
+                                playCg(npcs, StringArgumentType.getString(ctx, "name"), source)))));
         targets.then(Commands.literal("route")
                 .executes(ctx -> execute(ctx, resolver, NpcCommand::queryRoute))
                 .then(Commands.argument("route", ResourceLocationArgument.id())
@@ -212,7 +222,7 @@ public final class NpcCommand {
      * 指派路线（手工/验收用）—— 与 {@code /beloong route <名>} 的区别只是"目标由参数给定"。
      * <p>
      * 校验顺序刻意是"<b>先查路线是否存在</b>，再写"：路线名拼错时**拒绝**并列出可用名单，
-     * 而不是静默写一个永远不会生效的名字（照 {@code CgCommand} 的口径：逐条报错、不静默）。
+     * 而不是静默写一个永远不会生效的名字（同 {@link #playCg} 的口径：逐条报错、不静默）。
      */
     private static int setRoute(List<NpcEntity> npcs, ResourceLocation id,
                                 CommandSourceStack source) {
@@ -326,6 +336,37 @@ public final class NpcCommand {
         source.sendSuccess(() -> Component.translatable(
                 "beloong.command.npc.play_stop", npcs.size()), true);
         return npcs.size();
+    }
+
+    /**
+     * 以目标 NPC 为锚点播放一条过场动画（CG），严格仅允许单个 NPC。
+     * <p>
+     * 校验顺序（均不静默）：① 必须由玩家执行（非玩家抛原版内建异常）→ ② 只能命中 1 只 NPC →
+     * ③ CG 名称存在于 {@link CgRegistry} → ④ 交由 {@link CgAnimation#play} 预检并下发。
+     * 中途手动中断仍由 FDLib 自带的 {@code /fdlib fix cutscene} 处理。
+     */
+    private static int playCg(List<NpcEntity> npcs, String name, CommandSourceStack source)
+            throws CommandSyntaxException {
+        ServerPlayer viewer = source.getPlayerOrException();
+        if (npcs.size() > 1) {
+            source.sendFailure(Component.translatable("beloong.command.cg.multiple_targets", npcs.size()));
+            return 0;
+        }
+        Optional<CgAnimation> found = CgRegistry.byName(name);
+        if (found.isEmpty()) {
+            source.sendFailure(Component.translatable(
+                    "beloong.command.cg.unknown", name, String.join(", ", CgRegistry.names())));
+            return 0;
+        }
+        CgAnimation cg = found.get();
+        NpcEntity npc = npcs.getFirst();
+        if (cg.play(viewer, npc) == 0) {
+            source.sendFailure(Component.translatable("beloong.command.cg.failed", cg.name()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(
+                "beloong.command.cg.play", cg.name(), npc.getDisplayName()), true);
+        return 1;
     }
 
     /** 恢复到默认状态：状态→待机、无移动、无攻击、**无表情**（等于刚被召唤出来的样子）。 */

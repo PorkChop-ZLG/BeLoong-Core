@@ -23,7 +23,7 @@
   "beloong.chatbox.mo.w_opt2": "§6Is the Dragon King§e the ruler of all dragons?",
   "beloong.chatbox.mo.w_opt3": "§eAre you alright?",
   "beloong.command.cg.failed": "Cutscene \"%s\" failed to play (see the log for the reason)",
-  "beloong.command.cg.not_npc": "%s is not a BeLoong NPC; cannot play a cutscene",
+  "beloong.command.cg.multiple_targets": "A cutscene can only target a single NPC (%s selected; narrow the selector, e.g. with limit=1)",
   "beloong.command.cg.play": "Playing cutscene \"%s\" (target: %s)",
   "beloong.command.cg.unknown": "Unknown cutscene \"%s\" (available: %s)",
   "beloong.command.cleandead.confirm_hint": "§a[Click to confirm]§r or run §b/beloong cleandead confirm§r",
