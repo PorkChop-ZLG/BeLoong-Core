@@ -1,7 +1,7 @@
 # 黎明曙光：封锁常规修复 + 紫水晶祭坛恢复耐久（设计）
 
 状态：**已实施，待作者实机验收**（2026-12-09；裁决与改动见 §8 rev 1）。
-现行状态指针：**以 §8 为准**；§3.1 的第 2 条（铁砧事件）与 §3.2 的选项表已被 §8 取代，§4 的第 1、2 条相应作废。
+现行状态指针：**以 §10 为准**；§9（rev 2 的代码改法）已被 §10 撤销；§8 是 rev 1 的裁决与实施，§3.1 的第 2 条（铁砧事件）与 §3.2 的选项表已被 §8 取代，§4 的第 1、2 条相应作废；§3.1 末尾的"可选：tooltip"最终由 §10 以**纯语言键**实现。
 上游事实：`docs/自定义物品总设计.md:102`（耐久 10、冷却 1200 tick）。
 
 ## 1. 目标与已裁定口径
@@ -157,3 +157,27 @@ public void onAnvilUpdate(AnvilUpdateEvent event) {
 1'. 单把 9/10 曙光 + 任意材料进铁砧 → 无输出。
 2'. 两把 9/10 曙光进铁砧 → **可以**合成满耐久（rev 1 明确接受）。
 3'. 高级附魔台：改配置后放 9/10 曙光 → 修复按钮灰；放钻石镐 → 仍可修（证明只掉了非工具/非护甲这一类）。
+
+## 9. 修订 rev 2（2026-12-09）：tooltip 追加"祭坛可充能"一行
+
+用户裁定（m02078，历史记录）：在曙光的 tooltip 里用 `\n` 换行追加「可以使用紫水晶祭坛重新充能。」，直接写。
+
+- 实现：`src/main/java/com/zonlong/beloong/item/effect/DawnLightEffect.java` 的 `appendHoverText` 由单个 `Component.translatable("item.beloong.dawn_light.tooltip")` 改为
+  `Component.translatable("item.beloong.dawn_light.tooltip").append("\n").append(Component.translatable("item.beloong.dawn_light.recharge")).withStyle(ChatFormatting.GRAY)`。
+  `withStyle` 加在链尾，换行后的新行继承同一 `GRAY` 样式。
+- 新增语言键 `item.beloong.dawn_light.recharge`：zh `可以使用紫水晶祭坛重新充能。` / en `Can be recharged at an Amethyst Altar.`，按文件既有字母序插在 `.no_boss` 与 `.tooltip` 之间（`zh_cn.json:322`、`en_us.json:322`）。
+- `\n` 有效性取证：`Font.split` 走 `StringSplitter.LineBreakFinder.accept`，其 `case 10: return this.finishIteration(...)`（`build/review-src/neoforge-21.1.236/net/minecraft/client/StringSplitter.java:386-387`）⇒ 换行符被当作真实换行处理，不会渲染成字面字符。
+- 这与 §3.1 末尾"可选：tooltip 追加一行"是同一件事，文字以用户给定的这句为准（不再写"无法用常规手段修复"）。
+- 状态：已实施；`python tools\check_lang_parity.py` 通过（398 键，中英一致），`build` 成功、0 警告。
+
+## 10. 修订 rev 3（2026-12-09）：tooltip 只改语言键，撤销 rev 2 的代码改动
+
+用户裁定（m02140，历史记录）：「单纯在原有的键里面改 tooltip，原有的内容后面加 `\n` 换行即可，不需要改代码。」
+
+- **撤销** §9 的代码改动：`DawnLightEffect.appendHoverText` 恢复原样（单个 `Component.translatable("item.beloong.dawn_light.tooltip")` + `withStyle(GRAY)`）；**删除**键 `item.beloong.dawn_light.recharge`（`zh_cn.json` / `en_us.json` 都删，键数回到 397）。
+- **实际做法**：在既有键 `item.beloong.dawn_light.tooltip` 的值里直接写换行转义——
+  - zh：`代表希望的曙光，使用后可直接对逆卡巴拉Boss造成伤害。\n可以使用紫水晶祭坛重新充能。`
+  - en：`Dawn of hope. Use to directly damage FDBosses bosses.\nCan be recharged at an Amethyst Altar.`
+- 之所以行得通：`Component.translatable` 在客户端解析时会把 JSON 里的 `\n` 解成真正的 LF，而 tooltip 渲染走 `Font.split` → `StringSplitter.LineBreakFinder.accept` 的 `case 10: return this.finishIteration(...)`（`StringSplitter.java:386-387`）⇒ 换行生效、整行仍是同一个组件样式。
+- 没有 Java 侧改动 ⇒ 本文件 §9 的"新增键 + 组件拼接"方案**作废**，§8.3 的 3 处改动不受影响。
+- 取证：`check_lang_parity.py` 397 键通过；`build` 13s、退出码 0、警告 0 条；jar 内只剩 3 个 `dawn_light.*` 键且 tooltip 值含 `\n`。
