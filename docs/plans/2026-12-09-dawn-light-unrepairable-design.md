@@ -181,3 +181,25 @@ public void onAnvilUpdate(AnvilUpdateEvent event) {
 - 之所以行得通：`Component.translatable` 在客户端解析时会把 JSON 里的 `\n` 解成真正的 LF，而 tooltip 渲染走 `Font.split` → `StringSplitter.LineBreakFinder.accept` 的 `case 10: return this.finishIteration(...)`（`StringSplitter.java:386-387`）⇒ 换行生效、整行仍是同一个组件样式。
 - 没有 Java 侧改动 ⇒ 本文件 §9 的"新增键 + 组件拼接"方案**作废**，§8.3 的 3 处改动不受影响。
 - 取证：`check_lang_parity.py` 397 键通过；`build` 13s、退出码 0、警告 0 条；jar 内只剩 3 个 `dawn_light.*` 键且 tooltip 值含 `\n`。
+
+## 11. 修订 rev 4（2026-12-09）：tooltip 改为两个独立条目，§10 的机制解释作废
+
+用户裁定（m02333，历史记录）：「允许你改代码，通过两行tooltip来实现」。
+
+- **推翻 §10 的机制结论**：rev 3 断言"tooltip 渲染走 `Font.split` ⇒ 单个 Component 里的 `\n` 一定生效"，这是错的。
+  `Font.split` 只在**提示框放不下、需要折行**时才会被调用：
+  `ClientHooks#gatherTooltipComponentsFromElements`（`build/review-src/neoforge-21.1.236/net/neoforged/neoforge/client/ClientHooks.java:836-868`）
+  只在 `needsWrap == true`（左右都放不下，或事件 `RenderTooltipEvent.GatherComponents#setMaxWidth` 强改）时才走
+  `splitLine` → `font.split`；否则走 `:864-868` 的 `ClientTooltipComponent.create(text.getVisualOrderText())`，
+  **文本不切分**，`\n` 渲染成零宽字符（即"看起来没换行"）。
+- 因此 rev 3 的"只改语言键、值里写 `\n`"在**宽屏 + 小 GUI 缩放**下会失效；dev 侧能换行只是因为窗口窄、`needsWrap` 常为 true。
+  这不是 ModernFix / ModernUI / TooltipOverhaul 造成的：ModernUI 的 tooltip mixin 只有 accessor，`MixinStringSplitter` 只改 `getWordPosition`、
+  `MixinLanguage.getVisualOrder` 保持元素数；TooltipOverhaul 走 `TooltipPlatform#gatherTooltipComponents` 的默认实现（原样返回列表），不改行结构。
+- **实际做法**（rev 4）：
+  - `DawnLightEffect#appendHoverText` 加两条独立条目：`item.beloong.dawn_light.tooltip` 与 `item.beloong.dawn_light.recharge`，
+    各自 `withStyle(ChatFormatting.GRAY)`；每条各自成为一个 `ClientTooltipComponent`，与窗口宽度无关地各占一行。
+  - 重新新增语言键 `item.beloong.dawn_light.recharge`（zh `§6可以使用§d紫水晶祭坛§6重新充能。` / en `§6Can be recharged at an§d Amethyst Altar§6.`），
+    插在 `.no_boss` 与 `.tooltip` 之间（`zh_cn.json:322`、`en_us.json:322`）；`.tooltip` 的值去掉 `\n` 及其后的句子（`:323`）。
+- 取证：`check_lang_parity.py` 通过（398 键、中英一致）；`build --rerun-tasks --no-build-cache --offline` = BUILD SUCCESSFUL（17s，5 tasks executed）；
+  `compileJava --rerun-tasks` 警告 **0** 条；jar 内 `DawnLightEffect#appendHoverText` 字节码为两次 `List.add`（`#223 tooltip`、`#241 recharge`）。
+- 状态：已实施，待作者在整合包实机确认两行显示。

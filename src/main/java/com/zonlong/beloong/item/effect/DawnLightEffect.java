@@ -110,8 +110,13 @@ public class DawnLightEffect extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context,
                                 List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
+        // 两行必须是两个独立的 tooltip 条目：NeoForge 只在提示框放不下时才调 font.split，
+        // 而单个 Component 里的 "\n" 只有经过 font.split 才会断行（见 ClientHooks#gatherTooltipComponentsFromElements）。
         tooltipComponents.add(
                 Component.translatable("item.beloong.dawn_light.tooltip")
+                        .withStyle(ChatFormatting.GRAY));
+        tooltipComponents.add(
+                Component.translatable("item.beloong.dawn_light.recharge")
                         .withStyle(ChatFormatting.GRAY));
     }
 }

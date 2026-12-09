@@ -340,6 +340,11 @@ NeoForge 自己的类、没有 `net/minecraft`**，拿它去找 `LivingEntity` /
 - **日志一律英文 ASCII**，格式 `[BeLoong] <subsystem>: <message>`，用 SLF4J `{}` 占位；
   **中文只进注释与 javadoc**。⚠️ 多行日志的**中文续行**最容易漏，要按整条语句扫，不能只看第一行。
 - **复用第三方自己的量与判定**，不要复制算式、也不要造状态副本（项目历史两次踩坑都源于此）。
+- **tooltip 换行必须用"多个 `Component` 条目"，不能靠单个组件里的 `\n`**：`\n` 只在 `Font.split` 里才断行
+  （`StringSplitter.LineBreakFinder.accept` 的 `case 10`），而 NeoForge 只在提示框**放不下**时才调 `Font.split`
+  （`ClientHooks#gatherTooltipComponentsFromElements`，`needsWrap` 闸门）⇒ 宽屏 / 小 GUI 缩放下 `\n` 会被画成零宽字符。
+  症状：dev（小窗）正常、实机（宽屏）不换行；与 ModernFix / ModernUI / TooltipOverhaul 无关。
+  先例：`DawnLightEffect#appendHoverText` 两条独立条目（2026-12-09）。
 - **注入"每 tick 加一点能量"的 mixin 必须自带暂停守卫**：`ClientTickEvent` 在 `Minecraft.tick()` 开头
   **无条件**触发，而 `level.tickEntities()` / `travel` / 目标模组自己的方法体都被暂停挡住 ⇒ 暂停期间注入照跑、
   对冲项（摩擦 / 拖曳 / 重力）全停 ⇒ 推力无对冲累积（实测：单机滑翔中按 Esc 数秒即到几十格/tick，
