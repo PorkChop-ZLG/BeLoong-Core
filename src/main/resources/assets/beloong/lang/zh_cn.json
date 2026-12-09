@@ -23,7 +23,7 @@
   "beloong.chatbox.mo.w_opt2": "§6龙王§e是龙族的统治者吗？",
   "beloong.chatbox.mo.w_opt3": "§e你没事吧",
   "beloong.command.cg.failed": "过场动画「%s」播放失败（具体原因见日志）",
-  "beloong.command.cg.not_npc": "%s 不是本模组的 NPC，无法播放过场动画",
+  "beloong.command.cg.multiple_targets": "过场动画只能指定单个 NPC（当前选中了 %s 个，请使用 limit=1 等选择器）",
   "beloong.command.cg.play": "正在播放过场动画「%s」（目标：%s）",
   "beloong.command.cg.unknown": "未知的过场动画「%s」（可用：%s）",
   "beloong.command.cleandead.confirm_hint": "§a[点击确认清理]§r 或输入 §b/beloong cleandead confirm§r",

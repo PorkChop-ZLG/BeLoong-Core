@@ -95,7 +95,7 @@ import java.util.List;
  */
 public final class MoEntrance extends CgAnimation {
 
-    /** 指令里使用的名字：{@code /beloong cg <target> play mo_entrance}。 */
+    /** 指令里使用的名字：{@code /beloong npc <target> cg mo_entrance} 或 {@code /beloong mynpc beloong:mo cg mo_entrance}。 */
     public static final String NAME = "mo_entrance";
 
     /**

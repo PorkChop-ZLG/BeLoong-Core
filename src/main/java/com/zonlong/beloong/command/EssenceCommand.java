@@ -34,7 +34,7 @@ import net.minecraft.world.item.ItemStack;
  *
  * <h2>⚠️ {@code requires} 必须在这里重写</h2>
  *
- * 本命令与 {@link NpcCommand} / {@link CgCommand} / {@link RouteCommand} 共享
+ * 本命令与 {@link NpcCommand} / {@link RouteCommand} 共享
  * {@code /beloong} 根字面量。Brigadier 会按下标名合并子树（{@code CommandNode.addChild}），
  * 但合并**不带走**后注册者的 {@code requires} 谓词 ⇒ 每个注册处都要写同样的权限等级。
  * 漏写不会报错，只会让权限判断变得依赖注册顺序 —— 这是本项目已经踩过并记录在

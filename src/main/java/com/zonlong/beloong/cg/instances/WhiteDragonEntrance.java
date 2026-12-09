@@ -42,7 +42,7 @@ import java.util.function.DoubleUnaryOperator;
  */
 public final class WhiteDragonEntrance extends CgAnimation {
 
-    /** 指令里使用的名字：{@code /beloong cg <target> play white_dragon_entrance}。 */
+    /** 指令里使用的名字：{@code /beloong npc <target> cg white_dragon_entrance} 或 {@code /beloong mynpc beloong:white_dragon cg white_dragon_entrance}。 */
     public static final String NAME = "white_dragon_entrance";
 
     private static final String ANIM_SIT = "sit";
