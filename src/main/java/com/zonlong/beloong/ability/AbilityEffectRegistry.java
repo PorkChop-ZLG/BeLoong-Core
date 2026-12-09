@@ -30,6 +30,9 @@ public class AbilityEffectRegistry {
             event.register(AbilityEntityEffect.REGISTRY_KEY,
                     ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "life_heal"),
                     () -> LifeHealEffect.CODEC);
+            event.register(AbilityEntityEffect.REGISTRY_KEY,
+                    ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "behuman"),
+                    () -> BeHumanEffect.CODEC);
         }
     }
 }

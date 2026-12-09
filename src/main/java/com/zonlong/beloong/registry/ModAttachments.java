@@ -2,6 +2,7 @@ package com.zonlong.beloong.registry;
 
 import com.mojang.serialization.Codec;
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.ability.MorphBodies;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -43,6 +44,14 @@ public final class ModAttachments {
             REGISTRY.register("execute_ready_at",
                     () -> AttachmentType.builder(() -> 0L)
                             .serialize(Codec.LONG)
+                            .copyOnDeath()
+                            .build());
+
+    /** 化形离开各物种时的体型记忆，死亡重生后仍保留。 */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<MorphBodies>> MORPH_BODIES =
+            REGISTRY.register("morph_bodies",
+                    () -> AttachmentType.builder(() -> MorphBodies.EMPTY)
+                            .serialize(MorphBodies.CODEC)
                             .copyOnDeath()
                             .build());
 
