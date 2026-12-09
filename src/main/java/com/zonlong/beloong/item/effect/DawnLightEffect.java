@@ -38,7 +38,10 @@ public class DawnLightEffect extends Item {
         super(new Item.Properties()
                 .stacksTo(1)
                 .durability(10)
-                .rarity(Rarity.EPIC));
+                .rarity(Rarity.EPIC)
+                // 常规修复一律关闭：工作台修复配方与砂轮都走 isRepairable()。
+                // 耐久只能由灾变的紫水晶祭坛（data/beloong/recipe/amethyst_bless）恢复。
+                .setNoRepair());
     }
 
     @Override

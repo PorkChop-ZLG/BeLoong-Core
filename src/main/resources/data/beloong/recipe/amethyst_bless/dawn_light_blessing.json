@@ -1,0 +1,10 @@
+{
+  "type": "cataclysm:amethyst_bless",
+  "ingredient": {
+    "item": "beloong:dawn_light"
+  },
+  "result": {
+    "id": "beloong:dawn_light"
+  },
+  "time": 500
+}
