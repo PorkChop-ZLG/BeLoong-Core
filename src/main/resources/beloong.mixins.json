@@ -62,6 +62,7 @@
     "raidsenhanced.RaidBlimpTargetMixin",
     "darkdoppelganger.DarkDoppelgangerPhaseGoalRebuildMixin",
     "wands.ClaimDispatchMixin",
+    "minecraft.ServerPlayerGameModeClawSwapMixin",
     "viscriptshop.ViScriptShopServerUtilMixin"
   ],
   "compatibilityLevel": "JAVA_21",
