@@ -2,6 +2,7 @@ package com.zonlong.beloong.ability;
 
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateHandler;
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
+import by.dragonsurvivalteam.dragonsurvival.network.magic.SyncDisableAbility;
 import by.dragonsurvivalteam.dragonsurvival.network.magic.SyncMagicData;
 import by.dragonsurvivalteam.dragonsurvival.network.magic.SyncStopCast;
 import by.dragonsurvivalteam.dragonsurvival.network.player.SyncDragonPassengerID;
@@ -36,10 +37,10 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -101,6 +102,10 @@ public record BeHumanEffect(
             BeLoongCore.LOGGER.warn("[BeLoong] behuman: unknown target species {}", destination.species().location());
             return;
         }
+        if (targetSpecies.value().getStages(player.registryAccess()).size() == 0) {
+            BeLoongCore.LOGGER.warn("[BeLoong] behuman: no stages for target species {}", targetSpecies.key().location());
+            return;
+        }
 
         MorphBodies bodies = player.getExistingData(ModAttachments.MORPH_BODIES).orElse(MorphBodies.EMPTY);
         Holder<DragonBody> targetBody = resolveTargetBody(player, targetSpecies, bodies, destination.fallbackBody());
@@ -116,15 +121,18 @@ public record BeHumanEffect(
         boolean wasGrowing = handler.isGrowing;
         MagicData magic = MagicData.getData(player);
         float oldMana = magic.getCurrentMana();
-        int triggerCooldown = player.hasInfiniteMaterials() && !ability.isPassive()
+        int triggerCooldown = (player.hasInfiniteMaterials() && !ability.isPassive())
+                || ability.level() < DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS
                 ? DragonAbilityInstance.NO_COOLDOWN
                 : ability.value().activation().getCooldown(ability.level());
         Map<ResourceKey<DragonAbility>, AbilitySnapshot> oldAbilities = syncExtraAbilities || syncCooldown
                 ? snapshotAbilities(magic) : Map.of();
         Map<Integer, ResourceKey<DragonAbility>> oldHotbar = syncHotbar ? snapshotHotbar(magic) : Map.of();
 
-        if (dismount) {
-            dismount(player, handler);
+        if (dismount && !dismount(player, handler)) {
+            BeLoongCore.LOGGER.warn("[BeLoong] behuman: aborted morph for {} because dismount was cancelled",
+                    player.getGameProfile().getName());
+            return;
         }
         stopOldCast(player, magic, dragon == player ? ability : null);
 
@@ -137,6 +145,11 @@ public record BeHumanEffect(
             handler.setGrowth(player, oldGrowth, true);
             handler.isGrowthStopped = wasGrowthStopped;
             handler.isGrowing = wasGrowing;
+        } else if (handler.getGrowth() == DragonStateHandler.NO_GROWTH || !handler.isDragon()) {
+            // 关闭成长同步且首次进入无历史成长的目标物种时，用起始成长初始化，避免 stage 置空丢失龙形态。
+            double startingGrowth = targetSpecies.value().getStartingGrowth(player.registryAccess());
+            handler.setDesiredGrowth(player, startingGrowth);
+            handler.setGrowth(player, startingGrowth, true);
         }
 
         if (syncExtraAbilities) {
@@ -157,6 +170,12 @@ public record BeHumanEffect(
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 player, new SyncComplete(player.getId(), handler.serializeNBT(player.registryAccess())));
         PacketDistributor.sendToPlayer(player, new SyncMagicData(magic.serializeNBT(player.registryAccess())));
+        // DS 的技能 Codec 不序列化自动禁用标志，全量同步后补发以对齐客户端状态。
+        for (DragonAbilityInstance instance : magic.getAbilities().values()) {
+            if (instance.isDisabled(false)) {
+                PacketDistributor.sendToPlayer(player, new SyncDisableAbility(instance.key(), true, false));
+            }
+        }
     }
 
     private static DataResult<List<TransformEntry>> validateTransform(List<TransformEntry> entries) {
@@ -209,26 +228,37 @@ public record BeHumanEffect(
                 ? null : DragonBody.getRandom(player.registryAccess(), species);
     }
 
-    private static void dismount(ServerPlayer player, DragonStateHandler handler) {
+    private static boolean dismount(ServerPlayer player, DragonStateHandler handler) {
         Entity vehicle = player.getVehicle();
         if (vehicle != null) {
             player.stopRiding();
-            if (vehicle instanceof ServerPlayer carrier) {
+            if (player.getVehicle() == null && vehicle instanceof ServerPlayer carrier) {
                 carrier.connection.send(new ClientboundSetPassengersPacket(carrier));
                 DragonStateProvider.getOptional(carrier).ifPresent(carrierState -> {
-                    carrierState.setPassengerId(DragonRidingHandler.NO_PASSENGER);
-                    PacketDistributor.sendToPlayersTrackingEntityAndSelf(carrier,
-                            new SyncDragonPassengerID(carrier.getId(), DragonRidingHandler.NO_PASSENGER));
+                    if (carrierState.getPassengerId() == player.getId() || !carrier.isVehicle()) {
+                        carrierState.setPassengerId(DragonRidingHandler.NO_PASSENGER);
+                        PacketDistributor.sendToPlayersTrackingEntityAndSelf(carrier,
+                                new SyncDragonPassengerID(carrier.getId(), DragonRidingHandler.NO_PASSENGER));
+                    }
                 });
             }
         }
-        if (player.isVehicle() || handler.getPassengerId() != DragonRidingHandler.NO_PASSENGER) {
+        int previousPassengerCount = player.getPassengers().size();
+        if (previousPassengerCount > 0) {
             player.ejectPassengers();
+        }
+        int trackedPassengerId = handler.getPassengerId();
+        boolean trackedStillRiding = trackedPassengerId != DragonRidingHandler.NO_PASSENGER
+                && player.getPassengers().stream().anyMatch(passenger -> passenger.getId() == trackedPassengerId);
+        if (trackedPassengerId != DragonRidingHandler.NO_PASSENGER && !trackedStillRiding) {
             handler.setPassengerId(DragonRidingHandler.NO_PASSENGER);
             PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
                     new SyncDragonPassengerID(player.getId(), DragonRidingHandler.NO_PASSENGER));
+        }
+        if (player.getPassengers().size() != previousPassengerCount) {
             player.connection.send(new ClientboundSetPassengersPacket(player));
         }
+        return player.getVehicle() == null && !player.isVehicle();
     }
 
     private static void stopOldCast(ServerPlayer player, MagicData magic, @Nullable DragonAbilityInstance trigger) {
@@ -333,13 +363,14 @@ public record BeHumanEffect(
                                              ResourceKey<DragonAbility> triggeringAbility, int triggerCooldown) {
         for (var entry : oldAbilities.entrySet()) {
             DragonAbilityInstance instance = magic.getAbility(entry.getKey());
-            if (instance != null) {
-                // 非当前物种不计时，必须同步 0，避免切回时复活旧冷却。
+            if (instance != null && instance.level() >= DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS) {
+                // 非当前物种不计时，必须同步 0，避免切回时复活旧冷却；0 级未解锁技能跳过查表冷却上限计算。
                 instance.setCooldown(entry.getValue().cooldown());
             }
         }
         DragonAbilityInstance trigger = magic.getAbility(triggeringAbility);
-        if (trigger != null && triggerCooldown > DragonAbilityInstance.NO_COOLDOWN) {
+        if (trigger != null && triggerCooldown > DragonAbilityInstance.NO_COOLDOWN
+                && trigger.level() >= DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS) {
             trigger.setCooldown(triggerCooldown);
         }
     }

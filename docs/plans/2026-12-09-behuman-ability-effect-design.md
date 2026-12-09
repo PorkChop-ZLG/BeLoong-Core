@@ -2,7 +2,7 @@
 
 > **文档性质：** `BeLoong-Core` 新增 Dragon Survival（下称 DS）能力实体效果 `beloong:behuman` 的权威设计文档。  
 > **目标：** 用模组侧数据驱动技能效果取代整合包侧过时且依赖硬编码 `stage` / `mcfunction` 的化形实现。  
-> **状态：** 已实施并实机验收（含整合包 `behuman` / `be_tundra_human` 迁移与复查加固）；现行细节见 §六–§七，运行和整合包验收见实施计划。  
+> **状态：** 已实施并实机验收（含终审复查第 1–5 项修复）；现行细节见 §六–§八，运行和整合包验收见实施计划。  
 > **源码基线：** DS **2.0.78**（`D:\Minecraft\开源模组参考文件\DragonSurvival`）、`BeLoong-Core` `1.1.2`（`master`）。
 
 ---
@@ -186,3 +186,13 @@
 - **目标成长未初始化兜底**：`BeHumanEffect#apply` 在同步成长前校验 `oldDesiredGrowth == DragonStateHandler.NO_GROWTH`，此时改传 `oldGrowth`，避免 `setDesiredGrowth` 的 `clampGrowth` 将 `-1` 夹成阶段下限 `10.0` 导致后续成长插值回拉。
 - **`transform` Codec 加载期校验**：在 `BeHumanEffect.CODEC` 中校验 `transform` 非空、单条映射非自环（`dragon_species != human_species`）且无重复物种，配置错误会在数据包加载阶段显式报错而非运行时静默失效。
 - **整合包实机与日志复核**：作者已在整合包侧完成全部化形功能实机测试，功能表现正常；核对整合包 `latest.log` / `debug.log` 未发现 `BeHumanEffect`、`MorphBodies` 或技能数据包异常（仅见整合包 `aether_body_human` 因未设 `rideable: false` 且 `qinglong.geo.json` 缺少 `MountingBone` 产生的既有 DS 渲染警告性报错）。
+
+## 八、2026-12-09 修订（rev 3）：终审缺陷修复（第 1–5 项）
+
+依据 `docs/reviews/2026-12-09-behuman-ability-effect-final-review.md` 与用户裁定，在 `BeHumanEffect.java` 落地以下 5 项修复（第 6 项 `animations.end` 观察者截断与第 7 项粒子逐包发包不改代码）：
+
+- **关闭成长同步首次切种兜底**：`sync_growth = false` 且 `setSpecies` 后目标成长仍为 `NO_GROWTH`（或 `!handler.isDragon()`）时，以 `targetSpecies.value().getStartingGrowth(...)` 初始化当前值与目标值，防止 `dragonStage` 置空丢失龙身份；已有目标物种存档时继续沿用目标存档成长。
+- **0 级未解锁技能冷却守卫**：`synchronizeCooldowns` 仅对 `level >= DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS` 的技能写冷却，触发冷却计算亦增加同守卫，避免 `minecraft:lookup` 冷却表以索引 `-1` 越界中断服务端 tick。
+- **自动禁用状态补发**：发完 `SyncMagicData` 后遍历目标物种技能，对 `instance.isDisabled(false)` 为真的实例补发 `SyncDisableAbility(..., true, false)`，防止客户端丢失已有自动禁用状态。
+- **下骑取消检查**：`dismount` 按实际解除结果清理对应 `passengerId` 并返回是否已脱离所有骑乘/背负关系；若下骑事件被取消导致仍存在载具或乘客，记录告警并中止本次化形。
+- **空成长阶段前置拦截**：在修改任何玩家状态前校验 `targetSpecies.value().getStages(player.registryAccess()).size() == 0`，提前告警返回以避免 DS `DragonStage.get` NPE。
