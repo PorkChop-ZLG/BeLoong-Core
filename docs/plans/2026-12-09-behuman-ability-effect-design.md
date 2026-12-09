@@ -2,7 +2,7 @@
 
 > **文档性质：** `BeLoong-Core` 新增 Dragon Survival（下称 DS）能力实体效果 `beloong:behuman` 的权威设计文档。  
 > **目标：** 用模组侧数据驱动技能效果取代整合包侧过时且依赖硬编码 `stage` / `mcfunction` 的化形实现。  
-> **状态：** 模组侧已实施、全量构建通过；现行细节见 §六，运行和整合包验收见实施计划。  
+> **状态：** 已实施并实机验收（含整合包 `behuman` / `be_tundra_human` 迁移与复查加固）；现行细节见 §六–§七，运行和整合包验收见实施计划。  
 > **源码基线：** DS **2.0.78**（`D:\Minecraft\开源模组参考文件\DragonSurvival`）、`BeLoong-Core` `1.1.2`（`master`）。
 
 ---
@@ -180,3 +180,9 @@
 - 快捷栏先对调已在栏内的技能，再补源栏中缺席的技能。满栏时优先保留有效源槽位，挪出的技能仍可在技能列表中找到。
 - 目标成长属性刷新后再恢复魔力，由 DS 公开方法钳制到目标上限。关闭魔力同步时沿用 DS 的重置规则，仍受保留魔力下限约束。
 - 额外技能增补按源物种已持有、目标物种缺失的集合计算，与实施计划 Task 4 一致。
+
+## 七、2026-12-09 修订（rev 2）：复查加固与实机验收
+
+- **目标成长未初始化兜底**：`BeHumanEffect#apply` 在同步成长前校验 `oldDesiredGrowth == DragonStateHandler.NO_GROWTH`，此时改传 `oldGrowth`，避免 `setDesiredGrowth` 的 `clampGrowth` 将 `-1` 夹成阶段下限 `10.0` 导致后续成长插值回拉。
+- **`transform` Codec 加载期校验**：在 `BeHumanEffect.CODEC` 中校验 `transform` 非空、单条映射非自环（`dragon_species != human_species`）且无重复物种，配置错误会在数据包加载阶段显式报错而非运行时静默失效。
+- **整合包实机与日志复核**：作者已在整合包侧完成全部化形功能实机测试，功能表现正常；核对整合包 `latest.log` / `debug.log` 未发现 `BeHumanEffect`、`MorphBodies` 或技能数据包异常（仅见整合包 `aether_body_human` 因未设 `rideable: false` 且 `qinglong.geo.json` 缺少 `MountingBone` 产生的既有 DS 渲染警告性报错）。

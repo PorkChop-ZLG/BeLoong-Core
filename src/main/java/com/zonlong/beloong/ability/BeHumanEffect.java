@@ -20,6 +20,7 @@ import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.Upgr
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.body.DragonBody;
 import by.dragonsurvivalteam.dragonsurvival.server.handlers.DragonRidingHandler;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.zonlong.beloong.BeLoongCore;
@@ -38,7 +39,9 @@ import javax.annotation.Nullable;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 /** 在数据包配对的两种龙物种之间切换。 */
 public record BeHumanEffect(
@@ -57,7 +60,8 @@ public record BeHumanEffect(
             Codec.BOOL.optionalFieldOf("sync_extra_abilities", true).forGetter(BeHumanEffect::syncExtraAbilities),
             Codec.BOOL.optionalFieldOf("sync_hotbar", true).forGetter(BeHumanEffect::syncHotbar),
             Codec.BOOL.optionalFieldOf("dismount", true).forGetter(BeHumanEffect::dismount),
-            TransformEntry.CODEC.listOf().fieldOf("transform").forGetter(BeHumanEffect::transform)
+            TransformEntry.CODEC.listOf().validate(BeHumanEffect::validateTransform)
+                    .fieldOf("transform").forGetter(BeHumanEffect::transform)
     ).apply(instance, BeHumanEffect::new));
 
     public record TransformEntry(
@@ -129,7 +133,7 @@ public record BeHumanEffect(
         handler.setBody(player, targetBody);
         handler.setSpecies(player, targetSpecies);
         if (syncGrowth && oldGrowth != DragonStateHandler.NO_GROWTH) {
-            handler.setDesiredGrowth(player, oldDesiredGrowth);
+            handler.setDesiredGrowth(player, oldDesiredGrowth == DragonStateHandler.NO_GROWTH ? oldGrowth : oldDesiredGrowth);
             handler.setGrowth(player, oldGrowth, true);
             handler.isGrowthStopped = wasGrowthStopped;
             handler.isGrowing = wasGrowing;
@@ -153,6 +157,25 @@ public record BeHumanEffect(
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(
                 player, new SyncComplete(player.getId(), handler.serializeNBT(player.registryAccess())));
         PacketDistributor.sendToPlayer(player, new SyncMagicData(magic.serializeNBT(player.registryAccess())));
+    }
+
+    private static DataResult<List<TransformEntry>> validateTransform(List<TransformEntry> entries) {
+        if (entries.isEmpty()) {
+            return DataResult.error(() -> "transform must not be empty");
+        }
+        Set<ResourceKey<DragonSpecies>> seen = new HashSet<>();
+        for (TransformEntry entry : entries) {
+            if (entry.dragonSpecies().equals(entry.humanSpecies())) {
+                return DataResult.error(() -> "transform entry maps species to itself: " + entry.dragonSpecies().location());
+            }
+            if (!seen.add(entry.dragonSpecies())) {
+                return DataResult.error(() -> "duplicate species in transform: " + entry.dragonSpecies().location());
+            }
+            if (!seen.add(entry.humanSpecies())) {
+                return DataResult.error(() -> "duplicate species in transform: " + entry.humanSpecies().location());
+            }
+        }
+        return DataResult.success(entries);
     }
 
     private @Nullable Destination findDestination(ResourceKey<DragonSpecies> species) {

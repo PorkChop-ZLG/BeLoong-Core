@@ -390,4 +390,5 @@ T1 (MorphBodies 附件) ──┐
 - Task 5 全量构建于 21:19:51（UTC+08:00）启动。`.\gradlew.bat build --rerun-tasks --no-build-cache` 退出码 0，编译告警 0，`test` 为 `NO-SOURCE`。用 `ZipFile` 和 `javap` 核对 JAR 类签名与 `behuman` 注册。
 - 开发客户端于 21:24:27 进入一次性验证世界。两份迁移 JSON 在技能命令的补全中均可见，确认 Codec 和注册表加载。运行日志还包含其他模组的资源告警。
 - Task 6 已完成整合包文件迁移。安装 JAR 的 SHA-256 与构建产物一致，两份技能保留引导动画、结束音效和女巫粒子。7 个旧函数已从生效目录移入 `D:\BeLoong\behuman-migration-backup-20261209\retired-functions`，旧 JAR 与 JSON 同目录备份，生效目录的文本检索没有旧函数引用。
-- 整合包实机验收尚未完成。开发环境已验证启动和解码，尚未取得以太龙和苔原龙实际施法、双向切换或多人骑乘结果。
+- 作者已完成整合包侧全部化形功能实机验收并复核日志，表现正常，未见 `beloong:behuman` 相关错误。
+- 复查后已补充 `BeHumanEffect` 的 `NO_GROWTH` 目标成长兜底与 `transform` Codec 校验，同步更新双侧设计文档并清理临时迁移备份目录；新 JAR 已重新全量构建并部署至整合包 `mods/`。
