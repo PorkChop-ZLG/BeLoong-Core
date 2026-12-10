@@ -18,6 +18,7 @@ import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -39,6 +40,11 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3f;
 
@@ -47,6 +53,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 忘忧露 —— 供龙族无损更新当前物种技能列表的饮品。
@@ -54,9 +61,11 @@ import java.util.Set;
  * 刻意不挂载 {@code FoodProperties}，以绕过 Dragon Survival 的龙类饮食拦截与中毒惩罚，
  * 使人类与任意龙物种在满饱食度下均可饮用；人类饮用后无效果，仅消耗并返还空玻璃瓶。
  */
+@EventBusSubscriber(modid = BeLoongCore.MODID)
 public class WorryFreeDewItem extends Item {
 
     private static final int DRINK_DURATION_TICKS = 32;
+    private static final Set<UUID> PENDING_MAGIC_SYNCS = new HashSet<>();
     /** 淡青碧翠仙露粒子色（#6BE8D6）。 */
     private static final DustParticleOptions DEW_DUST =
             new DustParticleOptions(new Vector3f(0.42F, 0.91F, 0.84F), 0.9F);
@@ -145,6 +154,7 @@ public class WorryFreeDewItem extends Item {
         }
 
         MagicData magic = MagicData.getData(player);
+        CompoundTag previousMagicData = magic.serializeNBT(player.registryAccess());
         if (magic.getAbilities().isEmpty()) {
             magic.setCurrentSpecies(player, species.getKey());
         }
@@ -197,14 +207,48 @@ public class WorryFreeDewItem extends Item {
         }
 
         magic.validateHotbar();
-        PacketDistributor.sendToPlayer(player, new SyncMagicData(magic.serializeNBT(player.registryAccess())));
+        CompoundTag updatedMagicData = magic.serializeNBT(player.registryAccess());
+        if (!previousMagicData.equals(updatedMagicData)) {
+            UUID playerId = player.getUUID();
+            if (magic.isCasting()) {
+                PENDING_MAGIC_SYNCS.add(playerId);
+            } else {
+                PENDING_MAGIC_SYNCS.remove(playerId);
+                syncMagicData(player, magic, updatedMagicData);
+            }
+        }
+
+        playFeedback(player, addedCount, updatedCount);
+    }
+
+    // 等 DS 的施法刻结束再序列化，让最终数据包含施法收尾写入的冷却。
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void flushPendingMagicSync(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !PENDING_MAGIC_SYNCS.contains(player.getUUID())) {
+            return;
+        }
+
+        MagicData magic = MagicData.getData(player);
+        if (!magic.isCasting()) {
+            PENDING_MAGIC_SYNCS.remove(player.getUUID());
+            syncMagicData(player, magic, magic.serializeNBT(player.registryAccess()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void clearPendingMagicSync(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            PENDING_MAGIC_SYNCS.remove(player.getUUID());
+        }
+    }
+
+    private static void syncMagicData(ServerPlayer player, MagicData magic, CompoundTag data) {
+        PacketDistributor.sendToPlayer(player, new SyncMagicData(data));
         for (DragonAbilityInstance instance : magic.getAbilities().values()) {
             if (instance.isDisabled(false)) {
                 PacketDistributor.sendToPlayer(player, new SyncDisableAbility(instance.key(), true, false));
             }
         }
-
-        playFeedback(player, addedCount, updatedCount);
     }
 
     private static void playFeedback(ServerPlayer player, int addedCount, int updatedCount) {
