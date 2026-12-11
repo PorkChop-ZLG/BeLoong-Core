@@ -12,11 +12,13 @@ import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -104,6 +106,10 @@ public abstract class ClientFlightHandlerMixin {
      */
     private static final AttributeModifier beloong$ZERO_GRAVITY =
             new AttributeModifier(beloong$ZERO_GRAVITY_ID, -1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+
+    /** 上一个未暂停的 tick 中，由本 Mixin 在空中置零重力的本地玩家。 */
+    @Unique
+    private static LocalPlayer beloong$airZeroGravityPlayer;
 
     /**
      * 滑翔时速度方向向视线插值的系数。<b>本系数只管方向</b>；速度大小由"重力等效下压"与
@@ -323,9 +329,17 @@ public abstract class ClientFlightHandlerMixin {
      */
     @Inject(method = "flightControl", at = @At("HEAD"), remap = false)
     private static void beloong$glideGravityGate(CallbackInfo ci) {
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
         if (player == null) {
+            beloong$airZeroGravityPlayer = null;
             return;
+        }
+
+        boolean paused = minecraft.isPaused();
+        boolean hadAirZeroGravity = beloong$airZeroGravityPlayer == player;
+        if (!paused || !hadAirZeroGravity) {
+            beloong$airZeroGravityPlayer = null;
         }
 
         // 先摘除（幂等）再读：修饰符会跨 tick 存活，直接读的话滑翔中永远读到 0，
@@ -333,10 +347,41 @@ public abstract class ClientFlightHandlerMixin {
         beloong$setZeroGravity(player, false);
         beloong$gravityBaseline = player.getAttributeValue(Attributes.GRAVITY);
 
-        // 门 = "是龙"（与 ClientFlightHandler:343 同源）且 isGliding
-        if (DragonStateProvider.isDragon(player) && ServerFlightHandler.isGliding(player)) {
-            beloong$setZeroGravity(player, true);
+        if (!DragonStateProvider.isDragon(player)) {
+            return;
         }
+        if (hadAirZeroGravity && !paused) {
+            beloong$restoreLandingVelocity(player);
+        }
+        if (ServerFlightHandler.isGliding(player)) {
+            beloong$setZeroGravity(player, true);
+            if (!paused && !player.isInFluidType()) {
+                beloong$airZeroGravityPlayer = player;
+            }
+        }
+    }
+
+    @Unique
+    private static void beloong$restoreLandingVelocity(LocalPlayer player) {
+        if (!player.onGround() || !player.verticalCollisionBelow
+                || player.isPassenger() || player.isInLiquid() || player.isInFluidType()
+                || player.getAbilities().flying || player.isFallFlying() || player.hasEffect(MobEffects.LEVITATION)) {
+            return;
+        }
+
+        Vec3 delta = player.getDeltaMovement();
+        double gravity = player.getGravity();
+        if (delta.y != 0.0 || gravity <= 0.0) {
+            return;
+        }
+
+        // 触地把 dy 清零时，上一 tick 的零重力让 travel 未能留下负速度。
+        // 补回这一次向下移动，让原版碰撞重新确认脚下是否有支撑。
+        if (player.hasEffect(MobEffects.SLOW_FALLING)) {
+            gravity = Math.min(gravity, 0.01);
+        }
+        double verticalSpeed = player.shouldDiscardFriction() ? gravity : gravity * 0.98F;
+        player.setDeltaMovement(delta.x, -Math.max(verticalSpeed, LivingEntity.MIN_MOVEMENT_DISTANCE), delta.z);
     }
 
     /**
@@ -429,6 +474,9 @@ public abstract class ClientFlightHandlerMixin {
             player.setDeltaMovement(delta.x, 0, delta.z);
 
             beloong$setZeroGravity(player, true);
+            if (flying && !player.isInFluidType()) {
+                beloong$airZeroGravityPlayer = player;
+            }
             return;
         }
 
