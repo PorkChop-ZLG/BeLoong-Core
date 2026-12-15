@@ -5,6 +5,7 @@
   "client": [
     "dragonsurvival.AbilityButtonMixin",
     "dragonsurvival.AbilityAndPenaltyTooltipRendererMixin",
+    "dragonsurvival.ClientDragonRendererMixin",
     "dragonsurvival.ClientFlightHandlerMixin",
     "dragonsurvival.CompatDisplayNeckMixin",
     "fdbosses.BossClientEventsMixin",
