@@ -7,6 +7,8 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.util.FormattedCharSequence;
+import java.util.List;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
@@ -17,6 +19,9 @@ public class NpcDialogueOptionButton extends AbstractWidget {
     private final String kind;
     private final boolean read;
     private float hover;
+    private List<FormattedCharSequence> rows;
+
+    void rows(List<FormattedCharSequence> rows) { this.rows = rows; }
 
     NpcDialogueOptionButton(int x, int y, int width, int height, Component label,
                             String kind, boolean read, Runnable onPress) {
@@ -38,7 +43,7 @@ public class NpcDialogueOptionButton extends AbstractWidget {
         band(g,x,y,getWidth(),getHeight(),hover,1);
         int ink = read && hover < .5f ? 0xffa8a9ad : 0xfffdfbf3;
         icon(g,x+12,y+getHeight()/2,kind,kind.equals("story") ? 0xffffd777 : ink);
-        var lines = font.split(getMessage(),getWidth()-34);
+        var lines = rows == null ? font.split(getMessage(),getWidth()-34) : rows;
         int row = y+(getHeight()-lines.size()*11)/2+2;
         for (var line : lines) {
             g.drawString(font,line,x+24,row,ink,true);
@@ -47,13 +52,13 @@ public class NpcDialogueOptionButton extends AbstractWidget {
     }
 
     static void band(GuiGraphics g,int x,int y,int w,int h,float hover,float alpha) {
-        int radius = h/2;
+        int radius = Math.min(12,h/2);
         int color = FastColor.ARGB32.lerp(hover,0xc01b202a,0xe3b9863a);
         int rgb = color & 0xffffff;
         int opacity = (int)((color >>> 24)*alpha);
         int solid = Math.max(radius+1,w*3/4);
         for (int row=0; row<h; row++) {
-            double dy = row+.5-h*.5;
+            double dy = Math.max(0,Math.abs(row+.5-h*.5)-(h*.5-radius));
             int inset = radius - (int)Math.round(Math.sqrt(Math.max(0,radius*radius-dy*dy)));
             g.fill(x+inset,y+row,x+solid,y+row+1,(opacity<<24)|rgb);
             if (hover > 0) {

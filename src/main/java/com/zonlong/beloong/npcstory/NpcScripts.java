@@ -6,26 +6,67 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.cg.CgRegistry;
-import com.zonlong.beloong.route.NpcRouteLoader;
+import com.zonlong.beloong.route.NpcRoute;
+import net.minecraft.server.ServerAdvancementManager;
+import net.minecraft.resources.FileToIdConverter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.IOException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.EntityType;
 
 import java.util.*;
 
 /** 剧本和角色放在同一次重载中。全部引用通过后才替换，避免混用新旧幕。 */
-public final class NpcScripts extends SimpleJsonResourceReloadListener {
+public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.Batch> {
     private static final Gson GSON = new Gson();
-    public static final NpcScripts INSTANCE = new NpcScripts();
-    static Map<String, Line> lines = Map.of();
-    static Map<EntityType<?>, List<Role>> roles = Map.of();
-    static double radius;
+    private record Snapshot(Map<ResourceLocation, NpcRoute> routes, Map<String, Line> lines,
+                            Map<EntityType<?>, List<Role>> roles, double radius) {}
+    private static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), 0);
+    private static volatile Snapshot current = EMPTY;
+    static Map<String, Line> lines() { return current.lines; }
+    static Map<EntityType<?>, List<Role>> roles() { return current.roles; }
+    static double radius() { return current.radius; }
+    public static Map<ResourceLocation, NpcRoute> routes() { return current.routes; }
+    static boolean available() { return current != EMPTY; }
+    static void clear() { current = EMPTY; }
 
-    private NpcScripts() {
-        super(GSON, "beloong/npc_script");
+    private final ServerAdvancementManager advancements;
+    private final Map<ResourceLocation, NpcRoute> candidate = new TreeMap<>();
+
+    public NpcScripts(ServerAdvancementManager advancements) {
+        this.advancements = advancements;
+    }
+
+    record Batch(Map<ResourceLocation, JsonElement> scripts, Map<ResourceLocation, JsonElement> routes,
+                 List<String> errors) {}
+
+    @Override
+    protected Batch prepare(ResourceManager resources, ProfilerFiller profiler) {
+        List<String> errors = new ArrayList<>();
+        return new Batch(scan(resources, "beloong/npc_script", errors),
+                scan(resources, "beloong/npc_route", errors), errors);
+    }
+
+    // 原版 scanDirectory 遇到语法错误会跳过文件，不能据此判断整批是否完整。
+    private static Map<ResourceLocation, JsonElement> scan(ResourceManager manager, String path, List<String> errors) {
+        var converter = FileToIdConverter.json(path);
+        Map<ResourceLocation, JsonElement> files = new TreeMap<>();
+        converter.listMatchingResources(manager).forEach((file, resource) -> {
+            try (var reader = new JsonReader(resource.openAsReader())) {
+                JsonElement json = GSON.getAdapter(JsonElement.class).read(reader);
+                require(reader.peek() == JsonToken.END_DOCUMENT, "Trailing data");
+                require(json != null && json.isJsonObject(), "Expected JSON object");
+                files.put(converter.fileToId(file), json);
+            } catch (IOException | RuntimeException e) {
+                errors.add(file + ": " + e);
+            }
+        });
+        return files;
     }
 
     static final class Book {
@@ -46,6 +87,7 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
     static final class Stage {
         String id, result, history, event, route, mirror;
         boolean arrival;
+        int[] waystone;
         Boolean dragon;
         double[] area;
         List<Action> enter = List.of(), finish = List.of();
@@ -139,7 +181,7 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
         if (!valid) throw new IllegalArgumentException(message);
     }
 
-    private static void actions(List<Action> list) {
+    private void actions(List<Action> list) {
         for (Action a : list) {
             if (a.actor != null) type(a.actor);
             switch (a.type) {
@@ -149,21 +191,22 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
                 case "effect" -> require(BuiltInRegistries.MOB_EFFECT.containsKey(id(a.value)) &&
                         a.duration > 0 && a.amplifier >= 0, "Invalid effect");
                 case "cg" -> require(CgRegistry.byName(a.value).isPresent(), "Unknown CG " + a.value);
-                case "sound", "chatbox" -> id(a.value);
+                case "sound" -> require(BuiltInRegistries.SOUND_EVENT.containsKey(id(a.value)), "Unknown sound " + a.value);
+                case "chatbox" -> id(a.value);
                 case "read", "command", "shop", "emote" -> require(!a.value.isBlank(), "Missing action value");
                 default -> throw new IllegalArgumentException("Unknown action " + a.type);
             }
         }
     }
 
-    private static void route(String name) {
-        require(NpcRouteLoader.INSTANCE.get(id(name)) != null, "Unknown route " + name);
+    private void route(String name) {
+        require(candidate.containsKey(id(name)), "Unknown route " + name);
     }
 
-    private static void validate(String name, Line line, Map<String, Line> stories) {
+    private void validate(String name, Line line, Map<String, Line> stories) {
         id(name);
         if (line.actor != null) type(line.actor);
-        if (line.start != null) id(line.start);
+        if (line.start != null) advancement(line.start, false);
         if (line.dimension != null) id(line.dimension);
         Set<String> seen = new HashSet<>();
         for (String next = name; next != null; next = stories.get(next).after) {
@@ -179,12 +222,16 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
                 require(line.dimension != null && s.area.length == 6, "Area needs dimension and six coordinates");
                 for (int i = 0; i < 3; i++) require(s.area[i] <= s.area[i+3], "Inverted bounds");
             }
-            if (s.history != null) id(s.history);
-            if (s.event != null) id(s.event);
-            if (s.mirror != null) id(s.mirror);
+            if (s.history != null) advancement(s.history, false);
+            if (s.event != null) advancement(s.event, true);
+            if (s.mirror != null) advancement(s.mirror, false);
+            require(s.waystone == null || s.waystone.length == 3 && s.event != null && line.dimension != null,
+                    "Waystone requires base xyz, dimension and a use event");
             if (s.route != null) {
                 require(line.actor != null, "Route requires actor");
                 route(s.route);
+                require(line.dimension == null || candidate.get(id(s.route)).dimension().equals(id(line.dimension)),
+                        "Wrong route dimension " + s.route);
             }
             require(!s.arrival || s.route != null, "Arrival requires route");
             for (Hint h : s.hints) {
@@ -195,12 +242,38 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
             actions(s.enter);
             actions(s.finish);
         }
-        if (line.prologue) require("beloong:mo".equals(line.actor) && "beloong:npc/root".equals(line.start) &&
-                seen.containsAll(List.of("meet","stone","teach","walk_throne","audience","ask","walk_pool","pool","transform","farewell")),
-                "Invalid prologue migration targets");
+        if (line.prologue) require("beloong:mo".equals(line.actor) && "beloong:npc/root".equals(line.start),
+                "Invalid prologue actor or start");
     }
 
-    private static void validate(Role role, Map<String, Line> stories) {
+    private void advancement(String name, boolean hidden) {
+        var holder = advancements.get(id(name));
+        require(holder != null, "Unknown advancement " + name);
+        require(!hidden || holder.value().display().isEmpty(), "Expected hidden event " + name);
+    }
+
+    // 只检查静态路径。运行时物品、形态等条件由玩家达成，不能在重载时假定为真或假。
+    private static boolean reachable(Role role, String story, Stage stage) {
+        if (!role.key && role.right.equals("off")) return false;
+        var todo = new ArrayDeque<String>();
+        Set<String> seen = new HashSet<>();
+        todo.add(role.root);
+        while (!todo.isEmpty()) {
+            String node = todo.removeFirst();
+            if (!seen.add(node)) continue;
+            for (Choice c : role.nodes.get(node).choices) {
+                if (story.equals(c.story) && !stage.id.equals(c.stage)) continue;
+                if (c.result != null && story.equals(c.story)) {
+                    if (stage.result.equals(c.result)) return true;
+                    continue;
+                }
+                if (c.next != null && !c.next.equals("$back")) todo.add(c.next);
+            }
+        }
+        return false;
+    }
+
+    private void validate(Role role, Map<String, Line> stories) {
         require(role.range >= 1 && role.range <= 12 && role.nodes.containsKey(role.root), "Invalid role " + role.entity);
         require(Set.of("off","any","empty_hand").contains(role.right), "Invalid right click policy");
         for (Node node : role.nodes.values()) {
@@ -218,7 +291,7 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
                 if (c.when != null) {
                     Condition w = c.when;
                     if (w.stalled != null) require(c.story != null,"Missing guide story");
-                    if (w.advancement != null) id(w.advancement);
+                    if (w.advancement != null) advancement(w.advancement, false);
                     if (w.item != null) require(BuiltInRegistries.ITEM.containsKey(id(w.item)), "Unknown item");
                     if (w.completed != null) require(stories.containsKey(w.completed), "Unknown prerequisite");
                 }
@@ -228,12 +301,20 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
     }
 
     @Override
-    protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager resources, ProfilerFiller profiler) {
+    protected void apply(Batch batch, ResourceManager resources, ProfilerFiller profiler) {
         Map<String, Line> stories = new LinkedHashMap<>();
         List<Role> all = new ArrayList<>();
         Map<EntityType<?>, List<Role>> index = new HashMap<>();
         try {
-            for (var entry : new TreeMap<>(files).entrySet()) {
+            require(batch.errors.isEmpty(), String.join(", ", batch.errors));
+            candidate.clear();
+            for (var entry : batch.routes.entrySet()) {
+                var route = NpcRoute.CODEC.parse(JsonOps.INSTANCE, entry.getValue()).getOrThrow(
+                        error -> new IllegalArgumentException(entry.getKey() + ": " + error));
+                require(!route.waypoints().isEmpty(), "Empty route " + entry.getKey());
+                candidate.put(entry.getKey(), route);
+            }
+            for (var entry : batch.scripts.entrySet()) {
                 Book book = CODEC.parse(JsonOps.INSTANCE, entry.getValue()).getOrThrow(
                         error -> new IllegalArgumentException(entry.getKey() + ": " + error));
                 book.stories.forEach((name, line) -> require(stories.put(name, line) == null, "Duplicate " + name));
@@ -241,29 +322,29 @@ public final class NpcScripts extends SimpleJsonResourceReloadListener {
             }
             stories.forEach((name,line) -> validate(name, line, stories));
             require(stories.values().stream().filter(l -> l.prologue).count() <= 1, "Duplicate prologue");
-            Set<String> events = new HashSet<>();
-            for (Line line : stories.values()) for (Stage stage : line.stages) {
-                if (stage.event != null) require(events.add(stage.event), "Shared event " + stage.event);
-                if (stage.result != null) require(all.stream().flatMap(r -> r.nodes.values().stream())
-                        .flatMap(n -> n.choices.stream()).anyMatch(c -> c.story != null && stories.get(c.story) == line
-                                && stage.id.equals(c.stage) && stage.result.equals(c.result)),
-                        "Unreachable outcome " + stage.id + "/" + stage.result);
-            }
             for (Role role : all) {
                 validate(role, stories);
                 var variants = index.computeIfAbsent(type(role.entity), ignored -> new ArrayList<>());
                 require(variants.stream().noneMatch(v -> Objects.equals(v.tag, role.tag)), "Duplicate role " + role.entity);
                 variants.add(role);
             }
-            index.values().forEach(v -> v.sort(Comparator.comparing(r -> r.tag == null)));
+            index.replaceAll((key, variants) -> variants.stream()
+                    .sorted(Comparator.comparing(r -> r.tag == null)).toList());
+            Set<String> events = new HashSet<>();
+            stories.forEach((name, line) -> {
+                for (Stage stage : line.stages) {
+                    if (stage.event != null) require(events.add(stage.event), "Shared event " + stage.event);
+                    if (stage.result != null) require(all.stream().anyMatch(role -> reachable(role, name, stage)),
+                            "Unreachable outcome " + name + "/" + stage.id + "/" + stage.result);
+                }
+            });
         } catch (RuntimeException e) {
             BeLoongCore.LOGGER.error("[BeLoong] NPC scripts: rejected reload, keeping previous definitions", e);
             return;
         }
-        lines = Collections.unmodifiableMap(stories);
-        roles = Map.copyOf(index);
-        radius = all.stream().mapToDouble(r -> r.range).max().orElse(0);
-
-        BeLoongCore.LOGGER.info("[BeLoong] NPC scripts: loaded {} stories and {} roles", stories.size(), all.size());
+        current = new Snapshot(Map.copyOf(candidate), Collections.unmodifiableMap(stories),
+                Map.copyOf(index), all.stream().mapToDouble(r -> r.range).max().orElse(0));
+        BeLoongCore.LOGGER.info("[BeLoong] NPC scripts: loaded {} stories, {} roles and {} routes",
+                stories.size(), all.size(), candidate.size());
     }
 }

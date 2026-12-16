@@ -681,6 +681,8 @@ public class NpcStoryHandler {
             return;
         }
         long now = player.serverLevel().getGameTime();
+        // 到期后仅允许巡检结算，不能被迟到的进度事件续期。
+        if (target.hasExpired(now)) return;
         long before = target.expireAt();
         target.setLease(now, story.expiryAt(now));
         BeLoongCore.LOGGER.info(

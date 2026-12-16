@@ -160,7 +160,7 @@ public final class NpcPrologueHandler {
     }
 
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
-        return Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
+        return NpcScripts.available() && Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
                 && !anchor.isPrivate() && anchor.level() == player.level() && isInStoryDimension(player, story)
                 && !OPENINGS.containsKey(player.getUUID())
                 && PendingStoryRevoke.isWaiting(player, anchor.getType())
@@ -270,7 +270,7 @@ public final class NpcPrologueHandler {
     private static void checkAutomaticOpening(ServerPlayer player) {
         UUID uuid = player.getUUID();
         NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
-        if (story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
+        if (!NpcScripts.available() || story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
             INPUT_BASELINES.remove(uuid);
             return;
         }

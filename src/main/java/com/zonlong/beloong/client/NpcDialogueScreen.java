@@ -11,6 +11,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -102,8 +103,13 @@ public class NpcDialogueScreen extends Screen {
     /** 选择回复与关闭都回传本次会话编号。 */
     private final int openId;
     private boolean replySubmitted;
-    /** 选项溢出屏幕时的滚动窗口起点（可见回复下标）。 */
-    private int optionScroll, optionEnd;
+    private record OptionPart(NpcDialogueOpenPayload.VisibleReply reply, Component label,
+                              List<FormattedCharSequence> rows) {
+        int height() { return Math.max(20,rows.size()*11+9); }
+    }
+    private int optionPage, optionPages;
+    private int firstLine, nextLine;
+    private List<String> wrapped = List.of();
     private int waitTicks, historyOffset;
     private boolean auto, historyOpen, pending;
     private final List<String> history = new ArrayList<>();
@@ -149,7 +155,8 @@ public class NpcDialogueScreen extends Screen {
             if (minecraft.screen instanceof NpcDialogueScreen old && old.openId == payload.openId()) old.onClose();
             return;
         }
-        NpcInteraction.closeVoice();
+        GuideOverlay.suspend();
+        if (payload.openId() < 0) NpcInteraction.dialogueOpened();
         Entity speaker = minecraft.level == null ? null : minecraft.level.getEntity(payload.entityId());
 
         // 显式写出 <Component>：translatable 返回 MutableComponent，与 getDisplayName /
@@ -172,12 +179,36 @@ public class NpcDialogueScreen extends Screen {
 
     @Override
     protected void init() {
-        if (this.state == State.SHOWING_OPTIONS) {
-            this.lines = wrap(Component.translatable(pages.get(pageIndex).text()).getString(),(int)(this.width * TEXT_MAX_WIDTH));
-            this.revealed = lines.stream().mapToInt(NpcDialogueScreen::countVisible).sum();
-            // 窗口尺寸变化会清空子控件：这时必须重建选项，否则会卡在"选项态但没有按钮"。
+        boolean choosing = state == State.SHOWING_OPTIONS;
+        loadPage();
+        if (choosing) {
+            firstLine = Math.max(0,wrapped.size()-bodyRows());
+            layoutBody();
+            revealed = visibleTotal;
             showOptions();
+        }
+    }
+
+    private int bodyRows() {
+        return Math.max(1,(height/3-18)/(font.lineHeight+LINE_GAP));
+    }
+
+    private void layoutBody() {
+        firstLine = Math.clamp(firstLine,0,Math.max(0,wrapped.size()-1));
+        nextLine = Math.min(wrapped.size(),firstLine+bodyRows());
+        lines = wrapped.subList(firstLine,nextLine);
+        visibleTotal = lines.stream().mapToInt(NpcDialogueScreen::countVisible).sum();
+        revealed = 0;
+        state = State.TYPING;
+    }
+
+    private void nextPage() {
+        if (nextLine < wrapped.size()) {
+            firstLine = nextLine;
+            layoutBody();
         } else {
+            firstLine = 0;
+            pageIndex++;
             loadPage();
         }
     }
@@ -190,10 +221,8 @@ public class NpcDialogueScreen extends Screen {
             history.add(speakerName.getString() + "  §r" + raw);
             loggedPage = pageIndex;
         }
-        this.lines = wrap(raw, (int) (this.width * TEXT_MAX_WIDTH));
-        this.visibleTotal = this.lines.stream().mapToInt(NpcDialogueScreen::countVisible).sum();
-        this.revealed = 0;
-        this.state = State.TYPING;
+        wrapped = wrap(raw,(int)(width*TEXT_MAX_WIDTH));
+        layoutBody();
     }
 
     @Override
@@ -205,8 +234,7 @@ public class NpcDialogueScreen extends Screen {
         }
         if (historyOpen) return;
         if (state == State.WAIT_CLICK && auto && ++waitTicks >= Math.max(36,visibleTotal)) {
-            pageIndex++;
-            loadPage();
+            nextPage();
         }
 
         if (this.state == State.TYPING) {
@@ -248,8 +276,7 @@ public class NpcDialogueScreen extends Screen {
             }
             case WAIT_CLICK -> {
                 // 只有中间页会进入这里（最后一页在 advanceOrFinish 里直接弹选项）
-                this.pageIndex++;
-                loadPage();
+                nextPage();
                 return true;
             }
             case SHOWING_OPTIONS -> {
@@ -269,7 +296,7 @@ public class NpcDialogueScreen extends Screen {
      */
     private void advanceOrFinish() {
         waitTicks = 0;
-        if (this.pageIndex + 1 < this.pages.size()) {
+        if (nextLine < wrapped.size() || pageIndex + 1 < pages.size()) {
             this.state = State.WAIT_CLICK;
         } else {
             showOptions();
@@ -290,25 +317,38 @@ public class NpcDialogueScreen extends Screen {
         addRenderableWidget(new NpcDialogueOptionButton(x,bottom-20,w,20,Component.translatable(LEAVE_KEY),
                 "leave",false,this::onClose));
         bottom -= 25;
-        optionScroll = Math.clamp(optionScroll,0,Math.max(0,replies.size()-1));
-        var labels = new ArrayList<Component>();
+        int available = Math.max(20,bottom-26);
+        int rowsPerPart = Math.max(1,(available-9)/11);
+        var groups = new ArrayList<List<OptionPart>>();
+        List<OptionPart> group = new ArrayList<>();
         int used = 0;
-        for (int i=optionScroll;i<replies.size();i++) {
-            var label = Component.literal(Component.translatable(replies.get(i).text()).getString().replaceFirst("^§e",""));
-            int h = Math.max(20,font.split(label,w-34).size()*11+9);
-            if (used+h > bottom-25 && !labels.isEmpty()) break;
-            used += h+5;
-            labels.add(label);
+        for (var reply : replies) {
+            var label = Component.translatable(reply.text());
+            var rows = font.split(label,w-34);
+            if (rows.isEmpty()) rows = List.of(FormattedCharSequence.EMPTY);
+            for (int row = 0; row < rows.size(); row += rowsPerPart) {
+                var part = new OptionPart(reply,label,rows.subList(row,Math.min(rows.size(),row+rowsPerPart)));
+                if (!group.isEmpty() && used + part.height() > available) {
+                    groups.add(group);
+                    group = new ArrayList<>();
+                    used = 0;
+                }
+                group.add(part);
+                used += part.height()+5;
+            }
         }
-        optionEnd = optionScroll+labels.size();
-        int y = bottom-used+5;
-        for (int i=0;i<labels.size();i++) {
-            var reply = replies.get(optionScroll+i);
-            var label = labels.get(i);
-            int h = Math.max(20,font.split(label,w-34).size()*11+9);
-            addRenderableWidget(new NpcDialogueOptionButton(x,y,w,h,label,reply.icon(),reply.read(),
-                    () -> onReply(reply)));
-            y += h+5;
+        groups.add(group);
+        optionPages = groups.size();
+        optionPage = Math.clamp(optionPage,0,optionPages-1);
+        group = groups.get(optionPage);
+        int y = bottom - group.stream().mapToInt(part -> part.height()+5).sum()+5;
+        for (var part : group) {
+            var reply = part.reply;
+            var button = new NpcDialogueOptionButton(x,y,w,part.height(),part.label,reply.icon(),reply.read(),
+                    () -> onReply(reply));
+            button.rows(part.rows);
+            addRenderableWidget(button);
+            y += part.height()+5;
         }
     }
 
@@ -332,8 +372,8 @@ public class NpcDialogueScreen extends Screen {
             return true;
         }
         if (state != State.SHOWING_OPTIONS || pending) return false;
-        if (scrollY > 0 && optionScroll > 0) optionScroll--;
-        else if (scrollY < 0 && optionEnd < replies.size()) optionScroll++;
+        if (scrollY > 0 && optionPage > 0) optionPage--;
+        else if (scrollY < 0 && optionPage+1 < optionPages) optionPage++;
         else return false;
         showOptions();
         return true;
@@ -410,8 +450,8 @@ public class NpcDialogueScreen extends Screen {
         }
         guiGraphics.drawString(font,Component.translatable("beloong.npc.auto"),10,9,auto ? GOLD : WHITE);
         guiGraphics.drawString(font,Component.translatable("beloong.npc.history"),79,9,WHITE);
-        if (state == State.SHOWING_OPTIONS && (optionScroll > 0 || optionEnd < replies.size()))
-            guiGraphics.drawString(font,(optionScroll+1)+"–"+optionEnd+" / "+replies.size(),width-68,10,GOLD);
+        if (state == State.SHOWING_OPTIONS && optionPages > 1)
+            guiGraphics.drawString(font,"↕ "+(optionPage+1)+" / "+optionPages,width-68,10,GOLD);
         renderBottomGradient(guiGraphics);
         renderSpeakerName(guiGraphics);
         renderRule(guiGraphics);

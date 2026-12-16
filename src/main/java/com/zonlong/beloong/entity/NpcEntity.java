@@ -511,6 +511,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     /** 当前路点下标；等于路点数即"已抵达终点"（不另设"已完成"标记）。 */
     private int routeIndex;
+    // 指派归属与终点回执随实体保存。routeRevision 只用于唤醒当前寻路任务。
+    @Nullable private UUID routeVisit;
+    @Nullable private UUID routeShape;
+    @Nullable private NpcRoute resolvedRoute;
+    private boolean reachedRouteEnd;
 
     /**
      * 私有分身的归属玩家；{@code null} = **公共锚点**（见类注释「多人兼容」一节）。
@@ -1401,18 +1406,33 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      */
     @Nullable
     public NpcRoute route() {
-        return NpcRouteLoader.INSTANCE.get(this.routeName);
+        NpcRoute route = NpcRouteLoader.INSTANCE.get(this.routeName);
+        if (route != null && route != resolvedRoute) {
+            resolvedRoute = route;
+            UUID shape = UUID.nameUUIDFromBytes((route.dimension() + ":" + route.arrivalRadius()
+                    + ":" + route.waypoints()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!shape.equals(routeShape) || routeIndex != route.size()) reachedRouteEnd = false;
+            if (!reachedRouteEnd) routeIndex = Math.min(routeIndex, route.size() - 1);
+            routeShape = shape;
+        }
+        return route;
     }
 
-    /** 当前路点下标；等于路点数即"已抵达终点"。 */
+    @Nullable
+    public UUID routeVisit() {
+        return routeVisit;
+    }
+
+    /** 读取前同步新的路线形状，缩短路线最多移到终点前，必须实际抵达。 */
     public int routeIndex() {
+        route();
         return this.routeIndex;
     }
 
     /** 已抵达终点？（路线缺失时返回 false —— 缺失走"挂起"那条路，不是"已完成"。） */
     public boolean routeFinished() {
         NpcRoute route = this.route();
-        return route != null && this.routeIndex >= route.size();
+        return route != null && reachedRouteEnd;
     }
 
     /** 当前路点；没有路线 / 已抵达 / 数据缺失时为 {@code null}。 */
@@ -1432,12 +1452,20 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 还覆盖了**旧存档恢复**与 **{@code /reload} 之后文件消失**，它们都不经过命令层）。
      */
     public void setRoute(@Nullable ResourceLocation id) {
+        setRoute(id, null);
+    }
+
+    public void setRoute(@Nullable ResourceLocation id, @Nullable UUID visit) {
         if (this.level().isClientSide()) {
             return;
         }
         this.stopRouteMove(this.moveRevision);
         ++this.routeRevision;
         this.routeName = id;
+        this.routeVisit = visit;
+        this.resolvedRoute = null;
+        this.routeShape = null;
+        this.reachedRouteEnd = false;
         this.routeIndex = 0;
     }
 
@@ -1452,11 +1480,12 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.setRoute(null);
     }
 
-    /** 推进到下一个路点；到终点后下标停在 {@code size}（"已完成"由下标越界表达，不另设标记）。 */
+    /** 推进到下一个路点；只有寻路任务确认了最后一个路点才会写入完成回执。 */
     public void advanceRouteIndex() {
         NpcRoute route = this.route();
         if (route != null && this.routeIndex < route.size()) {
             ++this.routeIndex;
+            this.reachedRouteEnd = this.routeIndex == route.size();
         }
     }
 
@@ -1686,7 +1715,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     /** 按给定时刻判断租约是否已到期（无租约或永久 ⇒ 永不到期）。 */
     public boolean hasExpired(long now) {
-        return this.expireAt > 0L && this.expireAt != Long.MAX_VALUE && now > this.expireAt;
+        return this.expireAt > 0L && this.expireAt != Long.MAX_VALUE && now >= this.expireAt;
     }
 
     /** 通关且 {@code keep_after_finish=true} 的分身：离线到期分支不删它。 */
@@ -1764,6 +1793,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.routeName != null) {
             compound.putString(ROUTE_NBT_KEY, this.routeName.toString());
             compound.putInt(ROUTE_INDEX_NBT_KEY, this.routeIndex);
+            if (routeVisit != null) compound.putUUID("BeloongRouteVisit", routeVisit);
+            if (routeShape != null) compound.putUUID("BeloongRouteShape", routeShape);
+            compound.putBoolean("BeloongRouteReached", reachedRouteEnd);
         }
         // 同理：只有私有分身才写归属键（公共锚点的存档里不该出现它）。
         if (this.owner != null) {
@@ -1807,16 +1839,10 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         this.bornAt = compound.getLong(BORN_AT_NBT_KEY);
         this.expireAt = compound.getLong(EXPIRE_AT_NBT_KEY);
         this.keptAfterFinish = compound.getBoolean(KEPT_AFTER_FINISH_NBT_KEY);
-        // 下标 clamp：路线数据是**热的**（/reload 可改），两次加载之间它可能变短。
-        // 此刻若该路线已加载 ⇒ 直接 clamp 并提示；尚未加载 ⇒ 原样保留，等它可用时
-        // routeFinished() 会按"越界即已完成"处理（坏数据不崩）。
-        NpcRoute loaded = this.route();
-        if (loaded != null && this.routeIndex > loaded.size()) {
-            BeLoongCore.LOGGER.warn(
-                    "[BeLoong] npc route index {} is out of range for '{}' ({} waypoint(s)) — clamped",
-                    this.routeIndex, this.routeName, loaded.size());
-            this.routeIndex = loaded.size();
-        }
+        this.routeVisit = compound.hasUUID("BeloongRouteVisit") ? compound.getUUID("BeloongRouteVisit") : null;
+        this.routeShape = compound.hasUUID("BeloongRouteShape") ? compound.getUUID("BeloongRouteShape") : null;
+        this.reachedRouteEnd = compound.getBoolean("BeloongRouteReached");
+        this.resolvedRoute = null;
     }
 
     /**

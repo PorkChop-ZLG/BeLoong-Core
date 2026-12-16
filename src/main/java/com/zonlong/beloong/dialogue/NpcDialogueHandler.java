@@ -86,13 +86,9 @@ public class NpcDialogueHandler {
         if (!Config.NpcDialogue.enabled.get() || (target instanceof NpcEntity npc && !npc.isTalkableBy(player))) {
             return;
         }
-        if (com.zonlong.beloong.npcstory.ScriptTalk.handles(target)) {
-            if (com.zonlong.beloong.npcstory.ScriptTalk.open(serverPlayer,target,true)) {
-                event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
-                event.setCanceled(true);
-            }
-            return;
-        }
+        // 剧本右键和按键都由专用 Talk 包受理。没有命中入口时保留普通生物的原版交互，
+        // 不在物品交互包到达后再补开一次剧本，也不回落到同角色的旧格式。
+        if (com.zonlong.beloong.npcstory.ScriptTalk.handles(target)) return;
         NpcDialogueEntry entry = NpcDialogueLoader.INSTANCE.get(target.getType());
         if (entry == null) {
             return;

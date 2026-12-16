@@ -1,14 +1,13 @@
 package com.zonlong.beloong.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.zhenshiz.chatbox.utils.chatbox.ChatBoxUtil;
-import com.zhenshiz.chatbox.client.ChatBoxRender;
-import com.zonlong.beloong.BeLoongCore;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.EntityHitResult;
+import net.neoforged.bus.api.EventPriority;
 import com.zonlong.beloong.npcstory.InteractionPayload.*;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.*;
@@ -27,11 +26,10 @@ public final class NpcInteraction {
     private static List<Target> fading = List.of();
     private static List<Target> visible = List.of();
     private static UUID manual;
-    private static ResourceLocation voiceId;
-    private static int voiceTime, fade;
-    private static boolean showUseKey;
+    private static int fade;
+    private static Target rendered;
     private static boolean held;
-    private static Object level;
+    private static Object level, viewer;
 
     private static KeyMapping key(String key, int code) {
         return new KeyMapping("key.beloong.npc." + key,KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,
@@ -44,9 +42,19 @@ public final class NpcInteraction {
     }
 
     public static void targets(List<Target> entries) {
+        checkWorld(Minecraft.getInstance());
         nearby = entries;
-        level = Minecraft.getInstance().level;
         rank();
+    }
+
+    static void dialogueOpened() {
+        nearby = List.of();
+        visible = List.of();
+        fading = List.of();
+        selected = null;
+        rendered = null;
+        manual = null;
+        fade = 0;
     }
 
     private static Entity entity(Target t) {
@@ -57,6 +65,36 @@ public final class NpcInteraction {
 
     private static boolean canKey(Target t) {
         return (t.flags() & KEY) != 0 && !TALK.isUnbound();
+    }
+
+    private static boolean sharesSwap() {
+        return Minecraft.getInstance().options.keySwapOffhand.getKey().equals(TALK.getKey());
+    }
+
+    private static boolean canRight(Target t, Entity e) {
+        var mc = Minecraft.getInstance();
+        var p = mc.player;
+        return p != null && !p.isSpectator() && p.isAlive() && mc.screen == null
+                && (t.flags() & RIGHT) != 0 && ((t.flags() & EMPTY) == 0 || p.getMainHandItem().isEmpty())
+                && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == e
+                && p.level().getWorldBorder().isWithinBounds(e.blockPosition())
+                && p.canInteractWithEntity(e,0) && p.hasLineOfSight(e)
+                && e.getBoundingBox().distanceToSqr(p.getEyePosition()) <= t.range()*t.range();
+    }
+
+    // 在原版依次尝试实体、主手、副手之前决定本次点击的唯一去向。
+    @SubscribeEvent
+    public void rightClick(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND) return;
+        for (var t : nearby) {
+            Entity e = entity(t);
+            if (e != null && canRight(t,e)) {
+                event.setSwingHand(false);
+                event.setCanceled(true);
+                PacketDistributor.sendToServer(new Talk(t.entity(),t.uuid(),true));
+                return;
+            }
+        }
     }
 
     private static void rank() {
@@ -72,17 +110,20 @@ public final class NpcInteraction {
         List<Target> choices = new ArrayList<>();
         Map<Target,Double> scores = new HashMap<>();
         for (var t : nearby) {
-            if (!canKey(t) && ((t.flags() & RIGHT) == 0 || (t.flags() & EMPTY) != 0 && !p.getMainHandItem().isEmpty()))
-                continue;
+            boolean hidden = (t.flags() & PROMPT) == 0 || mc.options.hideGui;
+            if (hidden && (sharesSwap() || !canKey(t))) continue;
             Entity e = entity(t);
             if (e == null || e.getBoundingBox().distanceToSqr(eye) > t.range()*t.range() || !p.hasLineOfSight(e)) continue;
+            if (!canKey(t) && !canRight(t,e)) continue;
             var delta = e.getBoundingBox().getCenter().subtract(eye);
             double aim = look.dot(delta.normalize());
             if (mc.crosshairPickEntity == e) aim = 1.15;
-            if (aim < 0.48 && !e.getBoundingBox().contains(eye)) continue;
+            if (canKey(t) && aim < 0.48 && !e.getBoundingBox().contains(eye)) continue;
             scores.put(t,aim - 0.025*delta.length() + (t.equals(selected) ? 0.05 : 0));
             choices.add(t);
         }
+        if (choices.stream().anyMatch(t -> (t.flags() & PROMPT) != 0))
+            choices.removeIf(t -> (t.flags() & PROMPT) == 0);
         choices.sort(Comparator.comparingDouble(scores::get).reversed());
         if (manual != null && choices.stream().noneMatch(t -> t.uuid().equals(manual))) manual = null;
         if (manual != null) choices.sort(Comparator.comparing(t -> !t.uuid().equals(manual)));
@@ -92,13 +133,15 @@ public final class NpcInteraction {
 
     private static void press() {
         var mc = Minecraft.getInstance();
+        rank();
         if (mc.screen != null || selected == null || !canKey(selected) || entity(selected) == null) return;
-        if (mc.options.keySwapOffhand.getKey().equals(TALK.getKey())) {
+        if (sharesSwap()) {
+            if (mc.options.hideGui || !selected.equals(rendered)) return;
             while (mc.options.keySwapOffhand.consumeClick()) { }
         }
         if (held) return;
         held = true;
-        PacketDistributor.sendToServer(new Talk(selected.entity(),selected.uuid()));
+        PacketDistributor.sendToServer(new Talk(selected.entity(),selected.uuid(),false));
     }
 
     @SubscribeEvent
@@ -107,18 +150,19 @@ public final class NpcInteraction {
         if (event.getAction() != GLFW.GLFW_RELEASE && TALK.consumeClick()) press();
     }
 
+    private static void checkWorld(Minecraft mc) {
+        if (mc.level != level || mc.player != viewer) {
+            dialogueOpened();
+            held = false;
+            level = mc.level;
+            viewer = mc.player;
+        }
+    }
+
     @SubscribeEvent
     public void tick(ClientTickEvent.Pre event) {
-        var mc = Minecraft.getInstance();
-        if (mc.level != level || mc.player == null) {
-            nearby = List.of();
-            selected = null;
-            fading = List.of();
-            manual = null;
-            level = mc.level;
-            closeVoice();
-        }
-        if (voiceTime > 0 && --voiceTime == 0) closeVoice();
+        checkWorld(Minecraft.getInstance());
+        GuideOverlay.tick();
         if (nearby.isEmpty()) {
             visible = List.of();
             selected = null;
@@ -136,6 +180,7 @@ public final class NpcInteraction {
                 }
             }
         }
+        if (selected == null) rendered = null;
         if (selected != null) fading = List.copyOf(visible);
         fade = Math.clamp(fade + (selected == null ? -1 : 1),0,5);
     }
@@ -143,18 +188,16 @@ public final class NpcInteraction {
     @SubscribeEvent
     public void render(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
+        rendered = null;
         if (mc.screen != null || mc.options.hideGui) return;
         var g = event.getGuiGraphics();
-        if (showUseKey && voiceTime > 0 && ChatBoxRender.isRenderChatBox()) {
-            var use = Component.translatable("beloong.npc.use",mc.options.keyUse.getTranslatedKeyMessage());
-            g.drawCenteredString(mc.font,use,g.guiWidth()/2,g.guiHeight()/2+22,0xffffdd86);
-        }
+        GuideOverlay.render(g);
         if (fade == 0) return;
         int slot = 0;
         for (var t : fading) {
             if ((t.flags() & PROMPT) == 0 || slot == 3) continue;
             Entity e = entity(t);
-            if (e == null) continue;
+            if (e == null || !canKey(t) && !canRight(t,e)) continue;
             String name = t.name().isEmpty() ? e.getName().getString() : Component.translatable(t.name()).getString();
             String key = (canKey(t) ? TALK : mc.options.keyUse).getTranslatedKeyMessage().getString();
             int w = Math.clamp(mc.font.width(name)+48,86,Math.max(86,g.guiWidth()/3));
@@ -166,6 +209,7 @@ public final class NpcInteraction {
             NpcDialogueOptionButton.icon(g,x+12,y+10,t.icon(),white);
             g.drawString(mc.font,mc.font.plainSubstrByWidth(name,w-30),x+23,y+6,white);
             if (t.equals(selected)) {
+                rendered = t;
                 int kw = mc.font.width(key)+8;
                 g.fill(x-kw-5,y+3,x-5,y+17,white);
                 g.drawString(mc.font,key,x-kw-1,y+6,0xff312c28,false);
@@ -173,35 +217,13 @@ public final class NpcInteraction {
         }
     }
 
-    public static void closeVoice() {
-        if (voiceId != null && voiceId.equals(ChatBoxUtil.dialoguesResourceLocation)
-                && ChatBoxRender.isRenderChatBox() && !ChatBoxUtil.isScreen) ChatBoxUtil.closeDialogBox();
-        voiceId = null;
-        voiceTime = 0;
-        showUseKey = false;
+    public static void voice(Voice msg) {
+        GuideOverlay.receive(msg);
     }
 
-    public static void voice(Voice msg) {
-        var mc = Minecraft.getInstance();
-        closeVoice();
-        if (mc.player == null || msg.chatbox().isEmpty() && msg.text().isEmpty()) return;
-        try {
-            var id = ResourceLocation.tryParse(msg.chatbox());
-            var data = id == null ? null : ChatBoxUtil.dialoguesMap.get(id);
-            if (data != null && !ChatBoxRender.isRenderChatBox() && Boolean.FALSE.equals(data.isScreen)
-                    && data.dialogues.containsKey("start") && mc.screen == null) {
-                ChatBoxUtil.skipDialogues(id,"start",0);
-                if (ChatBoxRender.isRenderChatBox() && id.equals(ChatBoxUtil.dialoguesResourceLocation)) {
-                    voiceId = id;
-                    voiceTime = 110;
-                    showUseKey = msg.text().equals("beloong.npc.use");
-                    return;
-                }
-            }
-        } catch (RuntimeException ex) {
-            BeLoongCore.LOGGER.warn("[BeLoong] NPC voice unavailable: {}",msg.chatbox(),ex);
-        }
-        if (!msg.text().isEmpty()) mc.player.displayClientMessage(Component.translatable(msg.text(),
-                mc.options.keyUse.getTranslatedKeyMessage()),true);
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void confirm(InputEvent.MouseButton.Pre event) {
+        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && event.getAction() == GLFW.GLFW_PRESS
+                && GuideOverlay.confirm()) event.setCanceled(true);
     }
 }
