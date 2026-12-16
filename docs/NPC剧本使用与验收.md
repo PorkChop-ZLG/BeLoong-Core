@@ -25,7 +25,7 @@
 1. 用另一个新档，在第一次跟随前先用石碑、先到化龙池再回来。也可以在 `meet` 时用 `/advancement grant @s only beloong:npc/4_1` 模拟提前领到地点进度。末仍应只提供初次话题。进入 `stone` 后仍需本幕使用石碑。
 2. 这次在末到石碑前抢先使用。应能继续教学，末抵达时不再提醒。操作后重登，书签不回到开场。
 3. 交谈时用 A 切换自动翻页，H 打开或关闭回顾。自动播放应停在选择处。切换 GUI 缩放，检查半圆、图标、长选项换行与离开按钮。
-4. 在方便测试的空地执行 `/summon minecraft:villager ~ ~ ~2 {Tags:["beloong_guide"],VillagerData:{type:"minecraft:plains",profession:"minecraft:farmer",level:2}}`。靠近按 F 询问，点「我知道了」后直接退出。再次按 F，原问题变暗，仍可重问。右键应交易。普通未标记村民不受影响。转身再按 F 应正常换手。在控制设置的「化龙核心 · NPC」中改键，提示也要改变。
+4. 面向有交谈提示的白龙按 F 应打开对话。转身等提示消失后再按 F 应正常换手。在控制设置的「化龙核心 · NPC」中改键，提示也要改变。
 5. 两个角色重叠时可设置「切换交谈对象」按键。隔墙、切维度、离开范围后不能与原目标继续交谈。白龙的商店按钮应打开原有商店。
 6. 多人需要两端更新模组、服务端安装剧本。让两名玩家分别停在不同幕，确认选项、传音、末的移动与通关互不影响。
 
@@ -42,7 +42,7 @@
 - `/beloong story @s beloong:prologue` 显示幕名和已加载向导的坐标、路线及路点下标。记录当时的幕名、上一项操作和截图。没有权限时使用开启命令的测试档。
 - 路线受阻时优先移走障碍，在末身边尝试「请再带我走一遍」。管理员也可用 `/beloong story @s beloong:prologue retry` 重试。只在受阻时重试当前路点。到达后等待未完成的其他条件。
 - `/beloong story @s beloong:prologue set <幕名>` 只用于修复或测试。需已完成开场、序章尚未结束且末已加载。它不会替你移动演员到该幕、补发奖励或执行入场动作，优先在副本使用。
-- 日志搜索 `NPC scripts: loaded`。本次整合包数据为 1 条剧情、4 个角色定义、3 条路线。出现 `rejected reload`、`paused`、`unresolved stage` 时保留上下文。若查询显示 `blocked`，按阶段和动作下标定位原因，修正数据并 `/reload` 后执行 `retry`。等待下一次巡检后再次查询。
+- 日志搜索 `NPC scripts: loaded`。本次整合包数据为 1 条剧情、3 个角色定义、3 条路线。出现 `rejected reload`、`paused`、`unresolved stage` 时保留上下文。若查询显示 `blocked`，按阶段和动作下标定位原因，修正数据并 `/reload` 后执行 `retry`。等待下一次巡检后再次查询。
 - 超时重开仍回龙宫入口右键锚点。不要拿撤销序章根进度当作普通跳幕命令，它会撤掉演员轮次。
 
 ## 二、以后写剧情看哪里
@@ -54,7 +54,7 @@
 | `beloong/npc_script/prologue.json` | 主线顺序、完成条件、演员和引导 |
 | `beloong/npc_script/mo.json` | 末的五个正式话题、各段翻译键和回复 |
 | `beloong/npc_script/dihuang_loong.json` | 帝的两条分支和共同结局 |
-| `beloong/npc_script/other.json` | 白龙商店、带标签村民的询问、已读与结束示例 |
+| `beloong/npc_script/other.json` | 白龙商店 |
 | `advancement/story/stone_use.json` | 本幕专用隐藏判据。与本幕 `waystone` 底座坐标和 Waystones 的个人激活记录共同确认 |
 | `chatbox/dialogues/guide/` | 末的呼唤、石碑指引和补充提醒 |
 | `beloong/npc_story/mo.json` | 原有开场 CG、锚点、租约和通关后保留分身 |
