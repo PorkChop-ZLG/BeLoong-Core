@@ -1499,6 +1499,17 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         }
     }
 
+    /** 只重试受阻的这一段，保留远离起点的路点下标。 */
+    public boolean needsRouteHelp() {
+        return isRouteMoveStalled(this.moveRevision) && this.route() != null && !routeFinished();
+    }
+
+    public void retryWaypoint() {
+        if (level().isClientSide() || this.route() == null || routeFinished()) return;
+        this.stopRouteMove(this.moveRevision);
+        ++this.routeRevision;
+    }
+
     public long routeRevision() {
         return this.routeRevision;
     }

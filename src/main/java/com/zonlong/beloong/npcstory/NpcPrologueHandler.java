@@ -165,7 +165,7 @@ public final class NpcPrologueHandler {
                 && !OPENINGS.containsKey(player.getUUID())
                 && PendingStoryRevoke.isWaiting(player, anchor.getType())
                 && !NpcDialogueStage.isEarned(player, story.startAdvancement())
-                && !NpcDialogueStage.isEarned(player, story.endAdvancement());
+                && !StoryProgress.finished(player, story);
     }
 
     /** 已识别为重开交互时消费右键，包括开场条件暂时不满足的情形。 */
@@ -277,7 +277,7 @@ public final class NpcPrologueHandler {
         if (!hasAdvancements(player, story)) {
             return;
         }
-        if (NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+        if (StoryProgress.finished(player, story)) {
             INPUT_BASELINES.remove(uuid);
             MANUAL_REARM_AT.remove(uuid);
             return;
@@ -445,6 +445,7 @@ public final class NpcPrologueHandler {
         // 先登记本轮演员，授予 root 触发的进度事件才不会再生成一只分身。
         PendingStoryRevoke.registerActor(player, type, opening.actor.getUUID(), false);
         awardStart(player, opening.story.startAdvancement());
+        StoryProgress.opening(player);
         PendingStoryRevoke.clearWaiting(player, type);
         OPENINGS.remove(player.getUUID());
         BeLoongCore.LOGGER.info("[BeLoong] npc prologue: committed opening for player '{}'",

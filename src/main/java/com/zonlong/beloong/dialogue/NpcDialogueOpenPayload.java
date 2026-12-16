@@ -63,11 +63,17 @@ public record NpcDialogueOpenPayload(
      *                  <b>刻意叫 {@code dataIndex} 而不是 {@code index}</b>：{@code Reply.index} 是
      *                  **ChatBox 的页序号**，两者同名会让人以为是同一个东西。
      */
-    public record VisibleReply(String text, int dataIndex) {
+    public record VisibleReply(String text, int dataIndex, String icon, boolean read, boolean continues) {
+        public VisibleReply(String text, int dataIndex) {
+            this(text,dataIndex,"talk",false,false);
+        }
         /** 字符串 + 整数，无查表无分支 ⇒ 全函数。 */
         public static final StreamCodec<ByteBuf, VisibleReply> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, VisibleReply::text,
                 ByteBufCodecs.VAR_INT, VisibleReply::dataIndex,
+                ByteBufCodecs.STRING_UTF8, VisibleReply::icon,
+                ByteBufCodecs.BOOL, VisibleReply::read,
+                ByteBufCodecs.BOOL, VisibleReply::continues,
                 VisibleReply::new);
     }
 

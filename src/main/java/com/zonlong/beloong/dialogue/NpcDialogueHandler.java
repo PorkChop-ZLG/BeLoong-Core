@@ -86,6 +86,13 @@ public class NpcDialogueHandler {
         if (!Config.NpcDialogue.enabled.get() || (target instanceof NpcEntity npc && !npc.isTalkableBy(player))) {
             return;
         }
+        if (com.zonlong.beloong.npcstory.ScriptTalk.handles(target)) {
+            if (com.zonlong.beloong.npcstory.ScriptTalk.open(serverPlayer,target,true)) {
+                event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+                event.setCanceled(true);
+            }
+            return;
+        }
         NpcDialogueEntry entry = NpcDialogueLoader.INSTANCE.get(target.getType());
         if (entry == null) {
             return;
