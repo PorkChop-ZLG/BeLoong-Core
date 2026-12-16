@@ -28,52 +28,25 @@ public final class ScriptTalk {
     }
     private record Session(UUID actor, String dimension, Role role, Frame frame, int token, long until,
                            List<Choice> visible, Map<String,UUID> offeredVisits, List<Frame> path) {}
-    private record VoiceState(String line, Line definition, String key, UUID visit, int token, Hint hint) {}
-    private static int nextVoice;
     private static final Map<UUID,Session> sessions = new HashMap<>();
-    private static final Map<UUID,VoiceState> voices = new HashMap<>();
     private static final Map<UUID,List<Target>> offered = new HashMap<>();
     private static int nextToken;
 
     private static long now(ServerPlayer p) { return p.level().getGameTime(); }
 
     static boolean busy(ServerPlayer p) {
-        return sessions.containsKey(p.getUUID()) || voices.containsKey(p.getUUID());
+        return sessions.containsKey(p.getUUID()) || ScenePlayback.playing(p);
     }
 
-    static void hint(ServerPlayer p, String name, String chatbox, String text, String key, UUID visit, Hint hint) {
-        if (++nextVoice == 0) nextVoice++;
-        voices.put(p.getUUID(),new VoiceState(name,lines().get(name),key,visit,nextVoice,hint));
-        PacketDistributor.sendToPlayer(p,new Voice(chatbox == null ? "" : chatbox,text,nextVoice));
-    }
-
-    private static boolean currentVoice(ServerPlayer p, VoiceState v) {
-        if (v.key.isEmpty()) return true;
-        var state = StoryProgress.book(p,v.line);
-        return lines().get(v.line) == v.definition && state.hasUUID("visit")
-                && (!v.hint.arrival || state.getBoolean("arrived")) && state.getInt("waypoint") >= v.hint.waypoint
-                && state.getUUID("visit").equals(v.visit) && StoryProgress.active(p,v.line,state.getString("stage"));
-    }
-
-    static void confirm(ServerPlayer p, int token) {
-        var v = voices.get(p.getUUID());
-        if (v == null || v.token != token) return;
-        voices.remove(p.getUUID());
-        if (!v.key.isEmpty() && currentVoice(p,v)) StoryProgress.book(p,v.line).putBoolean(v.key,true);
-    }
-
-    static void silence(ServerPlayer p, String line) {
-        var v = voices.get(p.getUUID());
-        if (v != null && (line == null || line.equals(v.line))) {
-            voices.remove(p.getUUID());
-            PacketDistributor.sendToPlayer(p,new Voice("","",v.token));
-        }
+    static void clearTargets(ServerPlayer p) {
+        offered.remove(p.getUUID());
+        PacketDistributor.sendToPlayer(p,new InteractionPayload(List.of()));
     }
 
     static void close(ServerPlayer p) {
         var s = sessions.remove(p.getUUID());
         if (s != null) dismiss(p,s);
-        silence(p,null);
+        ScenePlayback.cancel(p,null);
     }
 
     private static void dismiss(ServerPlayer p, Session session) {
@@ -101,7 +74,7 @@ public final class ScriptTalk {
     }
 
     private static boolean matches(ServerPlayer p, Choice c) {
-        if (c.story != null && !StoryProgress.active(p,c.story,c.stage)) return false;
+        if (c.story != null && (!StoryProgress.active(p,c.story,c.stage) || StoryProgress.awaitingScene(p,c.story))) return false;
         if (c.result != null && StoryProgress.book(p,c.story).getBoolean("answered")) return false;
         var w = c.when;
         if (w == null) return true;
@@ -148,22 +121,13 @@ public final class ScriptTalk {
 
     public static boolean open(ServerPlayer p, Entity e, boolean right) {
         Role r = role(e);
-        if (r == null || sessions.containsKey(p.getUUID()) || p.containerMenu != p.inventoryMenu) return false;
+        if (r == null || busy(p) || p.containerMenu != p.inventoryMenu) return false;
         if (right ? r.right.equals("off") || r.right.equals("empty_hand") && !p.getMainHandItem().isEmpty() : !r.key)
             return false;
         if (right && (!p.canInteractWithEntity(e,0) || !p.level().getWorldBorder().isWithinBounds(e.blockPosition())))
             return false;
         if (!available(p,e,r)) return false;
-        var v = voices.get(p.getUUID());
-        if (!show(p,e,r,new Frame(r.root),List.of())) return false;
-        if (v != null && voices.get(p.getUUID()) == v) {
-            // 只有目标本人成功打开交谈，呼唤才失去意义。其余传音稍后恢复。
-            if (v.definition != null && e == StoryProgress.actor(p,v.definition.actor)) {
-                confirm(p,v.token);
-                PacketDistributor.sendToPlayer(p,new Voice("","",v.token));
-            } else silence(p,null);
-        }
-        return true;
+        return show(p,e,r,new Frame(r.root),List.of());
     }
 
     private static boolean run(ServerPlayer p, Entity e, Role role, Frame frame, List<Action> actions, String part) {
@@ -185,7 +149,7 @@ public final class ScriptTalk {
         for (int i=0; i<visible.size(); i++) {
             var c = visible.get(i);
             if (c.story != null) visits.put(c.story,StoryProgress.book(p,c.story).getUUID("visit"));
-            replies.add(new NpcDialogueOpenPayload.VisibleReply(c.text,i,c.icon,StoryProgress.read(p,c.read),c.next != null));
+            replies.add(new NpcDialogueOpenPayload.VisibleReply(c.text,i,c.icon,StoryProgress.read(p,c.read),c.next != null && c.chatbox == null));
         }
         // 正号为兼容旧数据的单轮会话，负号为新剧本的段落。
         if (nextToken == Integer.MIN_VALUE) nextToken = 0;
@@ -239,8 +203,28 @@ public final class ScriptTalk {
             bindings.remove(c.story);
             bindings.put(c.story,book.getUUID("visit"));
         }
+        if (!matches(p,c)) {
+            dismiss(p,s);
+            return;
+        }
+        if (c.chatbox != null) {
+            Frame frame = new Frame(s.frame.node,bindings);
+            var endings = new HashSet<>(c.branches.keySet());
+            endings.add("finish");
+            ScenePlayback.start(p,c.story,c.chatbox,
+                    () -> role(e) == s.role && allowed(p,e,s.role,2) && validBindings(p,frame) && matches(p,c),
+                    endings, result -> {
+                        if (result.equals("finish")) completeChoice(p,e,s,c,bindings);
+                        else follow(p,e,s,c.branches.get(result),bindings);
+                    },() -> {});
+            return;
+        }
+        completeChoice(p,e,s,c,bindings);
+    }
+
+    private static void completeChoice(ServerPlayer p, Entity e, Session s, Choice c, LinkedHashMap<String,UUID> bindings) {
         int choice = s.role.nodes.get(s.frame.node).choices.indexOf(c);
-        if (!matches(p,c) || !run(p,e,s.role,new Frame(s.frame.node,bindings),c.actions,"choice/" + choice)) {
+        if (!run(p,e,s.role,new Frame(s.frame.node,bindings),c.actions,"choice/" + choice)) {
             dismiss(p,s);
             return;
         }
@@ -254,20 +238,22 @@ public final class ScriptTalk {
             StoryProgress.result(p,c.story,c.stage,c.result);
             bindings.remove(c.story);
         }
-        if (c.next != null) {
-            var path = new ArrayList<>(s.path);
-            Frame next;
-            if (c.next.equals("$back")) {
-                next = path.isEmpty() ? new Frame(s.role.root) : path.removeLast();
-            } else if (c.next.equals(s.role.root)) {
-                path.clear();
-                next = new Frame(s.role.root);
-            } else {
-                if (path.size() < 32) path.add(s.frame);
-                next = new Frame(c.next,bindings);
-            }
-            if (!show(p,e,s.role,next,List.copyOf(path))) dismiss(p,s);
+        if (c.next != null) follow(p,e,s,c.next,bindings);
+    }
+
+    private static void follow(ServerPlayer p, Entity e, Session s, String node, LinkedHashMap<String,UUID> bindings) {
+        var path = new ArrayList<>(s.path);
+        Frame next;
+        if (node.equals("$back")) {
+            next = path.isEmpty() ? new Frame(s.role.root) : path.removeLast();
+        } else if (node.equals(s.role.root)) {
+            path.clear();
+            next = new Frame(s.role.root);
+        } else {
+            if (path.size() < 32) path.add(s.frame);
+            next = new Frame(node,bindings);
         }
+        if (!show(p,e,s.role,next,List.copyOf(path))) dismiss(p,s);
     }
 
     @SubscribeEvent
@@ -276,11 +262,9 @@ public final class ScriptTalk {
         UUID player = p.getUUID();
         Session s = sessions.get(player);
         if (s != null && !valid(p,p.serverLevel().getEntity(s.actor),s)) close(p);
-        var voice = voices.get(player);
-        if (voice != null && (!p.isAlive() || CgCompletionHandler.isPlaying(p) || !currentVoice(p,voice)))
-            silence(p,null);
+        ScenePlayback.tick(p);
         if (!lines().isEmpty()) StoryProgress.tick(p);
-        if (sessions.containsKey(player)) return;
+        if (busy(p)) return;
         if (roles().isEmpty() && !offered.containsKey(player)) return;
         List<Target> nearby = new ArrayList<>();
         if (Config.NpcDialogue.enabled.get() && p.isAlive() && !p.isSpectator() && !roles().isEmpty()) {
@@ -306,13 +290,13 @@ public final class ScriptTalk {
     private static void forget(UUID id) {
         sessions.remove(id);
         offered.remove(id);
-        voices.remove(id);
+        ScenePlayback.forget(id);
     }
 
     @SubscribeEvent
     public void stop(ServerStoppedEvent event) {
         sessions.clear();
-        voices.clear();
+        ScenePlayback.clear();
         offered.clear();
         NpcScripts.clear();
     }

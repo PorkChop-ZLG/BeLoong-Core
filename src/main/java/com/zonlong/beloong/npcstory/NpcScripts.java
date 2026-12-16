@@ -95,8 +95,11 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }
 
     static final class Hint {
-        String chatbox, text;
+        String chatbox;
         int delay, waypoint;
+        double radius;
+        boolean required;
+        List<String> endings = List.of("finish");
         boolean arrival;
     }
 
@@ -115,7 +118,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }
 
     static final class Choice {
-        String text, next, result, story, stage, read, icon = "talk";
+        String text, next, result, story, stage, read, chatbox, icon = "talk";
+        Map<String,String> branches = Map.of();
         Condition when;
         List<Action> actions = List.of();
     }
@@ -235,9 +239,12 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             }
             require(!s.arrival || s.route != null, "Arrival requires route");
             for (Hint h : s.hints) {
-                require(h.text != null && h.delay >= 0 && h.waypoint >= 0, "Invalid hint");
+                require(h.chatbox != null && h.delay >= 0 && h.waypoint >= 0 && h.radius >= 0
+                        && (h.radius == 0 || s.waystone != null), "Invalid hint");
                 require(!(h.arrival || h.waypoint > 0) || s.route != null, "Missing hint route");
-                if (h.chatbox != null) id(h.chatbox);
+                require(!h.endings.isEmpty() && h.endings.stream().allMatch(e -> e.matches("[a-z0-9_.-]+")),
+                        "Invalid scene endings");
+                id(h.chatbox);
             }
             actions(s.enter);
             actions(s.finish);
@@ -263,6 +270,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             if (!seen.add(node)) continue;
             for (Choice c : role.nodes.get(node).choices) {
                 if (story.equals(c.story) && !stage.id.equals(c.stage)) continue;
+                for (String target : c.branches.values()) if (!target.equals("$back")) todo.add(target);
                 if (c.result != null && story.equals(c.story)) {
                     if (stage.result.equals(c.result)) return true;
                     continue;
@@ -294,6 +302,12 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                     if (w.advancement != null) advancement(w.advancement, false);
                     if (w.item != null) require(BuiltInRegistries.ITEM.containsKey(id(w.item)), "Unknown item");
                     if (w.completed != null) require(stories.containsKey(w.completed), "Unknown prerequisite");
+                }
+                if (c.chatbox != null) id(c.chatbox);
+                for (var branch : c.branches.entrySet()) {
+                    require(c.chatbox != null && !branch.getKey().equals("finish") &&
+                            branch.getKey().matches("[a-z0-9_.-]+") && (role.nodes.containsKey(branch.getValue())
+                            || branch.getValue().equals("$back")), "Invalid scene branch " + branch);
                 }
                 actions(c.actions);
             }

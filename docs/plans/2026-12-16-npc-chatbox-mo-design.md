@@ -1,6 +1,6 @@
 # 化龙核心 · ChatBox 剧情演出与末的末影龙主题
 
-2026-12-16 · 设计定稿，待实现。作者决定由 NPC 对话和 ChatBox 平行承载不同场景。已验收版本仍按[总设计 rev 6](../NPC系统总设计.md)运行。本文只替代其传音部分的后续设计。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
+2026-12-16 · 首版已实现，实施修订见 §8，待实机验收。NPC 对话和 ChatBox 平行承载不同场景。[总设计 rev 8](../NPC系统总设计.md)取代 rev 6 中的传音规则。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
 
 ## 1. 范围与角色
 
@@ -49,12 +49,12 @@
 
 ## 6. 实现依据
 
-- 核心现状见 [GuideOverlay](../../src/main/java/com/zonlong/beloong/client/GuideOverlay.java)、[StoryProgress](../../src/main/java/com/zonlong/beloong/npcstory/StoryProgress.java)、[ScriptTalk](../../src/main/java/com/zonlong/beloong/npcstory/ScriptTalk.java)。旧 HUD 只接收 isScreen=false，单改 JSON 会回退到提示。
+- 播放入口见 [ScenePlayer](../../src/main/java/com/zonlong/beloong/client/ScenePlayer.java)、[StorySceneScreen](../../src/main/java/com/zonlong/beloong/client/StorySceneScreen.java)。[StoryProgress](../../src/main/java/com/zonlong/beloong/npcstory/StoryProgress.java) 与 [ScriptTalk](../../src/main/java/com/zonlong/beloong/npcstory/ScriptTalk.java) 共用 [ScenePlayback](../../src/main/java/com/zonlong/beloong/npcstory/ScenePlayback.java)。首版使用[角色主题](../../src/main/resources/data/beloong/chatbox/theme/gal/mo.json)和原生组件，进出场各 560 毫秒。
 - 本机参考根为 D:/Minecraft/开源模组参考文件/chatbox/src/main/。查 resources/data/test/chatbox/theme/gal.json 及 java/com/zhenshiz/chatbox/ 下的 data/ChatBoxTheme.java、component/ChatOption.java、component/FunctionalButton.java、client/screen/ChatBoxScreen.java、utils/chatbox/ChatBoxUtil.java、event/ChatBoxServerEvents.java。实施以实际依赖 JAR 为准。
 
 ## 7. 末影龙主题首稿预览
 
-三张图使用同一座虚构龙宫作衬景。背景、字体、文字和控件为合成概念效果，尚未导入 ChatBox。图中龙翼姓名牌与底板分离，旁白整块收起。落地时需验证独立组件的跨页显隐，避免空牌残留。三图均未加入角色立绘。
+三张图使用同一座虚构龙宫作衬景。以下图片是设计阶段的合成概念图，实机使用独立透明贴图、游戏字体和当前世界背景。图中龙翼姓名牌与底板分离，旁白整块收起。落地时需验证独立组件的跨页显隐，避免空牌残留。三图均未加入角色立绘。
 
 ### 旁白
 
@@ -67,3 +67,13 @@
 ### 末的台词
 
 ![石碑教学与底部翻页提示](assets/2026-12-16-chatbox-mo/dialogue.png)
+
+## 8. 修订 rev 2（2026-12-16）｜整合包首版
+
+根据作者确认的范围，首版只实现末的主题和三段演出。下面的数值取代 §2、§3 中的试排建议，后续以实际剧本和主题为准。
+
+- 末抵达后，玩家靠近石碑底座中心 9 格内触发教学。教学读完后约 30 秒（600 游戏刻）还未激活且在 12 格内，触发一次关心。首版延长旧提醒的间隔，给玩家留出走近和操作的时间。
+- 面板宽 94%，高 29.6%，底边预留 2%。正文起点约为屏宽的 11.7%，选项宽 46%。角色名牌用对话框附件，旁白清空附件。下图是无字控件拼版，背景色只用于展示透明边缘，实际排版和中英文长度待实机核验。
+- §5 中的完成判据采用化龙个人会话。ChatBox 的 `ChatBoxServerEvents.onSkipChat` 会将队长的翻页同步给队员。为保持每位玩家的独立进度，核心接管页序和结果核验，沿用原生的主题与阅读组件。升级依赖直接对齐整合包，未加版本判断或修改第三方源码。
+
+![末的主题控件与选项三态](assets/2026-12-16-chatbox-mo/controls.png)

@@ -139,7 +139,7 @@ final class StoryProgress {
             var round = PendingStoryRevoke.current(p.server, p.getUUID(), type(line.actor));
             if (round != null) state.putUUID("round", round.id());
         }
-        ScriptTalk.silence(p,name);
+        ScenePlayback.cancel(p,name);
         data(p).put(name,state);
         if (restore) state.putBoolean("restore",true);
         if (!DONE.equals(next) && line.at(next) != null) prepare(p,name,line,line.at(next),state);
@@ -285,7 +285,7 @@ final class StoryProgress {
         if (CgCompletionHandler.isPlaying(p)) return;
         // 收尾可能会传送演员、停止路线。失败重试时不能再要求恢复已消费的到达条件。
         state.putBoolean("finishing",true);
-        ScriptTalk.silence(p,name);
+        ScenePlayback.cancel(p,name);
         finish(p,name,line,s,state,npc);
     }
 
@@ -316,18 +316,43 @@ final class StoryProgress {
                 && pos.getX() <= a[3] && pos.getY() <= a[4] && pos.getZ() <= a[5];
     }
 
+    // 保持原有 hint0 / hint1 的幕内完成标记，已确认过的旧引导不重播。
+    static boolean awaitingScene(ServerPlayer p, String name) {
+        if (name == null) return false;
+        var line = lines().get(name);
+        var state = book(p,name);
+        var stage = line == null ? null : line.at(state.getString("stage"));
+        if (stage == null) return false;
+        for (int i=0; i<stage.hints.size(); i++)
+            if (stage.hints.get(i).required && !state.getBoolean("hint"+i)) return true;
+        return false;
+    }
+
     private static void hints(ServerPlayer p, String name, Stage stage, CompoundTag state) {
-        if (stage.hints.isEmpty() || ScriptTalk.busy(p)) return;
+        if (stage.hints.isEmpty() || ScriptTalk.busy(p) || p.containerMenu != p.inventoryMenu) return;
         for (int i = 0; i < stage.hints.size(); i++) {
             Hint h = stage.hints.get(i);
-            if (h.arrival && !state.getBoolean("arrived") || state.getInt("waypoint") < h.waypoint) continue;
             String key = "hint" + i;
             if (state.getBoolean(key)) continue;
+            // 按顺序解锁，前一段读完才允许为下一段计时。
+            if (h.arrival && !state.getBoolean("arrived") || state.getInt("waypoint") < h.waypoint) return;
+            int[] pos = stage.waystone;
+            if (h.radius > 0 && p.distanceToSqr(pos[0]+.5,pos[1]+.5,pos[2]+.5) > h.radius*h.radius) return;
             String timer = key + "At";
             long now = p.level().getGameTime();
             if (!state.contains(timer)) state.putLong(timer,now);
             if (now-state.getLong(timer) < h.delay) return;
-            ScriptTalk.hint(p,name,h.chatbox,h.text,key,state.getUUID("visit"),h);
+            UUID visit = state.getUUID("visit");
+            var line = lines().get(name);
+            ScenePlayback.start(p,name,h.chatbox,
+                    () -> lines().get(name) == line && active(p,name,stage.id) && book(p,name) == state
+                            && visit.equals(state.getUUID("visit")) && !complete(p,stage,state)
+                            && (!h.arrival || state.getBoolean("arrived")) && state.getInt("waypoint") >= h.waypoint,
+                    Set.copyOf(h.endings), result -> {
+                        state.putBoolean(key,true);
+                        state.putString(key+"Result",result);
+                    },
+                    () -> fail(p,state,"scene","Cannot play " + h.chatbox));
             return;
         }
     }

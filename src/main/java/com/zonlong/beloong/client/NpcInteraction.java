@@ -3,7 +3,6 @@ package com.zonlong.beloong.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.EntityHitResult;
-import net.neoforged.bus.api.EventPriority;
 import com.zonlong.beloong.npcstory.InteractionPayload.*;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -162,7 +161,7 @@ public final class NpcInteraction {
     @SubscribeEvent
     public void tick(ClientTickEvent.Pre event) {
         checkWorld(Minecraft.getInstance());
-        GuideOverlay.tick();
+        ScenePlayer.tick();
         if (nearby.isEmpty()) {
             visible = List.of();
             selected = null;
@@ -191,7 +190,6 @@ public final class NpcInteraction {
         rendered = null;
         if (mc.screen != null || mc.options.hideGui) return;
         var g = event.getGuiGraphics();
-        GuideOverlay.render(g);
         if (fade == 0) return;
         int slot = 0;
         for (var t : fading) {
@@ -217,13 +215,7 @@ public final class NpcInteraction {
         }
     }
 
-    public static void voice(Voice msg) {
-        GuideOverlay.receive(msg);
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void confirm(InputEvent.MouseButton.Pre event) {
-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT && event.getAction() == GLFW.GLFW_PRESS
-                && GuideOverlay.confirm()) event.setCanceled(true);
+    public static void scene(Scene msg) {
+        ScenePlayer.receive(msg);
     }
 }

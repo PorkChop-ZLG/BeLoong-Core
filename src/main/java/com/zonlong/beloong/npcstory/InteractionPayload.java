@@ -41,24 +41,23 @@ public record InteractionPayload(List<Target> targets) implements CustomPacketPa
         }
     }
 
-    public record Voice(String chatbox, String text, int token) implements CustomPacketPayload {
-        public static final Type<Voice> TYPE = new Type<>(ResourceLocation.parse("beloong:npc_voice"));
-        public static final StreamCodec<ByteBuf, Voice> CODEC = StreamCodec.composite(
-                ByteBufCodecs.STRING_UTF8, Voice::chatbox, ByteBufCodecs.STRING_UTF8, Voice::text, ByteBufCodecs.VAR_INT, Voice::token, Voice::new);
-        public Type<Voice> type() { return TYPE; }
-        public static void receive(Voice data, IPayloadContext ctx) {
-            NpcInteraction.voice(data);
-        }
+    public record Scene(String chatbox, int token) implements CustomPacketPayload {
+        public static final Type<Scene> TYPE = new Type<>(ResourceLocation.parse("beloong:npc_scene"));
+        public static final StreamCodec<ByteBuf,Scene> CODEC = StreamCodec.composite(
+                ByteBufCodecs.STRING_UTF8,Scene::chatbox,ByteBufCodecs.VAR_INT,Scene::token,Scene::new);
+        public Type<Scene> type() { return TYPE; }
+        public static void receive(Scene data, IPayloadContext ctx) { NpcInteraction.scene(data); }
     }
 
-    /** 仅确认提示，不接受来自客户端的剧情 ID、幕或目标。 */
-    public record Acknowledge(int token) implements CustomPacketPayload {
-        public static final Type<Acknowledge> TYPE = new Type<>(ResourceLocation.parse("beloong:npc_voice_ack"));
-        public static final StreamCodec<ByteBuf,Acknowledge> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT,Acknowledge::token,Acknowledge::new);
-        public Type<Acknowledge> type() { return TYPE; }
-        public static void receive(Acknowledge data, IPayloadContext ctx) {
-            if (ctx.player() instanceof ServerPlayer p) ScriptTalk.confirm(p,data.token);
+    /** 只接收本页操作，客户端不能指定下一页、结局或剧情动作。 */
+    public record SceneStep(int token, int sequence, int choice) implements CustomPacketPayload {
+        public static final Type<SceneStep> TYPE = new Type<>(ResourceLocation.parse("beloong:npc_scene_step"));
+        public static final StreamCodec<ByteBuf,SceneStep> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT,SceneStep::token,ByteBufCodecs.VAR_INT,SceneStep::sequence,
+                ByteBufCodecs.VAR_INT,SceneStep::choice,SceneStep::new);
+        public Type<SceneStep> type() { return TYPE; }
+        public static void receive(SceneStep data, IPayloadContext ctx) {
+            if (ctx.player() instanceof ServerPlayer p) ScenePlayback.step(p,data);
         }
     }
 }

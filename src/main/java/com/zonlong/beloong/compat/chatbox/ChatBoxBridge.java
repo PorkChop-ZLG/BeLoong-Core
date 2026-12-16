@@ -11,11 +11,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * NPC 对话系统 → ChatBox 的**唯一**桥接点。
- * <p>
- * <b>全项目只有这个类 import ChatBox 的类。</b>把它单独放在 {@code compat/chatbox/} 下，与
- * {@code compat/{dragonsurvival,ftbchunks,ironsspellbooks,betterendisland}} 同一惯例：
- * 第三方耦合只存在于一个文件里，将来对方改 API 时只需要改这里。
+ * 旧式 NPC 回复打开公共 ChatBox 对话的桥接点。V3 个人演出走 {@link SceneScript}，
+ * 共享 ChatBox 的数据加载，但不触发队伍广播。
  * <p>
  * ChatBox 在本项目是 {@code type="required"} / {@code side="BOTH"} 的依赖
  * （{@code src/main/templates/META-INF/neoforge.mods.toml}）⇒ 这里的硬引用与模组元数据一致，
@@ -56,10 +53,7 @@ public final class ChatBoxBridge {
     /**
      * 预检：ChatBox 那侧到底有没有这段对话的这个组这一页。
      * <p>
-     * 用**ChatBox 自己的表**（都是 public 字段）而不是我们另存一份：这样预检的结论与它稍后真正
-     * 查表的结果一致。顺带还堵住了它的一条脆弱路径 —— 客户端渲染成功后会回执 {@code SKIP_CHAT_C2S}，
-     * 而服务端在处理该回执时**不判空、不查越界**（{@code SimplePayload.java:164}）；
-     * 只要我们放行的目标确实存在，那条路径就不会被我们触发。
+     * 直接使用 ChatBox 当前已加载的表，避免打开不存在的组，或把越界页当作关闭请求。
      *
      * @return true 表示可以安全调用 {@link #open}；false 时已（至多一次地）打过英文 WARN
      */

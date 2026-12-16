@@ -62,7 +62,11 @@ final class NpcActions {
             }
             case "sound" -> p.playNotifySound(BuiltInRegistries.SOUND_EVENT.getOptional(id(a.value)).orElseThrow(),
                     SoundSource.PLAYERS,1,1);
-            case "chatbox" -> ScriptTalk.hint(p,"",a.value,"","",visit,null);
+            case "chatbox" -> {
+                if (ScenePlayback.playing(p)) return Outcome.WAIT;
+                if (!ScenePlayback.start(p,"",a.value,() -> true,java.util.Set.of("finish"),
+                        result -> {},() -> {})) return Outcome.FAILED;
+            }
             case "shop" -> {
                 if (!ShopCompat.isShopAvailable(a.value)) {
                     p.displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.shop.not_found",a.value),true);

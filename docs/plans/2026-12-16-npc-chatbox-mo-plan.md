@@ -1,6 +1,6 @@
 # 末的 ChatBox 剧情演出实施计划
 
-2026-12-16 · [设计与范围](2026-12-16-npc-chatbox-mo-design.md) · 待执行
+2026-12-16 · [设计与范围](2026-12-16-npc-chatbox-mo-design.md) · 首版已构建，待整合包实机验收
 
 1. 确认三种静态画面。先看面板是否遮挡角色、选项对比度和旁白留白。拆分无字透明资源，按主题归档 dialog_box、option 三态、log / auto / fast_forward 两态、backdrop、next 与可选纹章。
 2. 用原生主题试排。检查宽高参考轴、按钮热区、文字换行、隐藏与恢复。验证动画只在进出时播放。历史页保留原生实现。
@@ -19,4 +19,9 @@
 | 5. 恢复 | 中途断线从本段开头重播。失效幕不复播，重复关闭不重复结算，坏资源可恢复操作 |
 | 6. 多人 | 同队两人处于不同幕，队长翻页不影响另一人。专服无客户端类加载错误 |
 
-构建与实机验收分开记录。本轮仅交付设计与预览，不部署游戏资源。
+## 修订 rev 2（2026-12-16）｜首版实施记录
+
+- [主题](../../src/main/resources/data/beloong/chatbox/theme/gal/mo.json)和[透明控件](../../src/main/resources/assets/beloong/textures/chatbox/gal/mo)随核心发布，三段剧本和中英文文本随整合包发布。立绘另期制作。上表仍为实机验收清单。
+- ChatBox 会将队长的原生跳页同步给队员。化龙调用 `StorySceneScreen` 复用原生屏幕、对话框、历史、选项和功能按钮，由 `SceneScript` 与 `ScenePlayback` 对齐玩家个人页序。ChatBox 源码与 Mixin 均未修改。依赖按整合包文件核对，使用 Curse Maven 文件 10084503。
+- 开场进出各 560 毫秒。石碑教学和关心的触发距离首稿分别为 9 格、12 格，两段间隔 600 游戏刻。具体剧情入口和恢复规则见[使用与验收](../NPC剧本使用与验收.md)。
+- 构建命令为 `.\gradlew.bat build --rerun-tasks --no-build-cache --offline --no-configuration-cache -x test --console=plain`。23:05 构建成功，退出码 0，编译警告 0。保留 Gradle 和已过时 API 的提示。23:08 已将核心、三段演出、两份 NPC 剧本和双语文本装入整合包，原传音已归档。已核对核心文件哈希，未启动游戏或运行自动化测试。

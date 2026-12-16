@@ -155,7 +155,7 @@ public class NpcDialogueScreen extends Screen {
             if (minecraft.screen instanceof NpcDialogueScreen old && old.openId == payload.openId()) old.onClose();
             return;
         }
-        GuideOverlay.suspend();
+        ScenePlayer.interrupt();
         if (payload.openId() < 0) NpcInteraction.dialogueOpened();
         Entity speaker = minecraft.level == null ? null : minecraft.level.getEntity(payload.entityId());
 

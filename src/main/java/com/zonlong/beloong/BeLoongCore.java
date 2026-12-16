@@ -207,10 +207,10 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("4");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("5");
         dialogueRegistrar.playToClient(InteractionPayload.TYPE, InteractionPayload.CODEC, InteractionPayload::receive);
-        dialogueRegistrar.playToClient(InteractionPayload.Voice.TYPE, InteractionPayload.Voice.CODEC, InteractionPayload.Voice::receive);
-        dialogueRegistrar.playToServer(InteractionPayload.Acknowledge.TYPE, InteractionPayload.Acknowledge.CODEC, InteractionPayload.Acknowledge::receive);
+        dialogueRegistrar.playToClient(InteractionPayload.Scene.TYPE, InteractionPayload.Scene.CODEC, InteractionPayload.Scene::receive);
+        dialogueRegistrar.playToServer(InteractionPayload.SceneStep.TYPE, InteractionPayload.SceneStep.CODEC, InteractionPayload.SceneStep::receive);
         dialogueRegistrar.playToServer(InteractionPayload.Talk.TYPE, InteractionPayload.Talk.CODEC, InteractionPayload.Talk::receive);
         dialogueRegistrar.playToClient(
                 NpcDialogueOpenPayload.TYPE,
