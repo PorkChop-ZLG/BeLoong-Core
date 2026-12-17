@@ -1,44 +1,40 @@
 # 化龙核心 NPC V3｜新会话交接
 
-2026-12-16 · 写给没有前文的接手会话
+2026-12-17 · 序章与末的 ChatBox 立绘 V2.1 已验收
 
-**本轮已经收尾。** 作者装入修复版后在化龙整合包实机测试，反馈「我测试下来都很正常」，明确不再审查。请把这个版本当作后续开发基线。当前没有待执行的修复任务，等作者给出新目标。没有单独的多人、专服或每个异常场景的验收记录。
+**本阶段已收尾。** 作者实机确认正常。沿用 NPC V3 和三段正式演出，保留现有进度。无需重建、重装或重新开展审查。多人、专服、超宽屏、英文排版和全部分支组合没有单独的完整验收记录。
 
-## 1. 先认清两个仓库
+## 1. 先认清三个仓库
 
-| 用途 | 本机位置 | 交接时状态 |
+| 用途 | 本机位置 | 本轮交接记录 |
 |---|---|---|
-| 化龙核心 NPC 模组 | `D:\Minecraft\BeLoong-Core-NPC` | 分支 `NPC`，HEAD `c4bc504`，较本地记录的 `origin/NPC` 领先 2 个提交。写本文前工作树干净 |
-| 化龙整合包实例 | `D:\BeLoong\.minecraft\versions\BeLoong` | 分支 `dev`，HEAD `192b85cd`，较本地记录的 `origin/dev` 领先 1 个提交，NPC 剧本和 jar 仍有未提交改动 |
+| 化龙核心 NPC | `D:\Minecraft\BeLoong-Core-NPC` | 分支 `NPC`。首次立绘提交 `8dd8a12`，本次收尾时本机仍显示 12 张 PNG 相对该提交有差异。提交由作者管理 |
+| 化龙整合包 | `D:\BeLoong\.minecraft\versions\BeLoong` | 分支 `dev`，`a3e13db4` 含三段剧情和正式 JAR。提交由作者管理 |
+| Blender 立绘 | `D:\Blender\BeLoong_Portraits` | 分支 `main`，正式标签 `mo-v2.1`，提交 `a3e0689`。首版归档 `61d6b6d`。工程与图片用 Git LFS |
 
-接手后先看 `D:\Minecraft\AGENTS.md` 和 [项目约定](../../AGENTS.md)，再核对两处的分支和工作树。`D:\Minecraft\BeLoong-Core` 是另一个检出，NPC 工作在带 `-NPC` 的目录进行。上述提交和远端差距只是交接快照，没有重新抓取远端。作者自己提交，本次没有代为提交或推送。
+先读 `D:\Minecraft\AGENTS.md` 和[项目约定](../../AGENTS.md)。工作区状态会变化，接手时重新核对。NPC 开发在带 `-NPC` 的检出进行。模组内的主题、整合包剧本和 Blender 源工程分别维护。
 
 ```powershell
 git -C 'D:\Minecraft\BeLoong-Core-NPC' status -sb
-git -C 'D:\Minecraft\BeLoong-Core-NPC' log -3 --oneline
 git -C 'D:\BeLoong\.minecraft\versions\BeLoong' status -sb
+git -C 'D:\Blender\BeLoong_Portraits' status -sb
 ```
 
-模组提交顺序为 `a0ececf`（同步主线后的基点）→ `63f5f49`（V3 重构）→ `c4bc504`（V3 修复）。此前记录若还停在 `63f5f49`，以修复提交为准。
+只拿模组无法还原序章。以下清单相对整合包根目录。
 
-**最容易漏掉的是整合包侧未跟踪的 JSON。** 只拿模组仓库重建无法还原本次验收的序章。以下清单相对整合包根目录。
-
-| 状态 | 文件 |
+| 作用 | 文件 |
 |---|---|
-| 已修改 | `mods/beloong-1.1.3.jar` |
-| 已修改 | `kubejs/data/beloong/beloong/npc_dialogue/` 下的 `mo.json`、`dihuang_loong.json`，已移除旧回复，避免再次跳去旧 ChatBox 流程 |
-| 未跟踪 | `kubejs/data/beloong/beloong/npc_script/` 下的 `prologue.json`、`mo.json`、`dihuang_loong.json`、`other.json` |
-| 未跟踪 | `kubejs/data/beloong/advancement/story/stone_use.json` |
-| 未跟踪 | `kubejs/data/beloong/chatbox/dialogues/guide/` 下的 `call.json`、`stone.json`、`reminder.json` |
-
-同一工作树还有 `config/PaginatedAdvancements.json5`、`config/biomeswevegone/world_generation.json` 和 `options.txt` 的变动。它们不在这次 NPC 交付清单内，保留原状。不要为了清理工作树而覆盖整合包文件。
+| 核心 | `mods/beloong-1.1.3.jar` |
+| 剧情与角色 | `kubejs/data/beloong/beloong/npc_script/` 下的 `prologue.json`、`mo.json`、`dihuang_loong.json`、`other.json` |
+| 石碑事件 | `kubejs/data/beloong/advancement/story/stone_use.json` |
+| 正式演出 | `kubejs/data/beloong/chatbox/dialogues/prologue/` 下的 `awakening.json`、`waystone.json`、`assistance.json` |
 
 ## 2. 作者已经定下的规则
 
 - **线性剧情按玩家、剧情线和当前幕推进。** 原版进度可以记录里程碑、作为明确指定的历史条件或本幕事件。玩家提前得到后段进度，不能据此推断当前章。序章从本轮 CG 正式开场后建立书签。新系统正常保存、重进和超时重开仍然需要支持。作者已取消旧存档进度迁移。
 - **剧情尽量由数据包编排。** 常规新增台词、选项、路线和已有动作组合放在整合包。正文放语言文件，剧本引用翻译键。用户希望由助手完成编写，说明时优先用游戏里的例子。
 - **万物皆可 NPC。** 普通实体也能按类型和标签参与。默认交谈键为可改绑的 F，右键可单独配置。与换手共用 F 时，只有看得见、当前有效的交谈提示才优先。
-- **面对面对话用核心，远程引导用 ChatBox。** 核心负责多段分支、返回、已读、历史、原生动作和路线。末带路直接调用路线系统。ChatBox 只承担序章中的远程提示。左键确认前提示保留，玩家直接交谈或完成目标会撤销过时提示。未确认且仍有效的提示在重进后可恢复。
+- **核心对话与 ChatBox 平行存在。** 普通交谈、分支、交易与带路沿用核心。三处旧传音改为末的正式演出，使用 `beloong:gal/mo`。进入后锁定移动，禁止主动退出，允许未读快进，遇到选项停下。断线不结算，再次进入仍有效的演出时从该段开头重播。翻页和结算按玩家独立处理。
 - **UI 延续原神式交谈布局。** 选项使用半圆左端、图标和语言文件颜色。保留原有黄色格式码 `§e`，不要统一剥掉。只有明确的返回选项才用 `$back`。
 - **命名要分清。** NPC 叫「末」，星辰龙玩家化形叫「末影龙娘」。不要因共用模型就合并名字或批量替换资源 ID。
 
@@ -48,8 +44,8 @@ git -C 'D:\BeLoong\.minecraft\versions\BeLoong' status -sb
 
 | 幕 | 玩家看到的流程与完成条件 |
 |---|---|
-| `opening` → `meet` | 末登场，CG 结束后呼唤玩家。与末交谈并确认跟随 |
-| `stone` → `teach` | 末走第一条路线。玩家本幕正常使用龙宫主殿石碑，Waystones 确认本人已激活，再找末听讲解。底座在龙宫 `[0, 78, -57]`，上下半块都可。潜行编辑不算，提前激活过可再次使用。末抵达只决定何时提示 |
+| `opening` → `meet` | 末登场，CG 结束后播放「苏醒」。与末交谈并确认跟随 |
+| `stone` → `teach` | 末走第一条路线。玩家本幕正常使用龙宫主殿石碑，Waystones 确认本人已激活，再找末听讲解。底座在龙宫 `[0, 78, -57]`，上下半块都可。潜行编辑不算，提前激活过可再次使用。末抵达且玩家距碑座中心 9 格内触发教学。教学后等 600 游戏刻，仍未激活且在 12 格内时关心一次。看完演出不能替代使用石碑 |
 | `walk_throne` → `audience` | 末走第二条路线。末真实抵达且玩家进入觐见区后，才可与帝交谈。两条回答均能汇合 |
 | `ask` → `walk_pool` | 向末询问化龙池。末获得加速并走第三条路线，双方到场后开放池边话题 |
 | `pool` → `transform` → `farewell` → `done` | 池边交谈、化龙、告别。末回入口，查询显示 `done [completed]` |
@@ -64,12 +60,12 @@ git -C 'D:\BeLoong\.minecraft\versions\BeLoong' status -sb
 
 | 要做的事 | 从哪里开始 |
 |---|---|
-| 剧情先后、目标、进出幕动作、传音时机 | `beloong/npc_script/prologue.json` |
+| 剧情先后、目标、进出幕动作、演出时机 | `beloong/npc_script/prologue.json` |
 | 末和帝的正式分支 | `beloong/npc_script/mo.json`、`dihuang_loong.json` |
 | 白龙商店 | `beloong/npc_script/other.json` |
 | 分身、开场 CG、超时与保留规则 | `beloong/npc_story/mo.json` |
 | 修改带路坐标 | 前两条在模组 `src/main/resources/data/beloong/beloong/npc_route/`，第三条在整合包 `beloong/npc_route/mo_route_3.json` |
-| 传音内容和外观 | 整合包 `chatbox/dialogues/guide/`，模组 [引导主题](../../src/main/resources/data/beloong/chatbox/theme/guide.json)。旧 ChatBox 长对话文件还在，部分翻译键仍被核心使用 |
+| 演出内容和外观 | 整合包 `chatbox/dialogues/prologue/`，模组[末主题](../../src/main/resources/data/beloong/chatbox/theme/gal/mo.json)与[立绘](../../src/main/resources/assets/beloong/textures/chatbox/gal/mo/portraits/) |
 | 中英文文本 | 模组 `src/main/resources/assets/beloong/lang/` 与整合包 `kubejs/assets/beloong/lang/`。先搜翻译键确认归属 |
 
 ### 修改模组能力
@@ -81,23 +77,31 @@ Java 根目录为 `src/main/java/com/zonlong/beloong/`。以下路径均相对�
 | `npcstory/NpcScripts.java` | 剧本、角色、路线成批校验和发布。加载失败时保留上次成功的定义。检查进度依赖及结局从入口是否静态可达 |
 | `npcstory/StoryProgress.java`、`StoryCommands.java` | 玩家书签 `BeloongStoryV1`、幕、轮次、目标、引导、管理员查询与恢复 |
 | `npcstory/NpcPrologueHandler.java`、`NpcStoryHandler.java`、`PendingStoryRevoke.java` | CG 开场、私有分身、租约、离线结算与超时重开 |
-| `npcstory/ScriptTalk.java`、`NpcActions.java`、`InteractionPayload.java` | 服务端话题筛选、已选路径的轮次绑定、回复、动作断点、传音确认。对话协议为 4，多人须同步更新两端 |
+| `npcstory/ScriptTalk.java`、`NpcActions.java`、`InteractionPayload.java` | 服务端话题筛选、已选路径的轮次绑定、回复、动作断点。对话协议为 5，多人须同步更新两端 |
 | `entity/NpcEntity.java`、`entity/ai/NpcRouteGoal.java` | 路线归属、路点、真实终点回执、受阻重试。不能仅凭下标越界认定抵达 |
 | `npcstory/WaystoneObjective.java` | 将石碑点击、隐藏进度与 Waystones 个人激活状态关联起来 |
-| `client/NpcInteraction.java`、`NpcDialogueScreen.java`、`NpcDialogueOptionButton.java`、`GuideOverlay.java` | F 提示与右键分流、交谈界面、长文本分页、传音与左键确认 |
+| `client/NpcInteraction.java`、`NpcDialogueScreen.java`、`NpcDialogueOptionButton.java` | F 提示与右键分流、交谈界面、长文本分页 |
+| `npcstory/ScenePlayback.java`、`compat/chatbox/SceneScript.java` | 玩家演出会话、剧本页与结局核验 |
+| `client/StorySceneScreen.java`、`ScenePlayer.java`、`MoRenderer.java` | 进出场、阅读与暂隐。末的人物页临时隐藏场景内同角色实体以免重影 |
 
 排查卡幕时先查当前幕、演员坐标和路线。`/beloong story @s beloong:prologue retry` 可重试受阻路点，已到终点时不会折返。若状态是 `blocked`，先修正失败步骤并重载，再用 `retry` 继续。动作断点按下标保存，修复期间保持已成功步骤的顺序。`set <幕名>` 会跳过入幕动作，仅适合明确的定位或恢复操作。
 
 ## 5. 已验收版本与资料时效
 
-- 实例安装文件为 `D:\BeLoong\.minecraft\versions\BeLoong\mods\beloong-1.1.3.jar`。**修复前后文件名相同。** 交接时重新读取的 SHA-256 为 `2458316D7F5E7B3D43E0C2EC9F8D1E86DBE6D42BC224CE80DFCE263E4B421155`。
-- `D:\Minecraft\tools\npc-fix-20261216-185729\` 下的 `previous` 保存修复前文件，`package` 保存本轮部署副本，`build.log` 为构建记录。它们在仓库外。更早的 `npc-20261216-171711` 不是本轮验收包。
-- 上轮在 NPC 项目中使用 Java 21 和 `.\gradlew.bat build --rerun-tasks --no-build-cache --offline --no-configuration-cache -x test --console=plain` 构建成功。作者随后实测正常。仅在新任务需要构建时参考此命令。
-- [NPC 系统总设计](../NPC系统总设计.md) 以文末 **rev 6** 为准。[剧情设计](2026-12-16-npc-story-stages-design.md)与[对话设计](2026-12-16-npc-dialogue-interaction-design.md)以各自 **rev 2** 为准。[剧本使用与验收](../NPC剧本使用与验收.md)有完整实测路径和字段说明。上述文档中的「待验收」写于作者反馈前，本交接记录了后续结果。
+- 2026-12-17 的安装文件 SHA-256 为 `FB64D3D7928220FA3A78320C82E53B4E9A5BCA113C73319E0E9E7AD7E0E0F954`。历次构建使用相同文件名，早期交接和初版记录中的散列只对应当时构建。
+- [NPC 系统总设计](../NPC系统总设计.md)以 rev 8 的个人演出机制和 rev 9 的立绘接入为准。[主题设计](2026-12-16-npc-chatbox-mo-design.md)的 §9 记录逐页映射，§10 记录 V2.1 定稿。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)末尾是交付记录。
+- [剧情设计](2026-12-16-npc-story-stages-design.md)和[交互设计](2026-12-16-npc-dialogue-interaction-design.md)保留 V3 基础规则。[剧本使用与验收](../NPC剧本使用与验收.md)包含三条原生预览命令。直接打开剧本可看构图和选项，核心个人进度与实体显隐需由正式流程触发。
 - [V3 审查记录](../reviews/2026-12-16-npc-v3-code-review.md)保留的是修复前的问题与行号。第 2–4、6–21 项共 19 项已处理，第 1、5 项属于不再支持的旧档迁移，第 22 项重复提示随传音改版一并收起。F 闪回、村民循环、黄字和传音自动消失也已处理。不要从旧勾选框重新派发修复任务。
 
-## 6. 留给下一次讨论
+## 6. 立绘制作与后续范围
 
-**ChatBox 立绘仍未制作。** 作者已有参考图 `D:\DSH Latest\tools\final\enderdragon-girl-sheet-final-1920x1080.jpg`，交接时确认文件存在。该图为高清二次元画风，作者倾向方块人画风或直接从模型取景。待作者决定后再做，暂不接入原图。
+在 Blender 仓库先看 `README.md` 和 `docs/2026-12-17-portrait-workflow-design.md`。角色使用 YSM 完整原模衍生的专用工程，原模贴图外链。初遇时保留克制的表情、方块五指手套与左手龙爪。V2.1 在 V2 布光基础上单独调暖皮肤。
 
-本轮作者要求独立处理，不开子代理、不做自动化测试、不用 Computer Use，实测由作者完成。新会话按作者最新指示确定工作范围。作者说「先讨论」时只讨论，得到实施指示后再改动。当前仅完成交接，无需重建、覆盖整合包或启动新一轮审查。
+| 用途 | 相对 Blender 仓库根目录 |
+|---|---|
+| 正式工程 | `01_Characters/mo/v2_1/mo_portrait_v2_1.blend`，内含 48 个姿态资产 |
+| 批量重建 | 按 `06_Tools/README.md` 执行 `skin edition` 和 `skin source`。未加 `skin` 会生成 V2 |
+| 预览与交付 | `05_Previews/mo/v2_1/index.html` 为三版对照。只交付 `04_GameAssets/mo/v2_1/` 的 12 张透明 PNG，保留模组同名元数据 |
+| 剧情映射 | `04_GameAssets/mo/story.csv`，25 页人物台词与 3 页旁白。首两页旁白后，在「……醒了？」首次出现，姓名保持「？？？」 |
+
+本期到此结束。新角色、好感度、个人线、回忆与动态立绘均未排期。待作者提出下一项需求再继续。

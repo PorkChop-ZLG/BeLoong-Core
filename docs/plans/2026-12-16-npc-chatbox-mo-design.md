@@ -1,12 +1,12 @@
 # 化龙核心 · ChatBox 剧情演出与末的末影龙主题
 
-2026-12-17 · 演出规则见 §8，末的立绘接入见 §9，待作者验收。NPC 对话和 ChatBox 平行承载不同场景。[总设计 rev 9](../NPC系统总设计.md)取代 rev 6 中的传音规则。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
+2026-12-17 · 演出规则见 §8，末的立绘接入见 §9，V2.1 定稿见 §10，作者已实机验收。NPC 对话和 ChatBox 平行承载不同场景。[总设计 rev 9](../NPC系统总设计.md)取代 rev 6 中的传音规则。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
 
 ## 1. 范围与角色
 
 每个角色拥有独立主题。首期只写 NPC「末」的序章，建议 ID 为 `beloong:gal/mo`。剧本显式指定主题，旁白、玩家回应、暂未揭名的「？？？」沿用本段主角的主题。以后多人同场由剧本选主视角，避免逐句换肤。保留 NPC 与星辰龙玩家化形「末影龙娘」的身份区分。
 
-普通询问、交易、带路继续用 NPC V3。一次完整的情境交谈用 ChatBox，允许事件触发或从 NPC 选项进入。今后独立 GalGame 可复用播放入口，无须绑定实体。好感度、个人线、回忆、存读档和其他角色主题留待以后。立绘另期基于 YSM 建立 Blender 专用模型，独立绑骨和表情，输出透明 PNG。本轮不画人物。
+普通询问、交易、带路继续用 NPC V3。一次完整的情境交谈用 ChatBox，允许事件触发或从 NPC 选项进入。今后独立 GalGame 可复用播放入口，无须绑定实体。好感度、个人线、回忆、存读档和其他角色主题留待以后。末的立绘已由 YSM 原模衍生的 Blender 专用模型输出为透明 PNG。
 
 ## 2. 序章三段
 
@@ -80,7 +80,7 @@
 
 ## 9. 修订 rev 3（2026-12-17）｜末的序章立绘
 
-作者确认本轮接入完整 YSM 原模制作的 Blender 静态立绘，取代 §1 暂缓人物制作的安排。角色称为「末」。初遇在「……醒了？」首次出现，姓名保留「？？？」。两页开场旁白和沉默分支的呼吸旁白只留环境。正式演出以常规五官为主，轻松场景可以另用漫画表情。
+作者确认本轮接入完整 YSM 原模制作的 Blender 静态立绘，角色称为「末」。初遇在「……醒了？」首次出现，姓名保留「？？？」。两页开场旁白和沉默分支的呼吸旁白只留环境。正式演出以常规五官为主，轻松场景可以另用漫画表情。
 
 ### 图层与布局
 
@@ -90,7 +90,7 @@
 - [个人剧情屏幕](../../src/main/java/com/zonlong/beloong/client/StorySceneScreen.java)对无独立关键帧的 `actor_` 立绘应用本段进退场透明度。中途从旁白进入人物页时用 240 毫秒淡入，连续换表情不重新入场。带自定义动画的资源仍由 ChatBox 控制。原生 ChatBox 直接打开同一剧本时可查看构图和分支，但不经过化龙的淡入、收尾或个人进度回执。
 
 - 只在个人演出中显示末的立绘时，[MoRenderer](../../src/main/java/com/zonlong/beloong/client/MoRenderer.java) 通过 [ScenePlayer](../../src/main/java/com/zonlong/beloong/client/ScenePlayer.java) 核对当前屏幕、主题 `beloong:gal/mo` 和人物页，暂时跳过场景内末实体的绘制。回顾和暂隐沿用当前页，旁白或离场后恢复原有可见性判定。NPC 在服务端的位置、碰撞与路线不变。其他主题和玩家化形不经过这条规则。
-- 制作入口在 `D:\Blender\BeLoong_Portraits\01_Characters\mo\mo_portrait.blend`。工程目录的 `04_GameAssets/mo/story.csv` 与下表对应，PNG 会随核心一起打包，游戏不需要 Blender 或外部原模。
+- 制作入口在 `D:\Blender\BeLoong_Portraits\01_Characters\mo\v2_1\mo_portrait_v2_1.blend`。工程目录的 `04_GameAssets/mo/story.csv` 与下表对应，PNG 会随核心一起打包，游戏不需要 Blender 或外部原模。
 
 ### 剧情对应表
 
@@ -130,3 +130,16 @@
 ### 原生行为依据
 
 对照本机 `D:/Minecraft/开源模组参考文件/chatbox/src/main/java/com/zhenshiz/chatbox/` 下的 `data/ChatBoxDialogues.java` 的 `setPortraitDialogues`、`client/screen/ChatBoxScreen.java` 的 `getRenderList`、`component/Portrait.java` 的 `realWidth` 和 `component/AbstractComponent.java` 的 `realX`、`realY`。后续升级时复核图层、暂隐和宽高参考轴。
+
+## 10. 修订 rev 4（2026-12-17）｜V2.1 暖肤版定稿
+
+作者确认 V2 的表情、动作与布光，再选定 V2.1 肤色，整合包实测反馈正常。下表作为后续新增立绘的角色依据。
+
+| 方面 | 正式约定 |
+|---|---|
+| 初遇 | 末与玩家尚不熟悉，保持高冷和庄严。以视线、眉眼和小幅手势表达情绪。保留 `tease` 的似笑非笑、`happy` 的欣慰和 `worried` 的关切。欣慰与释然都保留眼睛 |
+| 造型 | 右手戴分指方块手套，左手保留龙爪。立绘模型独立调整，实机实体模型与 YSM 原模保持原样 |
+| 色彩 | 沿用低饱和度冷色光，只在皮肤材质加入淡桃色，紫色眼睛和护甲保持原色 |
+| 资源 | Blender 仓库标签 `mo-v2.1`，正式图在 `04_GameAssets/mo/v2_1/`。按原名放入模组 `src/main/resources/assets/beloong/textures/chatbox/gal/mo/portraits/`，保留同名 `.png.mcmeta`。§9 的 28 页映射继续生效 |
+
+未来其他角色可以复用制作流程，独立选择绑定、神态和 UI 主题。好感度、个人线和回忆等功能仍留在后续设计范围。

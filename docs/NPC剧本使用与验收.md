@@ -1,6 +1,6 @@
 # 化龍 NPC 剧本使用与验收
 
-2026-12-17 · 修订 rev 4 · 末的 ChatBox 序章加入立绘，待作者验收。
+2026-12-17 · 修订 rev 4 · 末的 ChatBox 序章采用 V2.1 立绘，作者已实机验收。
 
 ## 一、先看玩家体验
 
@@ -38,6 +38,16 @@
 5. 末到化龙池后自己先留在区域外，查询为 `walk_pool` 且路线 `arrived`。执行下方重试命令，末应留在终点，自己进区才推进。用 `/reload` 重载完好的数据再查，幕名和路线不应倒退。
 
 ### 立绘验收
+
+有命令权限时可以用以下任一条原生指令查看对应剧本，末尾的 `start` 是起始组。只看苏醒的第一张人物图可在第一条末尾加 ` 2`。
+
+```mcfunction
+/chatbox skip beloong:prologue/awakening start
+/chatbox skip beloong:prologue/waystone start
+/chatbox skip beloong:prologue/assistance start
+```
+
+原生指令可查看立绘、台词与选项。要观察核心的个人会话、进退场、场景实体显隐或结算，需按序章实际触发。
 
 开场前两页只显示环境和旁白。「……醒了？」第一次出现末，姓名仍为「？？？」。进入三选项页后检查眼睛、下巴和选项的间距，右键只收起文字与按钮，人物保留。选择沉默，呼吸旁白时应收起人物，再听到回答时恢复。教学和关心的不同分支见[逐页立绘对应表](plans/2026-12-16-npc-chatbox-mo-design.md)。
 
