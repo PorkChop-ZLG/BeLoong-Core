@@ -18,6 +18,10 @@ final class ScenePlayer {
     private static boolean originalHud;
     private static int syncing;
 
+    static boolean showsActor(String themeId) {
+        return screen != null && screen.owns(Minecraft.getInstance().screen) && screen.showsActor(themeId);
+    }
+
     static void receive(Scene msg) {
         if (msg.chatbox().isEmpty()) {
             if (pending != null && pending.token() == msg.token()) clear();

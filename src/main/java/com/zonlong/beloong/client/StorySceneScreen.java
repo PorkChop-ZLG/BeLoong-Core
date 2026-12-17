@@ -23,6 +23,8 @@ import java.util.function.Supplier;
  */
 final class StorySceneScreen extends ChatBoxScreen {
     private static final int FADE_MS = 560;
+    private static final int ACTOR_REVEAL_MS = 240;
+    private static final String ACTOR_PREFIX = "actor_";
     private final SceneScript script;
     private final ChatBoxTheme theme;
     private final HistoricalDialogueScreen log = new HistoricalDialogueScreen() {
@@ -35,7 +37,7 @@ final class StorySceneScreen extends ChatBoxScreen {
     };
     private SceneScript.Page page = SceneScript.START;
     private int sequence;
-    private long entered, leaving;
+    private long entered, leaving, actorEntered;
     private boolean finished;
 
     StorySceneScreen(SceneScript script) {
@@ -48,6 +50,9 @@ final class StorySceneScreen extends ChatBoxScreen {
     }
 
     boolean owns(Screen other) { return other == this || other == log; }
+    boolean showsActor(String themeId) {
+        return actorEntered != 0 && themeId.equals(script.data().theme);
+    }
     int sequence() { return sequence; }
     void release() {
         playBgm("");
@@ -92,6 +97,9 @@ final class StorySceneScreen extends ChatBoxScreen {
         dialogBox.setAttachments(dialogBox.name.isEmpty() || theme.dialogBox.attachment == null
                 ? new Attachment[0] : theme.dialogBox.attachment);
         setPortrait(d.setPortraitDialogues(portraits));
+        // 只有从无人物页进入角色页时才淡入，换表情、快进和重开回顾不重播。
+        if (portraits.stream().noneMatch(p -> p.getId().startsWith(ACTOR_PREFIX))) actorEntered = 0;
+        else if (actorEntered == 0) actorEntered = Util.getMillis();
         setBackgroundImage(d.backgroundImage);
         setChatOptions(d.setChatOptionDialogues());
         for (int i=0; i<chatOptions.size(); i++) {
@@ -187,6 +195,13 @@ final class StorySceneScreen extends ChatBoxScreen {
                         p.hidden = !dialogBox.isAllOver || !chatOptions.isEmpty();
                         p.y = source.y + dy + .16f*(float)Math.sin(now*.004);
                         p.setOpacity(alpha);
+                    }
+                    default -> {
+                        if (p.getId().startsWith(ACTOR_PREFIX) && p.keyframes.isEmpty()) {
+                            float reveal = Math.clamp((now-actorEntered)/(float)ACTOR_REVEAL_MS,0f,1f);
+                            float opacity = source.opacity == null ? 100f : source.opacity;
+                            p.setOpacity(opacity * Math.min(alpha/100f, reveal));
+                        }
                     }
                 }
             }

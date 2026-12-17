@@ -1,6 +1,6 @@
 # 化龍 NPC 剧本使用与验收
 
-2026-12-16 · 修订 rev 3 · 末的 ChatBox 序章已部署，待整合包手动验收。
+2026-12-17 · 修订 rev 4 · 末的 ChatBox 序章加入立绘，待作者验收。
 
 ## 一、先看玩家体验
 
@@ -37,6 +37,10 @@
 4. 手持雪球，近距离准星对准有话题的末点右键，应仅打开对话。按 F1 隐藏 HUD 后 F 应交换主副手。临时解绑交谈键，只有在原版交互距离内瞄准末才应显示右键提示，测完恢复绑定。
 5. 末到化龙池后自己先留在区域外，查询为 `walk_pool` 且路线 `arrived`。执行下方重试命令，末应留在终点，自己进区才推进。用 `/reload` 重载完好的数据再查，幕名和路线不应倒退。
 
+### 立绘验收
+
+开场前两页只显示环境和旁白。「……醒了？」第一次出现末，姓名仍为「？？？」。进入三选项页后检查眼睛、下巴和选项的间距，右键只收起文字与按钮，人物保留。选择沉默，呼吸旁白时应收起人物，再听到回答时恢复。教学和关心的不同分支见[逐页立绘对应表](plans/2026-12-16-npc-chatbox-mo-design.md)。
+
 ### 卡住时
 
 - `/beloong story @s beloong:prologue` 显示幕名和已加载向导的坐标、路线及路点下标。记录当时的幕名、上一项操作和截图。没有权限时使用开启命令的测试档。
@@ -69,6 +73,7 @@
 - `route` 在进入时直接指派路线，额外写 `arrival: true` 才要求走完。`enter` 和 `finish` 分别列入场、收尾动作。`mirror` 在通过后兼容授予旧进度。
 - `hints` 按顺序列出演出。每段填 `chatbox` 资源 ID，可选 `arrival`、`waypoint`、`radius`、`delay`。路点按通过数量计算，半径以本幕 `waystone` 底座中心为准。前一段读完且触发条件满足才开始计时，单位为游戏刻。`required: true` 在本段读完前锁定该剧情的对应话题。旧存档沿用幕内 `hint0`、`hint1` 记录，避免调整已发布段落顺序。
 - ChatBox 剧本使用 `isScreen: true`、`isPause: false`、`hideGui: true`、`isEsc: false`、`isHistoricalSkip: false`。主题为 `beloong:gal/mo`，见[主题文件](../src/main/resources/data/beloong/chatbox/theme/gal/mo.json)。正文与选项用翻译键，写在整合包 `kubejs/assets/beloong/lang/` 的中英文文件里。实际使用键可参考石碑剧本中的 `key.use`。
+- 每页的 `portrait` 数组先放 `backdrop`，角色台词加该页对应的 `actor_名称`，无选项页再加 `next`。例如石碑首句为 `["backdrop", "actor_point", "next"]`。仅替换人物时沿用同一画布、锚点与姓名位置，旁白省略人物。
 - 剧本从 `start` 组开始，选项通过 `next` 跳组。每个可达页面都必须能走到某个 `end_结果名` 组的无选项末页。幕的 `hints[].endings` 声明允许的结果名，省略时仅允许 `finish`。不使用页面命令、视频或选项命令。服务端记录结果，独立检查真实过幕条件。缺少必要资源时修复后重载，再按上面的 `retry` 恢复。
 
 ### 对话和动作

@@ -1,6 +1,6 @@
 # 化龙核心 · ChatBox 剧情演出与末的末影龙主题
 
-2026-12-16 · 首版已实现，实施修订见 §8，待实机验收。NPC 对话和 ChatBox 平行承载不同场景。[总设计 rev 8](../NPC系统总设计.md)取代 rev 6 中的传音规则。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
+2026-12-17 · 演出规则见 §8，末的立绘接入见 §9，待作者验收。NPC 对话和 ChatBox 平行承载不同场景。[总设计 rev 9](../NPC系统总设计.md)取代 rev 6 中的传音规则。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)
 
 ## 1. 范围与角色
 
@@ -77,3 +77,56 @@
 - §5 中的完成判据采用化龙个人会话。ChatBox 的 `ChatBoxServerEvents.onSkipChat` 会将队长的翻页同步给队员。为保持每位玩家的独立进度，核心接管页序和结果核验，沿用原生的主题与阅读组件。升级依赖直接对齐整合包，未加版本判断或修改第三方源码。
 
 ![末的主题控件与选项三态](assets/2026-12-16-chatbox-mo/controls.png)
+
+## 9. 修订 rev 3（2026-12-17）｜末的序章立绘
+
+作者确认本轮接入完整 YSM 原模制作的 Blender 静态立绘，取代 §1 暂缓人物制作的安排。角色称为「末」。初遇在「……醒了？」首次出现，姓名保留「？？？」。两页开场旁白和沉默分支的呼吸旁白只留环境。正式演出以常规五官为主，轻松场景可以另用漫画表情。
+
+### 图层与布局
+
+- [主题](../../src/main/resources/data/beloong/chatbox/theme/gal/mo.json)按 `actor_<名称>` 引用整张透明图。游戏图片位于 [portraits](../../src/main/resources/assets/beloong/textures/chatbox/gal/mo/portraits/)。每页显式列出 `portrait`，默认清空上一页。循环问答、分支跳转和从中间页查看都得到同一表情。
+- ChatBox 原生的层级从低到高为暗角 −50、立绘 −25、对话框 0、翻页晶体 5、选项 10、功能按钮 30。立绘在面板下方，所以右键暂隐仍能查看人物。三选项约占横向 27%～73%、纵向 40.3%～65.5%，眼睛和表情应留在其上方，关键手势可伸向两侧。
+- 正方形画布水平居中，顶部对齐。宽高都按屏高 100% 计算。原生 ChatBox 的 `portrait_width_percent` 会单独缩放宽度，整合包使用 100。若宽屏上人物变形，先核对该配置和主题的 `widthReference`。
+- [个人剧情屏幕](../../src/main/java/com/zonlong/beloong/client/StorySceneScreen.java)对无独立关键帧的 `actor_` 立绘应用本段进退场透明度。中途从旁白进入人物页时用 240 毫秒淡入，连续换表情不重新入场。带自定义动画的资源仍由 ChatBox 控制。原生 ChatBox 直接打开同一剧本时可查看构图和分支，但不经过化龙的淡入、收尾或个人进度回执。
+
+- 只在个人演出中显示末的立绘时，[MoRenderer](../../src/main/java/com/zonlong/beloong/client/MoRenderer.java) 通过 [ScenePlayer](../../src/main/java/com/zonlong/beloong/client/ScenePlayer.java) 核对当前屏幕、主题 `beloong:gal/mo` 和人物页，暂时跳过场景内末实体的绘制。回顾和暂隐沿用当前页，旁白或离场后恢复原有可见性判定。NPC 在服务端的位置、碰撞与路线不变。其他主题和玩家化形不经过这条规则。
+- 制作入口在 `D:\Blender\BeLoong_Portraits\01_Characters\mo\mo_portrait.blend`。工程目录的 `04_GameAssets/mo/story.csv` 与下表对应，PNG 会随核心一起打包，游戏不需要 Blender 或外部原模。
+
+### 剧情对应表
+
+下表剧本位于整合包 `kubejs/data/beloong/chatbox/dialogues/prologue/`。页序从 0 开始，翻译键省略 `beloong.gal.mo.`。12 张图复用于 25 页角色台词，另有 3 页旁白。
+
+| 剧本 | 组 | 页序 | 翻译键后缀 | 贴图名 |
+|---|---|---:|---|---|
+| `awakening` | `start` | 0 | `awake.water` | 旁白 |
+| `awakening` | `start` | 1 | `awake.echo` | 旁白 |
+| `awakening` | `start` | 2 | `awake.call` | `gentle` |
+| `awakening` | `start` | 3 | `awake.listen` | `curious` |
+| `awakening` | `end_identity` | 0 | `awake.answer_who` | `tease` |
+| `awakening` | `end_identity` | 1 | `awake.answer_who2` | `smile` |
+| `awakening` | `end_identity` | 2 | `awake.invite` | `invite` |
+| `awakening` | `end_place` | 0 | `awake.answer_where` | `point` |
+| `awakening` | `end_place` | 1 | `awake.answer_where2` | `gentle` |
+| `awakening` | `end_place` | 2 | `awake.invite` | `invite` |
+| `awakening` | `end_silence` | 0 | `awake.wait` | 旁白 |
+| `awakening` | `end_silence` | 1 | `awake.answer_quiet` | `calm` |
+| `awakening` | `end_silence` | 2 | `awake.invite` | `invite` |
+| `waystone` | `start` | 0 | `stone.see` | `point` |
+| `waystone` | `start` | 1 | `stone.trace` | `serious` |
+| `waystone` | `menu` | 0 | `stone.ask` | `curious` |
+| `waystone` | `use` | 0 | `stone.touch` | `explain` |
+| `waystone` | `use` | 1 | `stone.stand` | `tease` |
+| `waystone` | `travel` | 0 | `stone.travel` | `calm` |
+| `waystone` | `travel` | 1 | `stone.home` | `happy` |
+| `waystone` | `end_finish` | 0 | `stone.finish` | `smile` |
+| `assistance` | `start` | 0 | `assist.check` | `worried` |
+| `assistance` | `end_find` | 0 | `assist.point` | `point` |
+| `assistance` | `end_find` | 1 | `assist.wait` | `invite` |
+| `assistance` | `end_use` | 0 | `assist.tip` | `serious` |
+| `assistance` | `end_use` | 1 | `assist.press` | `explain` |
+| `assistance` | `end_look` | 0 | `assist.relax` | `relieved` |
+| `assistance` | `end_look` | 1 | `assist.later` | `happy` |
+
+### 原生行为依据
+
+对照本机 `D:/Minecraft/开源模组参考文件/chatbox/src/main/java/com/zhenshiz/chatbox/` 下的 `data/ChatBoxDialogues.java` 的 `setPortraitDialogues`、`client/screen/ChatBoxScreen.java` 的 `getRenderList`、`component/Portrait.java` 的 `realWidth` 和 `component/AbstractComponent.java` 的 `realX`、`realY`。后续升级时复核图层、暂隐和宽高参考轴。

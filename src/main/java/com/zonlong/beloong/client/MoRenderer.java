@@ -2,6 +2,7 @@ package com.zonlong.beloong.client;
 
 import com.zonlong.beloong.client.model.MoModel;
 import com.zonlong.beloong.entity.MoEntity;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 
 /**
@@ -61,6 +62,13 @@ public class MoRenderer extends NpcRenderer<MoEntity> {
      * 注意它**不影响阴影** —— 阴影由原版按碰撞箱画（见类注释"阴影"一节）。
      */
     private static final float MODEL_SCALE = 0.80F;
+
+    @Override
+    public boolean shouldRender(MoEntity entity, Frustum frustum, double camX, double camY, double camZ) {
+        // 仅在本机立绘出场时避开同角色重影，保留原有 CG 隐藏和视锥判定。
+        return !ScenePlayer.showsActor("beloong:gal/mo")
+                && super.shouldRender(entity, frustum, camX, camY, camZ);
+    }
 
     public MoRenderer(EntityRendererProvider.Context context) {
         super(context, new MoModel());
