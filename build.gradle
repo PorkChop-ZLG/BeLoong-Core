@@ -212,6 +212,10 @@ dependencies {
     compileOnly "curse.maven:yungs-better-end-island-neoforge-1015127:6300968"
     localRuntime "curse.maven:yungs-better-end-island-neoforge-1015127:6300968"
 
+    // 神明吞噬者（Devourer of Gods）- 可选兼容
+    compileOnly "curse.maven:dog-1630975:9517708"
+    localRuntime "curse.maven:dog-1630975:9517708"
+
     // Mowzie's Mobs — 必选依赖（钢铁守护者重锤伤害）
     implementation "curse.maven:mowzies-mobs-250498:7760267"
 

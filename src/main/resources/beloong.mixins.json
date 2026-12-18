@@ -45,6 +45,7 @@
     "dragonsurvival.DragonStateHandlerMixin",
     "betterendisland.DragonSummonMixin",
     "betterendisland.ExitPortalUtilsMixin",
+    "dog.DragonDevourHandlerMixin",
     "block_factorys_bosses.UnderworldKnightGuardBreakMixin",
     "ironsspellbooks.FrostbiteDeathSequenceMixin",
     "legendarymonsters.CameraShakeCapMixin",

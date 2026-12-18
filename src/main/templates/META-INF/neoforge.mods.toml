@@ -201,6 +201,12 @@ config = "beloong.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
+[[dependencies.${mod_id}]]
+    modId="dog"
+    type="optional"
+    ordering="AFTER"
+    side="BOTH"
+
 # Mowzie's Mobs — 必选依赖。**上界刻意收紧到 1.9**：
 # 本模组对它有 6 处注入（4 个太阳技能的伤害类型转换 + 耀斑的基准伤害/半径字面量锚点）。
 # `injectors.defaultRequire = 1` 只能保证"方法结构变了会在启动期硬崩"；收紧上界可让
