@@ -1,6 +1,10 @@
 package com.zonlong.beloong;
 
 import com.zonlong.beloong.npcstory.NpcStoryHandler;
+import com.zonlong.beloong.npcstory.NpcScripts;
+import com.zonlong.beloong.npcstory.ScriptTalk;
+import com.zonlong.beloong.npcstory.WaystoneObjective;
+import com.zonlong.beloong.npcstory.InteractionPayload;
 import com.zonlong.beloong.dialogue.LastDialogueNpc;
 import com.mojang.logging.LogUtils;
 import com.zonlong.beloong.ability.LifeHealInterruptHandler;
@@ -51,7 +55,6 @@ import com.zonlong.beloong.registry.ModEntities;
 import com.zonlong.beloong.registry.ModMobEffects;
 import com.zonlong.beloong.registry.ModParticles;
 import com.zonlong.beloong.registry.ModSounds;
-import com.zonlong.beloong.route.NpcRouteLoader;
 import com.zonlong.beloong.npcstory.NpcStoryLoader;
 import com.zonlong.beloong.registry.ExecuteMarkSyncHandler;
 import com.zonlong.beloong.registry.ManaLossHandler;
@@ -157,6 +160,8 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new LichLootFloatHandler());          // 暗夜巫妖：掉落悬停在死亡点 + 原版描边
         NeoForge.EVENT_BUS.register(new LoongPalaceSpellBanHandler());    // 龙宫：禁铁魔法常规施法（放行 /cast 龙技能）
         NeoForge.EVENT_BUS.register(new LastDialogueNpc());             // 玩家退出时清掉"最近对话过的 NPC"映射
+        NeoForge.EVENT_BUS.register(new ScriptTalk());
+        NeoForge.EVENT_BUS.register(new WaystoneObjective());
         NeoForge.EVENT_BUS.register(new NpcDialogueHandler());            // NPC 对话：服务端受理右键
         NeoForge.EVENT_BUS.register(new HellGateKeyWatcher());             // 地狱之门钥匙 tag 的加载期体检
         // 斩杀标记同步：把标记的 amplifier 发给能看见该生物的玩家（原版只同步粒子外观，不同步效果本体）
@@ -202,7 +207,11 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("2");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("5");
+        dialogueRegistrar.playToClient(InteractionPayload.TYPE, InteractionPayload.CODEC, InteractionPayload::receive);
+        dialogueRegistrar.playToClient(InteractionPayload.Scene.TYPE, InteractionPayload.Scene.CODEC, InteractionPayload.Scene::receive);
+        dialogueRegistrar.playToServer(InteractionPayload.SceneStep.TYPE, InteractionPayload.SceneStep.CODEC, InteractionPayload.SceneStep::receive);
+        dialogueRegistrar.playToServer(InteractionPayload.Talk.TYPE, InteractionPayload.Talk.CODEC, InteractionPayload.Talk::receive);
         dialogueRegistrar.playToClient(
                 NpcDialogueOpenPayload.TYPE,
                 NpcDialogueOpenPayload.STREAM_CODEC,
@@ -281,11 +290,11 @@ public class BeLoongCore {
         event.addListener(BeloongWaterRegionLoader.INSTANCE);
         event.addListener(WaystonePlacementLoader.INSTANCE);
         event.addListener(NpcDialogueLoader.INSTANCE);   // NPC 对话（服务端权威，读 data/ 树）
-        event.addListener(NpcRouteLoader.INSTANCE);      // NPC 路线（同上，目录 beloong/npc_route）
         // 交给加载器 registry access —— 只为让它能在**加载期**校验 dimension.host 是否存在
         // （维度没有静态注册表，而 AddReloadListenerEvent 正好带着这次重载的 RegistryAccess）。
         // 每次重载都会重新绑定；加载器本身仍是单例 INSTANCE。
         NpcStoryLoader.INSTANCE.bindRegistryAccess(event.getRegistryAccess());
+        event.addListener(new NpcScripts(event.getServerResources().getAdvancements()));
         event.addListener(NpcStoryLoader.INSTANCE);     // NPC 剧情声明（同上，目录 beloong/npc_story）
     }
 
@@ -310,6 +319,7 @@ public class BeLoongCore {
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         NpcCommand.register(event.getDispatcher(), event.getBuildContext());
+        com.zonlong.beloong.npcstory.StoryCommands.register(event.getDispatcher());
         RouteCommand.register(event.getDispatcher());   // 按玩家定位的路线指派（ChatBox 选项调用）
         EssenceCommand.register(event.getDispatcher(), event.getBuildContext());   // 技能注入主手魔源
         CleanDeadCommand.register(event.getDispatcher());                          // 清理假死尸体（全维度、仅执行时扫描）

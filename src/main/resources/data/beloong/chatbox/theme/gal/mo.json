@@ -1,0 +1,241 @@
+{
+  "portrait": {
+    "backdrop": {
+      "texture": "beloong:textures/chatbox/gal/mo/backdrop.png",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "renderOrder": -50
+    },
+    "next": {
+      "texture": "beloong:textures/chatbox/gal/mo/next.png",
+      "alignX": "center",
+      "alignY": "bottom",
+      "x": 0,
+      "y": -3.8,
+      "width": 4.1,
+      "height": 4.1,
+      "widthReference": "screen_height",
+      "renderOrder": 5,
+      "hidden": true
+    },
+    "actor_calm": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/calm.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_smile": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/smile.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_gentle": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/gentle.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_happy": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/happy.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_curious": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/curious.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_worried": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/worried.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_tease": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/tease.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_serious": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/serious.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_invite": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/invite.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_point": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/point.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_explain": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/explain.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    },
+    "actor_relieved": {
+      "texture": "beloong:textures/chatbox/gal/mo/portraits/relieved.png",
+      "alignX": "center",
+      "alignY": "top",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "widthReference": "screen_height",
+      "renderOrder": -25
+    }
+  },
+  "dialogBox": {
+    "texture": "beloong:textures/chatbox/gal/mo/dialog_box.png",
+    "alignX": "center",
+    "alignY": "bottom",
+    "x": 0,
+    "y": -2,
+    "width": 94,
+    "height": 29.6,
+    "lineWidth": 73,
+    "nameX": 16.4,
+    "nameY": 0.55,
+    "textX": 8.7,
+    "textY": 7.2,
+    "textAlign": "left",
+    "attachment": [
+      {
+        "type": "texture",
+        "value": "beloong:textures/chatbox/gal/mo/nameplate.png",
+        "x": 1.7,
+        "y": -4.35,
+        "width": 25,
+        "height": 9.8
+      }
+    ],
+    "renderEvents": [
+      {
+        "trigger": "end",
+        "type": "show",
+        "value": "@Options"
+      }
+    ]
+  },
+  "option": {
+    "texture": "beloong:textures/chatbox/gal/mo/option.png",
+    "selectTexture": "beloong:textures/chatbox/gal/mo/option_hover.png",
+    "lockTexture": "beloong:textures/chatbox/gal/mo/option_locked.png",
+    "x": 0,
+    "y": -34.5,
+    "width": 46,
+    "height": 8.4,
+    "alignX": "center",
+    "alignY": "bottom",
+    "optionChatX": 0,
+    "optionChatY": 2.6,
+    "textAlign": "center",
+    "hidden": true
+  },
+  "functionalButton": [
+    {
+      "type": "log",
+      "texture": "beloong:textures/chatbox/gal/mo/log.png",
+      "hoverTexture": "beloong:textures/chatbox/gal/mo/log_hover.png",
+      "alignX": "right",
+      "alignY": "bottom",
+      "x": -16.5,
+      "y": -6.2,
+      "width": 5.6,
+      "height": 5.6,
+      "widthReference": "screen_height"
+    },
+    {
+      "type": "autoPlay",
+      "texture": "beloong:textures/chatbox/gal/mo/auto.png",
+      "hoverTexture": "beloong:textures/chatbox/gal/mo/auto_hover.png",
+      "alignX": "right",
+      "alignY": "bottom",
+      "x": -11.5,
+      "y": -6.2,
+      "width": 5.6,
+      "height": 5.6,
+      "widthReference": "screen_height"
+    },
+    {
+      "type": "fastForward",
+      "texture": "beloong:textures/chatbox/gal/mo/fast_forward.png",
+      "hoverTexture": "beloong:textures/chatbox/gal/mo/fast_forward_hover.png",
+      "alignX": "right",
+      "alignY": "bottom",
+      "x": -6.5,
+      "y": -6.2,
+      "width": 5.6,
+      "height": 5.6,
+      "widthReference": "screen_height"
+    }
+  ]
+}

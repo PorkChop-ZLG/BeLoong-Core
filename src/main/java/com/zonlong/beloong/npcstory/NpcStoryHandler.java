@@ -135,12 +135,13 @@ public class NpcStoryHandler {
                     if (story.startAdvancement().equals(changed)) {
                         PendingStoryRevoke.clearRound(player, type);
                         if (NpcPrologueHandler.requiresOpeningCg(type)) {
+                            StoryProgress.resetPrologue(player);
                             discardOwnedDoublesInHost(player, type, story);
                             PendingStoryRevoke.clearWaiting(player, type);
                             NpcPrologueHandler.armAfterManualRootChange(player);
                         }
                     } else if (story.endAdvancement().equals(changed)) {
-                        PendingStoryRevoke.setCompleted(player, type, false);
+                        PendingStoryRevoke.setCompleted(player, type, StoryProgress.finished(player, story));
                     }
                 });
             }
@@ -157,7 +158,7 @@ public class NpcStoryHandler {
         for (Map.Entry<EntityType<?>, NpcStory> entry : NpcStoryLoader.INSTANCE.all().entrySet()) {
             EntityType<?> type = entry.getKey();
             NpcStory story = entry.getValue();
-            boolean finished = story.endAdvancement().equals(changed);
+            boolean finished = story.endAdvancement().equals(changed) && StoryProgress.finished(player, story);
             if (finished) {
                 // 进度本身可以在宿主外完成；即使演员在冷区块，也先记录这一事实。
                 PendingStoryRevoke.setCompleted(player, type, true);
@@ -172,7 +173,7 @@ public class NpcStoryHandler {
             }
             boolean start = story.startAdvancement().equals(changed);
             if (start && NpcPrologueHandler.requiresOpeningCg(type)) {
-                if (!NpcDialogueStage.isEarned(player, story.endAdvancement())
+                if (!StoryProgress.finished(player, story)
                         && !NpcDialogueStage.isEarned(player, NpcPrologueHandler.ENTRANCE_DONE)
                         && PendingStoryRevoke.current(player.server, player.getUUID(), type) == null) {
                     PendingStoryRevoke.clearWaiting(player, type);
@@ -183,13 +184,13 @@ public class NpcStoryHandler {
             }
             if (!isInHost(player, story)) {
                 if (start && !PendingStoryRevoke.isWaiting(player, type)
-                        && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                        && !StoryProgress.finished(player, story)) {
                     PendingStoryRevoke.deferCreation(player, type, story.startAdvancement());
                 }
                 continue;
             }
             if (start && !PendingStoryRevoke.isWaiting(player, type)
-                    && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                    && !StoryProgress.finished(player, story)) {
                 ensureStartedActor(player, type, story);
             }
             renewLeaseIfMilestone(player, type, story, changed);
@@ -236,7 +237,7 @@ public class NpcStoryHandler {
             }
             if (!entry.getValue().equals(story.startAdvancement()) || PendingStoryRevoke.isWaiting(player, type)
                     || !NpcDialogueStage.isEarned(player, story.startAdvancement())
-                    || NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                    || StoryProgress.finished(player, story)) {
                 PendingStoryRevoke.clearDeferred(player, type);
             } else if (isInHost(player, story)) {
                 ensureStartedActor(player, type, story);
@@ -297,7 +298,7 @@ public class NpcStoryHandler {
             if (round != null && !this.storiesWithMissingIds.contains(type)
                     && !PendingStoryRevoke.hasPending(player, type) && !PendingStoryRevoke.isWaiting(player, type)
                     && !NpcDialogueStage.isEarned(player, story.startAdvancement())
-                    && !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+                    && !StoryProgress.finished(player, story)) {
                 PendingStoryRevoke.clearRound(player, type);
                 BeLoongCore.LOGGER.warn("[BeLoong] npc story '{}': cleared round '{}' for player '{}' without any"
                                 + " matching story progress; the player's advancements were left untouched",
@@ -363,7 +364,7 @@ public class NpcStoryHandler {
                 continue;
             }
             // 通关闭环：未通关才撤回（与"租约到期"同款，D16；维度规则已于 2026-10-14 删除）。
-            boolean finished = NpcDialogueStage.isEarned(player, story.endAdvancement());
+            boolean finished = StoryProgress.finished(player, story);
             EntityType<?> type = entry.getKey();
             PendingStoryRevoke.Round round = PendingStoryRevoke.current(player.server, player.getUUID(), type);
             for (NpcEntity npc : doublesOf(player, level, type)) {
@@ -380,7 +381,7 @@ public class NpcStoryHandler {
         // 他的分身就会隐身滞留到下次登录 —— 那正是 keep_after_finish=false 要消除的东西。
         for (Map.Entry<EntityType<?>, NpcStory> entry : NpcStoryLoader.INSTANCE.all().entrySet()) {
             NpcStory story = entry.getValue();
-            if (story.keepAfterFinish() || !NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+            if (story.keepAfterFinish() || !StoryProgress.finished(player, story)) {
                 continue;
             }
             ServerLevel level = story.requiredDimension()
@@ -482,7 +483,7 @@ public class NpcStoryHandler {
 
     private void reconcilePlayer(ServerPlayer player, EntityType<?> type, NpcStory story, List<NpcEntity> mine) {
         boolean started = NpcDialogueStage.isEarned(player, story.startAdvancement());
-        boolean finished = NpcDialogueStage.isEarned(player, story.endAdvancement());
+        boolean finished = StoryProgress.finished(player, story);
         if (!started && !finished) {
             PendingStoryRevoke.clearRound(player, type);
             for (NpcEntity npc : mine) {
@@ -680,6 +681,8 @@ public class NpcStoryHandler {
             return;
         }
         long now = player.serverLevel().getGameTime();
+        // 到期后仅允许巡检结算，不能被迟到的进度事件续期。
+        if (target.hasExpired(now)) return;
         long before = target.expireAt();
         target.setLease(now, story.expiryAt(now));
         BeLoongCore.LOGGER.info(
@@ -823,7 +826,7 @@ public class NpcStoryHandler {
                         storyId, player.getGameProfile().getName(), removal.round());
                 continue;
             }
-            if (NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+            if (StoryProgress.finished(player, story)) {
                 PendingStoryRevoke.setCompleted(player, type, true);
                 PendingStoryRevoke.settlePending(player, type, removal, false);
                 PendingStoryRevoke.clearWaiting(player, type);
@@ -850,6 +853,7 @@ public class NpcStoryHandler {
                 try {
                     CgCompletionHandler.cancelRevokedAdvancements(player, chain);
                     chain.forEach(advancement -> revokeWholeAdvancement(player, advancement));
+                    if (NpcPrologueHandler.requiresOpeningCg(type)) StoryProgress.resetPrologue(player);
                 } finally {
                     REVOKING.remove(key);
                 }

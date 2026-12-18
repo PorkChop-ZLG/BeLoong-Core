@@ -49,6 +49,10 @@ public record NpcDialogueReplyPayload(int entityId, int openId, Optional<Integer
             return;
         }
 
+        if (payload.openId() < 0) {
+            com.zonlong.beloong.npcstory.ScriptTalk.reply(player,payload);
+            return;
+        }
         try {
             if (payload.replyIndex().isPresent() && Config.NpcDialogue.enabled.get()) {
                 handleReply(payload, player);

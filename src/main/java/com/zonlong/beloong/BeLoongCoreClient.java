@@ -10,6 +10,7 @@ import com.zonlong.beloong.client.LoongPalaceSkyTickHandler;
 import com.zonlong.beloong.client.MoRenderer;
 import com.zonlong.beloong.client.WhiteDragonRenderer;
 import com.zonlong.beloong.client.NpcClientSyncHandler;
+import com.zonlong.beloong.client.NpcInteraction;
 import com.zonlong.beloong.client.TornadoRenderer;
 import com.zonlong.beloong.client.TornadoSoundHandler;
 import com.zonlong.beloong.client.model.TornadoModel;
@@ -65,6 +66,8 @@ public class BeLoongCoreClient {
         NeoForge.EVENT_BUS.register(new LoongPalaceSkyTickHandler());
         // NPC 剧情的两条客户端申报（F1 就绪信号 / F2 过场结束）—— 见该类的类注释。
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
+        modEventBus.addListener(NpcInteraction::register);
+        NeoForge.EVENT_BUS.register(new NpcInteraction());
         // 龙卷风实体的持续风声：客户端循环实例，绑在风柱实体上（起停见 TornadoSoundHandler）。
         NeoForge.EVENT_BUS.register(new TornadoSoundHandler());
     }

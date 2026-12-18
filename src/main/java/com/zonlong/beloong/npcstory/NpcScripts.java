@@ -1,0 +1,364 @@
+package com.zonlong.beloong.npcstory;
+
+import com.google.gson.*;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
+import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.cg.CgRegistry;
+import com.zonlong.beloong.route.NpcRoute;
+import net.minecraft.server.ServerAdvancementManager;
+import net.minecraft.resources.FileToIdConverter;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.IOException;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.entity.EntityType;
+
+import java.util.*;
+
+/** 剧本和角色放在同一次重载中。全部引用通过后才替换，避免混用新旧幕。 */
+public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.Batch> {
+    private static final Gson GSON = new Gson();
+    private record Snapshot(Map<ResourceLocation, NpcRoute> routes, Map<String, Line> lines,
+                            Map<EntityType<?>, List<Role>> roles, double radius) {}
+    private static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), 0);
+    private static volatile Snapshot current = EMPTY;
+    static Map<String, Line> lines() { return current.lines; }
+    static Map<EntityType<?>, List<Role>> roles() { return current.roles; }
+    static double radius() { return current.radius; }
+    public static Map<ResourceLocation, NpcRoute> routes() { return current.routes; }
+    static boolean available() { return current != EMPTY; }
+    static void clear() { current = EMPTY; }
+
+    private final ServerAdvancementManager advancements;
+    private final Map<ResourceLocation, NpcRoute> candidate = new TreeMap<>();
+
+    public NpcScripts(ServerAdvancementManager advancements) {
+        this.advancements = advancements;
+    }
+
+    record Batch(Map<ResourceLocation, JsonElement> scripts, Map<ResourceLocation, JsonElement> routes,
+                 List<String> errors) {}
+
+    @Override
+    protected Batch prepare(ResourceManager resources, ProfilerFiller profiler) {
+        List<String> errors = new ArrayList<>();
+        return new Batch(scan(resources, "beloong/npc_script", errors),
+                scan(resources, "beloong/npc_route", errors), errors);
+    }
+
+    // 原版 scanDirectory 遇到语法错误会跳过文件，不能据此判断整批是否完整。
+    private static Map<ResourceLocation, JsonElement> scan(ResourceManager manager, String path, List<String> errors) {
+        var converter = FileToIdConverter.json(path);
+        Map<ResourceLocation, JsonElement> files = new TreeMap<>();
+        converter.listMatchingResources(manager).forEach((file, resource) -> {
+            try (var reader = new JsonReader(resource.openAsReader())) {
+                JsonElement json = GSON.getAdapter(JsonElement.class).read(reader);
+                require(reader.peek() == JsonToken.END_DOCUMENT, "Trailing data");
+                require(json != null && json.isJsonObject(), "Expected JSON object");
+                files.put(converter.fileToId(file), json);
+            } catch (IOException | RuntimeException e) {
+                errors.add(file + ": " + e);
+            }
+        });
+        return files;
+    }
+
+    static final class Book {
+        Map<String, Line> stories = Map.of();
+        List<Role> roles = List.of();
+    }
+
+    static final class Line {
+        String actor, start, after, dimension;
+        boolean prologue;
+        List<Stage> stages;
+        Stage at(String id) {
+            for (Stage stage : stages) if (stage.id.equals(id)) return stage;
+            return null;
+        }
+    }
+
+    static final class Stage {
+        String id, result, history, event, route, mirror;
+        boolean arrival;
+        int[] waystone;
+        Boolean dragon;
+        double[] area;
+        List<Action> enter = List.of(), finish = List.of();
+        List<Hint> hints = List.of();
+    }
+
+    static final class Hint {
+        String chatbox;
+        int delay, waypoint;
+        double radius;
+        boolean required;
+        List<String> endings = List.of("finish");
+        boolean arrival;
+    }
+
+    static final class Role {
+        String entity, name, tag, icon = "talk", right = "off", root = "start";
+        double range = 5;
+        boolean key = true, prompt = true, require_topic = true;
+        Map<String, Node> nodes;
+    }
+
+    static final class Node {
+        String speaker;
+        List<String> pages;
+        List<Choice> choices = List.of();
+        List<Action> enter = List.of();
+    }
+
+    static final class Choice {
+        String text, next, result, story, stage, read, chatbox, icon = "talk";
+        Map<String,String> branches = Map.of();
+        Condition when;
+        List<Action> actions = List.of();
+    }
+
+    static final class Condition {
+        String advancement, dimension, item, species, read, completed;
+        Boolean dragon, stalled;
+        Double growth_min, growth_max;
+        boolean negate;
+    }
+
+    static final class Action {
+        String type, value, actor, once;
+        double[] position;
+        int duration = 100, amplifier;
+        boolean particles;
+    }
+
+    static ResourceLocation id(String name) {
+        return ResourceLocation.parse(name);
+    }
+
+    static EntityType<?> type(String name) {
+        return BuiltInRegistries.ENTITY_TYPE.getOptional(id(name)).orElseThrow(
+                () -> new IllegalArgumentException("Unknown actor " + name));
+    }
+
+    private static final Codec<Book> CODEC = Codec.PASSTHROUGH.comapFlatMap(input -> {
+        try {
+            JsonElement json = input.convert(JsonOps.INSTANCE).getValue();
+            checkKeys(json, Book.class);
+            return DataResult.success(GSON.fromJson(json, Book.class));
+        } catch (RuntimeException e) {
+            return DataResult.error(e::toString);
+        }
+    }, book -> new com.mojang.serialization.Dynamic<>(JsonOps.INSTANCE, GSON.toJsonTree(book)));
+
+    // 拼错条件字段可能误开放后续剧情。仅允许声明的字段以及 _comment。
+    private static void checkKeys(JsonElement json, java.lang.reflect.Type target) {
+        require(!json.isJsonNull(), "Null field " + target);
+        if (target instanceof java.lang.reflect.ParameterizedType collection) {
+            var args = collection.getActualTypeArguments();
+            if (collection.getRawType() == List.class) {
+                for (var item : json.getAsJsonArray()) checkKeys(item, args[0]);
+            } else {
+                for (var item : json.getAsJsonObject().entrySet()) checkKeys(item.getValue(), args[1]);
+            }
+        } else if (target instanceof Class<?> c && c.getEnclosingClass() == NpcScripts.class) {
+            for (var field : json.getAsJsonObject().entrySet()) {
+                if (field.getKey().equals("_comment")) continue;
+                try {
+                    checkKeys(field.getValue(), c.getDeclaredField(field.getKey()).getGenericType());
+                } catch (NoSuchFieldException e) {
+                    throw new IllegalArgumentException("Unknown " + c.getSimpleName() + "." + field.getKey());
+                }
+            }
+        } else if (target == boolean.class || target == Boolean.class) {
+            require(json.getAsJsonPrimitive().isBoolean(), "Expected boolean");
+        }
+    }
+
+    private static void require(boolean valid, String message) {
+        if (!valid) throw new IllegalArgumentException(message);
+    }
+
+    private void actions(List<Action> list) {
+        for (Action a : list) {
+            if (a.actor != null) type(a.actor);
+            switch (a.type) {
+                case "teleport" -> require(a.position != null && a.position.length == 3, "Expected xyz");
+                case "stop_route", "stop_emote", "look", "retry" -> {}
+                case "route" -> route(a.value);
+                case "effect" -> require(BuiltInRegistries.MOB_EFFECT.containsKey(id(a.value)) &&
+                        a.duration > 0 && a.amplifier >= 0, "Invalid effect");
+                case "cg" -> require(CgRegistry.byName(a.value).isPresent(), "Unknown CG " + a.value);
+                case "sound" -> require(BuiltInRegistries.SOUND_EVENT.containsKey(id(a.value)), "Unknown sound " + a.value);
+                case "chatbox" -> id(a.value);
+                case "read", "command", "shop", "emote" -> require(!a.value.isBlank(), "Missing action value");
+                default -> throw new IllegalArgumentException("Unknown action " + a.type);
+            }
+        }
+    }
+
+    private void route(String name) {
+        require(candidate.containsKey(id(name)), "Unknown route " + name);
+    }
+
+    private void validate(String name, Line line, Map<String, Line> stories) {
+        id(name);
+        if (line.actor != null) type(line.actor);
+        if (line.start != null) advancement(line.start, false);
+        if (line.dimension != null) id(line.dimension);
+        Set<String> seen = new HashSet<>();
+        for (String next = name; next != null; next = stories.get(next).after) {
+            require(stories.containsKey(next) && seen.add(next), "Invalid story dependency " + next);
+        }
+        require(!line.stages.isEmpty(), "Empty story " + name);
+        seen.clear();
+        for (Stage s : line.stages) {
+            require(s.id.matches("[a-z0-9_.-]+") && !s.id.equals("done") && seen.add(s.id), "Invalid stage " + s.id);
+            require(s.result != null || s.event != null || s.area != null || s.history != null ||
+                    s.dragon != null || s.arrival, "Missing objective " + s.id);
+            if (s.area != null) {
+                require(line.dimension != null && s.area.length == 6, "Area needs dimension and six coordinates");
+                for (int i = 0; i < 3; i++) require(s.area[i] <= s.area[i+3], "Inverted bounds");
+            }
+            if (s.history != null) advancement(s.history, false);
+            if (s.event != null) advancement(s.event, true);
+            if (s.mirror != null) advancement(s.mirror, false);
+            require(s.waystone == null || s.waystone.length == 3 && s.event != null && line.dimension != null,
+                    "Waystone requires base xyz, dimension and a use event");
+            if (s.route != null) {
+                require(line.actor != null, "Route requires actor");
+                route(s.route);
+                require(line.dimension == null || candidate.get(id(s.route)).dimension().equals(id(line.dimension)),
+                        "Wrong route dimension " + s.route);
+            }
+            require(!s.arrival || s.route != null, "Arrival requires route");
+            for (Hint h : s.hints) {
+                require(h.chatbox != null && h.delay >= 0 && h.waypoint >= 0 && h.radius >= 0
+                        && (h.radius == 0 || s.waystone != null), "Invalid hint");
+                require(!(h.arrival || h.waypoint > 0) || s.route != null, "Missing hint route");
+                require(!h.endings.isEmpty() && h.endings.stream().allMatch(e -> e.matches("[a-z0-9_.-]+")),
+                        "Invalid scene endings");
+                id(h.chatbox);
+            }
+            actions(s.enter);
+            actions(s.finish);
+        }
+        if (line.prologue) require("beloong:mo".equals(line.actor) && "beloong:npc/root".equals(line.start),
+                "Invalid prologue actor or start");
+    }
+
+    private void advancement(String name, boolean hidden) {
+        var holder = advancements.get(id(name));
+        require(holder != null, "Unknown advancement " + name);
+        require(!hidden || holder.value().display().isEmpty(), "Expected hidden event " + name);
+    }
+
+    // 只检查静态路径。运行时物品、形态等条件由玩家达成，不能在重载时假定为真或假。
+    private static boolean reachable(Role role, String story, Stage stage) {
+        if (!role.key && role.right.equals("off")) return false;
+        var todo = new ArrayDeque<String>();
+        Set<String> seen = new HashSet<>();
+        todo.add(role.root);
+        while (!todo.isEmpty()) {
+            String node = todo.removeFirst();
+            if (!seen.add(node)) continue;
+            for (Choice c : role.nodes.get(node).choices) {
+                if (story.equals(c.story) && !stage.id.equals(c.stage)) continue;
+                for (String target : c.branches.values()) if (!target.equals("$back")) todo.add(target);
+                if (c.result != null && story.equals(c.story)) {
+                    if (stage.result.equals(c.result)) return true;
+                    continue;
+                }
+                if (c.next != null && !c.next.equals("$back")) todo.add(c.next);
+            }
+        }
+        return false;
+    }
+
+    private void validate(Role role, Map<String, Line> stories) {
+        require(role.range >= 1 && role.range <= 12 && role.nodes.containsKey(role.root), "Invalid role " + role.entity);
+        require(Set.of("off","any","empty_hand").contains(role.right), "Invalid right click policy");
+        for (Node node : role.nodes.values()) {
+            require(!node.pages.isEmpty() && node.pages.size() <= 64 && node.choices.size() <= 128,
+                    "Invalid pages or choices");
+            actions(node.enter);
+            for (Choice c : node.choices) {
+                require(c.text != null && (c.next == null || c.next.equals("$back") ||
+                        role.nodes.containsKey(c.next)), "Unknown target " + c.next);
+                if (c.story != null || c.stage != null || c.result != null) {
+                    Line line = stories.get(c.story);
+                    Stage s = line == null ? null : line.at(c.stage);
+                    require(s != null && (c.result == null || c.result.equals(s.result)), "Invalid story choice " + c.text);
+                }
+                if (c.when != null) {
+                    Condition w = c.when;
+                    if (w.stalled != null) require(c.story != null,"Missing guide story");
+                    if (w.advancement != null) advancement(w.advancement, false);
+                    if (w.item != null) require(BuiltInRegistries.ITEM.containsKey(id(w.item)), "Unknown item");
+                    if (w.completed != null) require(stories.containsKey(w.completed), "Unknown prerequisite");
+                }
+                if (c.chatbox != null) id(c.chatbox);
+                for (var branch : c.branches.entrySet()) {
+                    require(c.chatbox != null && !branch.getKey().equals("finish") &&
+                            branch.getKey().matches("[a-z0-9_.-]+") && (role.nodes.containsKey(branch.getValue())
+                            || branch.getValue().equals("$back")), "Invalid scene branch " + branch);
+                }
+                actions(c.actions);
+            }
+        }
+    }
+
+    @Override
+    protected void apply(Batch batch, ResourceManager resources, ProfilerFiller profiler) {
+        Map<String, Line> stories = new LinkedHashMap<>();
+        List<Role> all = new ArrayList<>();
+        Map<EntityType<?>, List<Role>> index = new HashMap<>();
+        try {
+            require(batch.errors.isEmpty(), String.join(", ", batch.errors));
+            candidate.clear();
+            for (var entry : batch.routes.entrySet()) {
+                var route = NpcRoute.CODEC.parse(JsonOps.INSTANCE, entry.getValue()).getOrThrow(
+                        error -> new IllegalArgumentException(entry.getKey() + ": " + error));
+                require(!route.waypoints().isEmpty(), "Empty route " + entry.getKey());
+                candidate.put(entry.getKey(), route);
+            }
+            for (var entry : batch.scripts.entrySet()) {
+                Book book = CODEC.parse(JsonOps.INSTANCE, entry.getValue()).getOrThrow(
+                        error -> new IllegalArgumentException(entry.getKey() + ": " + error));
+                book.stories.forEach((name, line) -> require(stories.put(name, line) == null, "Duplicate " + name));
+                all.addAll(book.roles);
+            }
+            stories.forEach((name,line) -> validate(name, line, stories));
+            require(stories.values().stream().filter(l -> l.prologue).count() <= 1, "Duplicate prologue");
+            for (Role role : all) {
+                validate(role, stories);
+                var variants = index.computeIfAbsent(type(role.entity), ignored -> new ArrayList<>());
+                require(variants.stream().noneMatch(v -> Objects.equals(v.tag, role.tag)), "Duplicate role " + role.entity);
+                variants.add(role);
+            }
+            index.replaceAll((key, variants) -> variants.stream()
+                    .sorted(Comparator.comparing(r -> r.tag == null)).toList());
+            Set<String> events = new HashSet<>();
+            stories.forEach((name, line) -> {
+                for (Stage stage : line.stages) {
+                    if (stage.event != null) require(events.add(stage.event), "Shared event " + stage.event);
+                    if (stage.result != null) require(all.stream().anyMatch(role -> reachable(role, name, stage)),
+                            "Unreachable outcome " + name + "/" + stage.id + "/" + stage.result);
+                }
+            });
+        } catch (RuntimeException e) {
+            BeLoongCore.LOGGER.error("[BeLoong] NPC scripts: rejected reload, keeping previous definitions", e);
+            return;
+        }
+        current = new Snapshot(Map.copyOf(candidate), Collections.unmodifiableMap(stories),
+                Map.copyOf(index), all.stream().mapToDouble(r -> r.range).max().orElse(0));
+        BeLoongCore.LOGGER.info("[BeLoong] NPC scripts: loaded {} stories, {} roles and {} routes",
+                stories.size(), all.size(), candidate.size());
+    }
+}

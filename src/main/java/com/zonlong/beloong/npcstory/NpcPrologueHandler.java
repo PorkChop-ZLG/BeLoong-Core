@@ -160,12 +160,12 @@ public final class NpcPrologueHandler {
     }
 
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
-        return Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
+        return NpcScripts.available() && Config.NpcStory.enabled.get() && requiresOpeningCg(anchor.getType())
                 && !anchor.isPrivate() && anchor.level() == player.level() && isInStoryDimension(player, story)
                 && !OPENINGS.containsKey(player.getUUID())
                 && PendingStoryRevoke.isWaiting(player, anchor.getType())
                 && !NpcDialogueStage.isEarned(player, story.startAdvancement())
-                && !NpcDialogueStage.isEarned(player, story.endAdvancement());
+                && !StoryProgress.finished(player, story);
     }
 
     /** 已识别为重开交互时消费右键，包括开场条件暂时不满足的情形。 */
@@ -270,14 +270,14 @@ public final class NpcPrologueHandler {
     private static void checkAutomaticOpening(ServerPlayer player) {
         UUID uuid = player.getUUID();
         NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
-        if (story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
+        if (!NpcScripts.available() || story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
             INPUT_BASELINES.remove(uuid);
             return;
         }
         if (!hasAdvancements(player, story)) {
             return;
         }
-        if (NpcDialogueStage.isEarned(player, story.endAdvancement())) {
+        if (StoryProgress.finished(player, story)) {
             INPUT_BASELINES.remove(uuid);
             MANUAL_REARM_AT.remove(uuid);
             return;
@@ -445,6 +445,7 @@ public final class NpcPrologueHandler {
         // 先登记本轮演员，授予 root 触发的进度事件才不会再生成一只分身。
         PendingStoryRevoke.registerActor(player, type, opening.actor.getUUID(), false);
         awardStart(player, opening.story.startAdvancement());
+        StoryProgress.opening(player);
         PendingStoryRevoke.clearWaiting(player, type);
         OPENINGS.remove(player.getUUID());
         BeLoongCore.LOGGER.info("[BeLoong] npc prologue: committed opening for player '{}'",
