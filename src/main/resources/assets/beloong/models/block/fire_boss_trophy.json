@@ -9,14 +9,13 @@
   "textures": {
     "particle": "#body",
     "body": "irons_spellbooks:entity/fire_boss/tyros",
-    "glow": "irons_spellbooks:entity/fire_boss/tyros_flame",
     "weapon": "irons_spellbooks:item/decrepit_scythe"
   },
   "display": {
     "gui": {
-      "rotation": [12, 166, 0],
-      "translation": [1.05522, -2.632246, -0.604541],
-      "scale": [0.6202377, 0.6202377, 0.6202377]
+      "rotation": [12, 162, 0],
+      "translation": [3.288431, -1.539216, -0.058323],
+      "scale": [0.5816234, 0.5816234, 0.5816234]
     }
   }
 }

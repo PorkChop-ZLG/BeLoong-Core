@@ -158,10 +158,6 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "irons_spellbooks:entity/fire_boss/tyros_flame"
-    },
-    {
-      "type": "minecraft:single",
       "resource": "darkdoppelganger:entity/dark_doppelganger"
     },
     {

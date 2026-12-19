@@ -1,6 +1,7 @@
 package com.zonlong.beloong.compat.bomd;
 
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.trophy.BossTrophies;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
@@ -92,31 +93,33 @@ public final class LichLootFloatHandler {
                 return;
             }
 
-            int count = drops.size();
-            // 单件时直接落在圆心：没有任何理由把它偏出去。
-            double radius = count <= 1 ? 0.0D : RING_RADIUS;
+            // 奖杯独占圆心，不计入圆周间距。没有奖杯时保留原来的单件居中行为。
+            int count = 0;
+            for (ItemEntity drop : drops) {
+                if (drop != null && !BossTrophies.isTrophy(drop)) count++;
+            }
+            double radius = drops.size() == 1 ? 0.0D : RING_RADIUS;
             double centerX = dead.getX();
             double centerY = dead.getY() + RING_Y_OFFSET;
             double centerZ = dead.getZ();
 
             int index = 0;
             for (ItemEntity drop : drops) {
-                if (drop != null) {
-                    double angle = 2.0D * Math.PI * index / count;
-                    drop.setPos(
-                            centerX + radius * Math.cos(angle),
-                            centerY,
-                            centerZ + radius * Math.sin(angle));
-                    drop.setNoGravity(true);
-                    drop.setDeltaMovement(0.0D, RESIDUAL_SINK, 0.0D);
-                    drop.setGlowingTag(true);
+                if (drop == null) continue;
+                if (BossTrophies.isTrophy(drop)) {
+                    drop.setPos(centerX, centerY, centerZ);
+                    continue; // BossTrophies 在 LOWEST 统一设置悬浮与保护。
                 }
-                index++;
+                double angle = 2.0D * Math.PI * index++ / count;
+                drop.setPos(centerX + radius * Math.cos(angle), centerY, centerZ + radius * Math.sin(angle));
+                drop.setNoGravity(true);
+                drop.setDeltaMovement(0.0D, RESIDUAL_SINK, 0.0D);
+                drop.setGlowingTag(true);
             }
 
             // 日志一律英文 ASCII（§十一）；用方块坐标便于按数值 grep。
             BeLoongCore.LOGGER.info("[BeLoong] lich loot: floated {} drop(s) at ({}, {}, {})",
-                    count, dead.getBlockX(), dead.getBlockY(), dead.getBlockZ());
+                    drops.size(), dead.getBlockX(), dead.getBlockY(), dead.getBlockZ());
         } catch (Throwable t) {
             BeLoongCore.LOGGER.error(
                     "[BeLoong] lich loot: failed to float the drops, they will drop normally", t);

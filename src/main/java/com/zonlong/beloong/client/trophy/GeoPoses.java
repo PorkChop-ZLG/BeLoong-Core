@@ -12,6 +12,7 @@ import net.minecraft.client.resources.model.Material;
 import net.minecraft.client.resources.model.ModelBaker;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Vector3f;
@@ -27,6 +28,7 @@ import software.bernie.geckolib.util.RenderUtil;
 
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 final class GeoPoses {
@@ -53,11 +55,11 @@ final class GeoPoses {
         Vector3f grip = pose.last().pose().transformPosition(new Vector3f(-7, 16, 0).div(16));
         var staff = Objects.requireNonNull(baker.bake(ResourceLocation.parse("irons_spellbooks:item/blood_staff"),
                 BlockModelRotation.X0_Y0, sprites));
-        mesh.capture("staff", 0, out -> bloodStaff(staff, grip, out));
+        mesh.capture("staff", 0, out -> heldItem(staff, out, p -> p.sub(.5f, .15f, .5f).mul(1.32f).add(grip)));
     }
 
-    private static void bloodStaff(BakedModel staff, Vector3f grip, VertexConsumer out) {
-        for (var quad : staff.getQuads(null, null, RandomSource.create(0), ModelData.EMPTY, null)) {
+    private static void heldItem(BakedModel item, VertexConsumer out, Consumer<Vector3f> transform) {
+        for (var quad : item.getQuads(null, null, RandomSource.create(0), ModelData.EMPTY, null)) {
             int[] data = quad.getVertices();
             for (int i = 0; i < 4; i++) {
                 int offset = i * IQuadTransformer.STRIDE;
@@ -65,7 +67,7 @@ final class GeoPoses {
                 int uv = offset + IQuadTransformer.UV0;
                 var p = new Vector3f(Float.intBitsToFloat(data[pos]), Float.intBitsToFloat(data[pos + 1]),
                         Float.intBitsToFloat(data[pos + 2]));
-                p.sub(.5f, .15f, .5f).mul(1.32f).add(grip);
+                transform.accept(p);
                 out.addVertex(p).setUv(quad.getSprite().getUOffset(Float.intBitsToFloat(data[uv])),
                         quad.getSprite().getVOffset(Float.intBitsToFloat(data[uv + 1])));
             }
@@ -153,23 +155,42 @@ final class GeoPoses {
         });
     }
 
-    static void caster(String boss, TrophyMesh mesh) {
-        boolean tyros = boss.equals("fire_boss");
-        var model = load("irons_spellbooks:geo/" + (tyros ? "tyros" : "abstract_casting_mob") + ".geo.json");
-        rotate(model, "right_arm", tyros ? -43 : -27, 0, tyros ? 31 : 14);
-        rotate(model, "left_arm", tyros ? -13 : -68, 0, -18);
+    private static final Set<String> ARMOR_SLOTS = Set.of("armorBipedBody", "armorBipedHead", "armorBipedRightArm", "armorBipedLeftArm",
+            "armorBipedRightLeg", "armorBipedLeftLeg", "armorBipedRightFoot", "armorBipedLeftFoot",
+            "armorBipedRightLeg2", "armorBipedLeftLeg2", "armorBipedRightFoot2", "armorBipedLeftFoot2");
+
+    static void tyros(TrophyMesh mesh, ModelBaker baker, Function<Material, TextureAtlasSprite> sprites) {
+        var model = load("irons_spellbooks:geo/tyros.geo.json");
+        // FireBossModel 的普通持镰姿势，取静止时 bobBone 的第零帧。角度已是 GeckoLib 坐标。
+        var arm = model.getBone("right_arm").orElseThrow();
+        var hand = model.getBone("bipedHandRight").orElseThrow();
+        arm.updateRotation((float) Math.toRadians(-30), (float) Math.toRadians(-30), (float) Math.toRadians(10) + .1f);
+        hand.updateRotation((float) Math.toRadians(-5), 0, (float) Math.toRadians(-48));
+        model.getBone("left_arm").orElseThrow().setRotZ(-.1f);
+
+        // tyros_flame 是灵魂阶段的头顶序列帧，不能用躯干 UV 采样。
+        PoseStack pose = new PoseStack();
+        mesh.capture("body", 0, out -> render(model, pose, out, ARMOR_SLOTS));
+
+        // GeoEntityRenderer 先应用手骨矩阵，BlockAndItemGeoLayer 再定位握点。
+        applyParents(pose, hand);
+        RenderUtil.translateAndRotateMatrixForBone(pose, hand);
+        pose.translate(0, -1f / 16, -1f / 16);
+        pose.mulPose(Axis.XP.rotationDegrees(-90));
+        var scythe = Objects.requireNonNull(baker.bake(ResourceLocation.parse("irons_spellbooks:item/decrepit_scythe"),
+                BlockModelRotation.X0_Y0, sprites));
+        var held = scythe.applyTransform(ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, pose, false);
+        pose.translate(-.5f, -.5f, -.5f);
+        mesh.capture("weapon", 0, out -> heldItem(held, out, pose.last().pose()::transformPosition));
+    }
+
+    static void doppelganger(TrophyMesh mesh) {
+        var model = load("irons_spellbooks:geo/abstract_casting_mob.geo.json");
+        rotate(model, "right_arm", -27, 0, 14);
+        rotate(model, "left_arm", -68, 0, -18);
         rotate(model, "right_leg", 9, 0, 4);
         rotate(model, "left_leg", -9, 0, -4);
-        var hidden = Set.of("armorBipedBody", "armorBipedHead", "armorBipedRightArm", "armorBipedLeftArm",
-                "armorBipedRightLeg", "armorBipedLeftLeg", "armorBipedRightFoot", "armorBipedLeftFoot",
-                "armorBipedRightLeg2", "armorBipedLeftLeg2", "armorBipedRightFoot2", "armorBipedLeftFoot2");
-        PoseStack pose = new PoseStack();
-        mesh.layers(out -> render(model, pose, out, hidden));
-        if (tyros) {
-            RenderUtil.prepMatrixForBone(pose, model.getBone("right_arm").orElseThrow());
-            var hand = pose.last().pose().transformPosition(new Vector3f(6, 14, 0).div(16));
-            TrophyWeapon.capture(mesh, hand, .4f, 2.1f, 2.48f, 1.04f);
-        }
+        mesh.layers(out -> render(model, new PoseStack(), out, ARMOR_SLOTS));
     }
 
     private static void render(BakedGeoModel model, PoseStack pose, VertexConsumer out, Set<String> hidden) {

@@ -1,6 +1,6 @@
 # 化龙核心 · Boss 战利品奖杯设计
 
-现行设计为 **V1 修订 rev 3（2026-12-20）**，由整合包作者裁定。**分发改版尚未实施**。28 座奖杯已按 rev 2 制作并部署，旧版验证见[实施与验收计划](2026-12-19-boss-trophies-plan.md)。本次评审重点为第 5 节的 29 个奖励入口、掉落展示和验收条件。
+现行设计为 **V1 修订 rev 3（2026-12-20）**，由整合包作者裁定。**分发改版及原初受火者外观修复已部署，待整合包实机复验**。28 座奖杯对应 29 个奖励入口。开发环境验证范围见[实施与验收计划第八节](2026-12-19-boss-trophies-plan.md#八分发改版与原初受火者修复2026-12-20rev-3)。
 
 ## 1. 范围与归属
 
@@ -42,7 +42,7 @@
 | 17 | 祸乱鬼魅 | 暗夜巫妖 | `night_lich_trophy` | 200 | 自然悬空，保留装备 |
 | 18 | 祸乱鬼魅 | 虚空之花 | `void_blossom_trophy` | 200 | 花瓣展开 |
 | 19 | 铁魔法 | 死者之王 | `dead_king_trophy` | 150 | 普通苏醒形态，保留装备 |
-| 20 | 铁魔法 | 原初受火者 | `fire_boss_trophy` | 200 | 完整战斗外观 |
+| 20 | 铁魔法 | 原初受火者 | `fire_boss_trophy` | 200 | 普通战斗形态，红色兜帽、板甲、右手持镰 |
 | 21 | 铁魔法附属 | 黑暗二重身 | `dark_doppelganger_trophy` | 1000 | 保留原始黑暗外观，按整合包隐藏最终 Boss 定价 |
 | 22 | Mowzie 的生物 | 钢铁守护者 | `ferrous_wroughtnaut_trophy` | 50 | 苏醒持巨斧 |
 | 23 | Mowzie 的生物 | 霜冻巨兽 | `frostmaw_trophy` | 50 | 苏醒后的自然姿势 |
@@ -93,7 +93,7 @@
 3. 放置后走普通方块模型和区块网格。无底座、无动画、无自动旋转、无右键动作、无 LOD。无常驻展示实体、方块实体、独立逐帧实体渲染器或服务端 Tick。参考逆卡巴拉的展示效果，避免引入其动画系统依赖。
 4. 每种共享烘焙模型，优先复用贴图。只移除能确认不可见、退化或重复的面，合并时保持 UV、材质、光照和法线。保留透明边缘和发光遮罩，避免整座全亮。核查方块图集新增显存、区块顶点开销及资源重载后旧缓存释放。
 5. 占一个方块，水平四向，默认面向玩家。所有奖杯沿用完整一格的碰撞箱、选取框，保留非遮挡属性。以主体占满展示空间为目标，底部高度固定，翼、尾、武器等可以超出方块。紧邻陈列可能穿插。
-6. 背包、快捷栏、JEI 沿用各自奖杯第一版的图标尺寸和位置。第一及第三人称左右手、展示框、掉落物均使用放置模型的 50%，继承同一个 `beloong:block/trophy_display` 父模型。各视角保留原有旋转和偏移。使用完整三维模型，无专用二维图和低模。允许掉落物原版展示动作，模型自身无骨骼动画。
+6. 背包、快捷栏、JEI 沿用各自奖杯的图标尺寸和位置。原初受火者在 rev 3 按新握镰姿势重新居中。第一及第三人称左右手、展示框、掉落物均使用放置模型的 50%，继承同一个 `beloong:block/trophy_display` 父模型。使用完整三维模型，无专用二维图和低模。允许掉落物原版展示动作，模型自身无骨骼动画。
 7. 新增奖杯每组 64，默认物品名统一金色 `ChatFormatting.GOLD`，中英文同步。黄色 UNCOMMON 和紫色 EPIC 均不符合要求。金色只用于物品名，Boss 维持原配色。正常生存挖掘完整回收一座，无需精准采集，不提供合成配方。
 
 ### 修订 rev 2（2026-12-19）
@@ -128,7 +128,7 @@
 | `beloong/loot_modifiers/trophies/<入口>.json` | 用 `neoforge:add_table` 和 `neoforge:loot_table_id` 精确匹配下表的一张目标表，附加入口特有的条件 |
 | `beloong/loot_table/trophies/<奖杯路径>.json` | 每座奖杯一张附加表，独立池抽取一次，只有对应奖杯一件。雕刻家的两个入口共用一张附加表 |
 
-建议按 29 个入口分别命名修改器，引用 28 张附加表。仅匹配表中所列完整 ID，不向公共子表、同一 Boss 的其他奖励池或容器方块的破坏掉落表重复追加。若上游因游戏规则、撤退、挑战失败等原因未执行目标表，核心不补发。普通死亡奖励沿用 `doMobLoot`。非玩家击杀只要正常执行目标表且满足该入口条件，也可获得奖杯。
+29 个入口分别命名修改器，引用 28 张附加表。仅匹配表中所列完整 ID，不向公共子表、同一 Boss 的其他奖励池或容器方块的破坏掉落表重复追加。若上游因游戏规则、撤退、挑战失败等原因未执行目标表，核心不补发。普通死亡奖励沿用 `doMobLoot`。非玩家击杀只要正常执行目标表且满足该入口条件，也可获得奖杯。
 
 ### 5.2 完整奖励入口
 
@@ -190,7 +190,7 @@
 - 暗夜巫妖沿用 [LichLootFloatHandler](../../src/main/java/com/zonlong/beloong/compat/bomd/LichLootFloatHandler.java#L84)。圆心为死亡点上方 0.2 格，半径 2 格。奖杯不占圆周名额，其他物品按掉落物实体数等角排列并保留原有轻微下沉。只有一个普通掉落物实体时也放在圆周上。只有奖杯时仅摆圆心。没有奖杯时保持原有布局。
 - 核心不延长寿命、不拦截自然消失，不用全局物品生成监听、每刻扫描或持久化标记。保留原有取舍，不做虚空救援、防卡方块、抗流体推动或第三方清理拦截。
 
-### 5.5 迁移与验收（待实施）
+### 5.5 迁移与验收（已部署，待实机复验）
 
 核心移除 `ESBossMixin` 及其注册、`onStarlightVictory`、末影龙和原初受火者的移除发奖、普通死亡事件中的物品创建及分身分支。保留永恒星光模型烘焙所需的依赖。新核心和整合包 JSON 同批切换，避免旧代码和新数据包同时发奖，或只更新核心造成漏发。
 
@@ -211,6 +211,8 @@
 
 为减少核心对第三方结算的干预，放弃核心直接发奖、胜利 Mixin、特殊移除补发和整表覆盖。铁魔法采用公共池，永恒星光保留个人领取，雕刻家增加和平试炼入口。由此接受上游领取资格、发放时机和掉落保护的差异。
 
+作者实测原初受火者与本体不符。修复沿用普通战斗形态，按铁魔法的持镰姿势和物品变换烘焙。旧版误将灵魂阶段的头顶火焰序列帧作为全身发光遮罩，已移除。此项取代第 4 节中该奖杯旧图标的取景，其他奖杯的资源与尺寸不变。
+
 ## 6. 核对依据
 
 - 整合包根目录 `D:/BeLoong/.minecraft/versions/BeLoong`，查 `config/ftbquests/quests/chapters/bosses_flight.snbt`、`config/ftbquests/quests/lang/zh_cn.snbt`、第 3 节列出的财宝 JSON 及服务端配置。
@@ -228,3 +230,11 @@
 - **祸乱鬼魅 1.3.3**　见 `Bosses-of-Mass-Destruction-FORGE/Common/src/main/java/com/cerbon/bosses_of_mass_destruction/entity/custom/` 下的 `gauntlet/ServerGauntletDeathHandler.java:35–62` 和 `obsidilith/ObsidilithUtils.java:49–82`。容器开关见整合包 `config/bosses_of_mass_destruction.json5:43,52`。
 - **Mowzie 的生物 1.8.2**　见 `MowziesMobs-Public/decompiled-1.21.1/com/bobmowzie/mowziesmobs/server/entity/sculptor/EntitySculptor.java:896–898,1592–1623`。
 - **黑暗二重身 3.4.0**　直接查实装 `darkdoppelganger-3.4.0-1.21.1.jar` 中的 `net.bandit.darkdoppelganger.entity.DarkDoppelgangerEntity#summonMinions()` 及 `data/darkdoppelganger/loot_table/entities/dark_doppelganger_minion.json`。
+
+### 6.2 原初受火者外观的核对依据
+
+铁魔法 3.16.3 的参考目录为 `D:/Minecraft/开源模组参考文件/irons-spells-n-spellbooks/src/main/`。对应实现见 [GeoPoses.tyros](../../src/main/java/com/zonlong/beloong/client/trophy/GeoPoses.java#L162)。
+
+- 在 `java/io/redspace/ironsspellbooks/entity/mobs/wizards/fire_boss/` 下，`FireBossEntity.java:481–483` 指定普通主手镰刀，`FireBossModel.java:31–39,60–70` 指定常态贴图与右臂、右手旋转，`FireBossFlameLayer.java:33–56` 仅为灵魂形态头部绘制八帧序列中的一帧。已对照实装 JAR 的模型和火焰层字节码。
+- 同一 `entity/mobs/` 下，`abstract_spell_casting_mob/AbstractSpellCastingMobModel.java:121–139` 提供双臂静止时的姿势，`HumanoidRenderer.java:138–153` 指定右手变换。按 GeckoLib 4.9.6 的 `GeoEntityRenderer.renderRecursively` 和 `BlockAndItemGeoLayer.renderForBone` 顺序应用骨骼与握点矩阵。
+- `resources/assets/irons_spellbooks/models/item/decrepit_scythe.json` 的第三人称模型使用 `template_verylarge_sword.json`。烘焙时读取实际物品模型和变换，保留刀柄、刀刃的轮廓与厚度。

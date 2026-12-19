@@ -48,7 +48,8 @@ public final class TrophyGeometry extends SimpleUnbakedGeometry<TrophyGeometry> 
                     "ancient_remnant", "maledictus", "scylla" -> CataclysmPoses.capture(boss, mesh);
             case "gauntlet", "obsidilith", "night_lich", "void_blossom" -> GeoPoses.bomd(boss, mesh);
             case "dead_king" -> GeoPoses.deadKing(mesh, baker, sprites);
-            case "fire_boss", "dark_doppelganger" -> GeoPoses.caster(boss, mesh);
+            case "fire_boss" -> GeoPoses.tyros(mesh, baker, sprites);
+            case "dark_doppelganger" -> GeoPoses.doppelganger(mesh);
             case "sculptor" -> GeoPoses.sculptor(mesh);
             case "umvuthi" -> GeoPoses.umvuthi(mesh);
             case "ferrous_wroughtnaut", "frostmaw" -> MowziePoses.capture(boss, mesh);
