@@ -29,7 +29,7 @@ import java.util.List;
  * 使用 NeoForge 的 {@link DeferredRegister} 机制进行懒加载注册，
  * 在 {@link BeLoongCore} 构造函数中通过 {@link #register(IEventBus)} 绑定到 Mod 事件总线。
  * <p>
- * <b>注册的方块：</b>
+ * <b>注册的方块：</b> 奖杯由 {@link com.zonlong.beloong.trophy.BossTrophies} 追加至同一注册器。
  * <ul>
  *   <li>{@link #DISASTER_PORTAL_FRAME} — 天灾传送门框架</li>
  *   <li>{@link #DISASTER_PORTAL_BLOCK} — 天灾传送门方块（接触传送）</li>

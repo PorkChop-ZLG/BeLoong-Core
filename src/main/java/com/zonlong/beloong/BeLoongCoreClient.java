@@ -1,6 +1,7 @@
 package com.zonlong.beloong;
 
 import com.mojang.logging.LogUtils;
+import com.zonlong.beloong.client.trophy.TrophyGeometry;
 import com.zonlong.beloong.block.DisasterPortalBlock;
 import com.zonlong.beloong.client.DihuangLoongRenderer;
 import com.zonlong.beloong.client.DisasterPortalRenderer;
@@ -67,6 +68,7 @@ public class BeLoongCoreClient {
         // NPC 剧情的两条客户端申报（F1 就绪信号 / F2 过场结束）—— 见该类的类注释。
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
         modEventBus.addListener(NpcInteraction::register);
+        modEventBus.addListener(TrophyGeometry::register);
         NeoForge.EVENT_BUS.register(new NpcInteraction());
         // 龙卷风实体的持续风声：客户端循环实例，绑在风柱实体上（起停见 TornadoSoundHandler）。
         NeoForge.EVENT_BUS.register(new TornadoSoundHandler());

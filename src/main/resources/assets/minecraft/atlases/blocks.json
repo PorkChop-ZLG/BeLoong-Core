@@ -1,0 +1,32 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/enderdragon/dragon"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/enderdragon/dragon_eyes"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ignis/ignis_idle_0"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ignis/ignis_shield"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "irons_spellbooks:entity/dead_king/dead_king"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "irons_spellbooks:entity/dead_king/dead_king_glowing"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mowziesmobs:entity/sculptor"
+    }
+  ]
+}

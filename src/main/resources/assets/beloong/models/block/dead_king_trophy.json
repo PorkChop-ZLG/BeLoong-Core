@@ -1,0 +1,51 @@
+{
+  "loader": "beloong:trophy",
+  "boss": "dead_king",
+  "size": 1.12,
+  "lift": 0,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "irons_spellbooks:entity/dead_king/dead_king",
+    "glow": "irons_spellbooks:entity/dead_king/dead_king_glowing",
+    "staff": "irons_spellbooks:item/blood_staff"
+  },
+  "display": {
+    "gui": {
+      "rotation": [14, 150, 0],
+      "translation": [-0.25, -0.75, 0],
+      "scale": [0.78, 0.78, 0.78]
+    },
+    "ground": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 3, 0],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "fixed": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 0, 0],
+      "scale": [0.78, 0.78, 0.78]
+    },
+    "thirdperson_righthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.44, 0.44, 0.44]
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "loader": "beloong:trophy",
+  "boss": "ender_dragon",
+  "size": 1.7,
+  "lift": 0.18,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "minecraft:entity/enderdragon/dragon",
+    "eyes": "minecraft:entity/enderdragon/dragon_eyes"
+  },
+  "display": {
+    "gui": {
+      "rotation": [32, 150, 0],
+      "translation": [-0.45, -0.5, 0],
+      "scale": [0.55, 0.55, 0.55]
+    },
+    "ground": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 3, 0],
+      "scale": [0.31, 0.31, 0.31]
+    },
+    "fixed": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 0, 0],
+      "scale": [0.55, 0.55, 0.55]
+    },
+    "thirdperson_righthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.31, 0.31, 0.31]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.31, 0.31, 0.31]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.31, 0.31, 0.31]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.31, 0.31, 0.31]
+    }
+  }
+}

@@ -1,4 +1,8 @@
 {
+  "block.beloong.ender_dragon_trophy": "Ender Dragon Trophy",
+  "block.beloong.ignis_trophy": "Ignis Trophy",
+  "block.beloong.dead_king_trophy": "Dead King Trophy",
+  "block.beloong.sculptor_trophy": "Sculptor Trophy",
   "attribute.beloong.growth_speed": "Growth Speed",
   "attribute.dragonsurvival.flight_level": "Flight Level",
   "beloong.advancement.npc/1_1": "The Palace Guide",

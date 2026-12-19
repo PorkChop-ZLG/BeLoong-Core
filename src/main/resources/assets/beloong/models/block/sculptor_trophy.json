@@ -1,0 +1,50 @@
+{
+  "loader": "beloong:trophy",
+  "boss": "sculptor",
+  "size": 1.04,
+  "lift": 0,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "mowziesmobs:entity/sculptor",
+    "staff": "mowziesmobs:item/sculptor_staff"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 150, 0],
+      "translation": [0.2, 0.55, 0],
+      "scale": [0.84, 0.84, 0.84]
+    },
+    "ground": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 3, 0],
+      "scale": [0.47, 0.47, 0.47]
+    },
+    "fixed": {
+      "rotation": [0, 0, 0],
+      "translation": [0, 0, 0],
+      "scale": [0.84, 0.84, 0.84]
+    },
+    "thirdperson_righthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.47, 0.47, 0.47]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [5, 180, 0],
+      "translation": [0, 3, 1],
+      "scale": [0.47, 0.47, 0.47]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.47, 0.47, 0.47]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 148, 0],
+      "translation": [1, 2, 0],
+      "scale": [0.47, 0.47, 0.47]
+    }
+  }
+}

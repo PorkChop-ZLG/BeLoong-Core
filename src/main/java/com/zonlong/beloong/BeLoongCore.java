@@ -26,6 +26,7 @@ import com.zonlong.beloong.command.EssenceCommand;
 import com.zonlong.beloong.command.NpcCommand;
 import com.zonlong.beloong.compat.betterendisland.DragonSummonHandler;
 import com.zonlong.beloong.compat.bomd.LichLootFloatHandler;
+import com.zonlong.beloong.trophy.BossTrophies;
 import com.zonlong.beloong.compat.dragonsurvival.ClawSwordAdvancementHandler;
 import com.zonlong.beloong.compat.ftbchunks.LoongPalaceProtectionHandler;
 import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
@@ -126,6 +127,7 @@ public class BeLoongCore {
      */
     public BeLoongCore(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(this::commonSetup);
+        BossTrophies.register();
 
         // === 注册阶段 ===
         ModItems.register(modEventBus);              // 物品

@@ -1,6 +1,7 @@
 package com.zonlong.beloong.item;
 
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.trophy.BossTrophies;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
@@ -56,6 +57,7 @@ public class ModCreativeModeTabs {
                         output.accept(ModItems.LOONG_PALACE_PORTAL);
                         output.accept(ModItems.HELL_GATE);
                         output.accept(ModItems.RED_YELLOW_BOARD);
+                        BossTrophies.ALL.forEach(trophy -> output.accept(trophy.item()));
                     }).build());
 
     /** 将标签页注册到 Mod 事件总线 */
