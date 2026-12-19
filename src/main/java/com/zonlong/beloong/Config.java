@@ -383,19 +383,6 @@ public class Config {
         public static ModConfigSpec.DoubleValue loongPalace_fallbackY;
     }
 
-    // ==================== treasure_growth ====================
-
-    public static final class TreasureGrowth {
-        private TreasureGrowth() {}
-
-        public static ModConfigSpec.BooleanValue enabled;
-        public static ModConfigSpec.IntValue maxTreasureValue;
-        public static ModConfigSpec.IntValue amplifierStep;
-        public static ModConfigSpec.IntValue maxAmplifier;
-        public static ModConfigSpec.IntValue effectDurationTicks;
-        public static ModConfigSpec.IntValue checkIntervalTicks;
-    }
-
     // ==================== disaster_portal ====================
     // 天灾传送门配置节。
     // 传送逻辑说明：
@@ -639,35 +626,6 @@ public class Config {
                 .defineInRange("beloongWaterCooldown", 200, 0, 72000);
 
         SERVER_BUILDER.pop(); // beloong_water
-
-        // ========== treasure_growth ==========
-        SERVER_BUILDER.push("treasure_growth");
-
-        TreasureGrowth.enabled = SERVER_BUILDER
-                .comment("是否启用财宝堆成长加速")
-                .define("enabled", true);
-
-        TreasureGrowth.maxTreasureValue = SERVER_BUILDER
-                .comment("最大财宝价值上限，超出部分不再计入")
-                .defineInRange("maxTreasureValue", 9800, 1, Integer.MAX_VALUE);
-
-        TreasureGrowth.amplifierStep = SERVER_BUILDER
-                .comment("每多少财宝价值提升 1 级效果等级")
-                .defineInRange("amplifierStep", 100, 1, 10000);
-
-        TreasureGrowth.maxAmplifier = SERVER_BUILDER
-                .comment("最大效果等级（0-255）")
-                .defineInRange("maxAmplifier", 255, 0, 255);
-
-        TreasureGrowth.effectDurationTicks = SERVER_BUILDER
-                .comment("效果持续时间（ticks），需大于检查间隔确保不闪烁")
-                .defineInRange("effectDurationTicks", 40, 20, 6000);
-
-        TreasureGrowth.checkIntervalTicks = SERVER_BUILDER
-                .comment("财宝价值检查间隔（ticks），默认 20 = 每秒一次")
-                .defineInRange("checkIntervalTicks", 20, 1, 1200);
-
-        SERVER_BUILDER.pop(); // treasure_growth
 
         // ========== dimension_transport ==========
         // 龙宫传送的<b>兜底安全网</b>：玩家在龙宫掉到触发 Y 以下时送返主世界出生点。

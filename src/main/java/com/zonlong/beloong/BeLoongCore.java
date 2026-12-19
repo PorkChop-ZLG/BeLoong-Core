@@ -46,6 +46,8 @@ import com.zonlong.beloong.fluid.BeloongWaterRegionLoader;
 import com.zonlong.beloong.item.ModCreativeModeTabs;
 import com.zonlong.beloong.item.ModItems;
 import com.zonlong.beloong.network.TreasureSyncPayload;
+import com.zonlong.beloong.network.TreasureRangePayload;
+import com.zonlong.beloong.treasure.TreasureRangeLoader;
 import com.zonlong.beloong.perf.EffectEntityJoinGate;
 import com.zonlong.beloong.registry.ModAttributes;
 import com.zonlong.beloong.registry.ModAttachments;
@@ -67,8 +69,6 @@ import com.zonlong.beloong.waystoneplacement.WaystonePlacementHandler;
 import com.zonlong.beloong.waystoneplacement.WaystonePlacementLoader;
 import com.zonlong.beloong.worldgen.BeloongSurfaceRules;
 import terrablender.api.SurfaceRuleManager;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -78,18 +78,14 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import com.zonlong.beloong.worldgen.DisasterBiomeSubstitution;
-import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.slf4j.Logger;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 化龙核心（BeLoong Core）模组主类。
@@ -144,6 +140,7 @@ public class BeLoongCore {
 
         // === 事件处理器 ===
         NeoForge.EVENT_BUS.register(this);
+        NeoForge.EVENT_BUS.register(TreasureGrowthLoader.INSTANCE);
         NeoForge.EVENT_BUS.register(new DimensionTransportHandler());
         NeoForge.EVENT_BUS.register(new CgCompletionHandler());           // CG 播完 ⇒ 授予进度（含掉线补授）
         NeoForge.EVENT_BUS.register(new NpcDebugView());                 // 调试视角：登录装载/登出清理
@@ -196,7 +193,7 @@ public class BeLoongCore {
      * <p>
      * 两条包的**下发时机刻意不同**：
      * <ul>
-     *   <li>{@link TreasureSyncPayload} —— 玩家登录时**全量**同步一次（客户端要拿整张表做本地预测）；</li>
+     *   <li>{@link TreasureSyncPayload} —— 玩家登录或数据包重载后同步财宝提示；</li>
      *   <li>{@link NpcDialogueOpenPayload} —— **不**做登录同步，只在玩家右键命中时把**那一条**发给他
      *       （对话是请求/响应式的，客户端只需要"这一次要显示的这一段"）。</li>
      *   <li>{@link NpcDialogueReplyPayload} —— 玩家选择回复或关闭会话。跳转目标由服务端解析。</li>
@@ -204,7 +201,8 @@ public class BeLoongCore {
      */
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(MODID);
-        registrar.playToClient(
+        registrar.versioned("2").playToClient(TreasureRangePayload.TYPE, TreasureRangePayload.CODEC, TreasureRangePayload::handleClient);
+        registrar.versioned("2").playToClient(
                 TreasureSyncPayload.TYPE,
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
@@ -288,6 +286,7 @@ public class BeLoongCore {
     @SubscribeEvent
     public void addServerReloadListeners(AddReloadListenerEvent event) {
         event.addListener(TreasureGrowthLoader.INSTANCE);
+        event.addListener(TreasureRangeLoader.INSTANCE);
         event.addListener(StructureEffectLoader.INSTANCE);
         event.addListener(BeloongWaterRegionLoader.INSTANCE);
         event.addListener(WaystonePlacementLoader.INSTANCE);
@@ -346,29 +345,5 @@ public class BeLoongCore {
         DisasterBiomeSubstitution.logPossibleBiomes(event.getServer());
         BeloongSurfaceRules.logRegisteredNamespaces();
         ShopWorldReload.onServerStarted(event);
-    }
-
-    /**
-     * 玩家登录时将全量财宝条目同步至客户端。
-     * <p>
-     * 仅在登录时同步一次（非数据包重载），避免频繁网络传输。
-     */
-    @SubscribeEvent
-    public void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-
-        List<TreasureSyncPayload.SyncedEntry> entries = new ArrayList<>();
-        for (var entry : TreasureGrowthLoader.INSTANCE.getDragonEntries().entrySet()) {
-            String id = BuiltInRegistries.BLOCK.getKey(entry.getKey()).toString();
-            entries.add(new TreasureSyncPayload.SyncedEntry(
-                    id, entry.getValue().value(), entry.getValue().limit(), true));
-        }
-        for (var entry : TreasureGrowthLoader.INSTANCE.getOtherEntries().entrySet()) {
-            String id = BuiltInRegistries.BLOCK.getKey(entry.getKey()).toString();
-            entries.add(new TreasureSyncPayload.SyncedEntry(
-                    id, entry.getValue().value(), entry.getValue().limit(), false));
-        }
-
-        PacketDistributor.sendToPlayer(player, new TreasureSyncPayload(entries));
     }
 }

@@ -2,70 +2,66 @@ package com.zonlong.beloong.treasure;
 
 import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public final class TreasureValueCalculator {
     private TreasureValueCalculator() {}
 
-    public static double calculateWeightedValue(ServerPlayer player) {
-        Map<Block, Integer> dragonLayers = new HashMap<>();
-        Map<Block, Integer> otherCounts = new HashMap<>();
-
-        AABB area = AABB.ofSize(player.position(), 16, 9, 16);
-
-        int maxX = Mth.floor(Math.nextDown(area.maxX));
-        int maxY = Mth.floor(Math.nextDown(area.maxY));
-        int maxZ = Mth.floor(Math.nextDown(area.maxZ));
-
-        for (BlockPos pos : BlockPos.betweenClosed(
-                (int) Math.floor(area.minX), (int) Math.floor(area.minY), (int) Math.floor(area.minZ),
-                maxX, maxY, maxZ)) {
-            BlockState state = player.serverLevel().getBlockState(pos);
-            Block block = state.getBlock();
-
-            if (block instanceof TreasureBlock) {
-                TreasureGrowthEntry entry = TreasureGrowthLoader.INSTANCE.getDragonEntry(block);
-                if (entry != null) {
-                    int layers = state.getValue(TreasureBlock.LAYERS);
-                    dragonLayers.merge(block, layers, Integer::sum);
+    public static double calculateWeightedValue(ServerLevel level, BlockPos center, int radius) {
+        var rules = TreasureGrowthLoader.INSTANCE;
+        var dragon = rules.getDragonEntries();
+        var other = rules.getOtherEntries();
+        // 每条规则在展开时只创建一次。两类规则单独累计，同一标签跨分段合并。
+        Map<TreasureGrowthEntry, Integer> layers = new IdentityHashMap<>();
+        Map<TreasureGrowthEntry, Integer> blocks = new IdentityHashMap<>();
+        Predicate<BlockState> candidate = s -> dragon.containsKey(s.getBlock()) || other.containsKey(s.getBlock());
+        int minX = center.getX() - radius, maxX = center.getX() + radius;
+        int minY = Math.max(level.getMinBuildHeight(), center.getY() - radius);
+        int maxY = Math.min(level.getMaxBuildHeight() - 1, center.getY() + radius);
+        int minZ = center.getZ() - radius, maxZ = center.getZ() + radius;
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (int sy = minY >> 4; sy <= maxY >> 4; sy++) {
+                    LevelChunkSection section = chunk.getSection(level.getSectionIndexFromSectionY(sy));
+                    if (section.hasOnlyAir() || !section.maybeHas(candidate)) continue;
+                    int x0 = Math.max(0, minX - (cx << 4)), x1 = Math.min(15, maxX - (cx << 4));
+                    int z0 = Math.max(0, minZ - (cz << 4)), z1 = Math.min(15, maxZ - (cz << 4));
+                    int y0 = Math.max(0, minY - (sy << 4)), y1 = Math.min(15, maxY - (sy << 4));
+                    for (int y = y0; y <= y1; y++) {
+                        for (int z = z0; z <= z1; z++) {
+                            for (int x = x0; x <= x1; x++) {
+                                BlockState state = section.getBlockState(x, y, z);
+                                Block block = state.getBlock();
+                                if (block instanceof TreasureBlock) {
+                                    var pile = dragon.get(block);
+                                    if (pile != null) layers.merge(pile, state.getValue(TreasureBlock.LAYERS), Integer::sum);
+                                }
+                                var rule = other.get(block);
+                                if (rule != null) blocks.merge(rule, 1, Integer::sum);
+                            }
+                        }
+                    }
                 }
             }
-
-            TreasureGrowthEntry otherEntry = TreasureGrowthLoader.INSTANCE.getOtherEntry(block);
-            if (otherEntry != null) {
-                otherCounts.merge(block, 1, Integer::sum);
-            }
         }
+        return contribution(layers) + contribution(blocks);
+    }
 
+    private static double contribution(Map<TreasureGrowthEntry, Integer> counts) {
         double total = 0;
-
-        for (Map.Entry<Block, Integer> e : dragonLayers.entrySet()) {
-            TreasureGrowthEntry entry = TreasureGrowthLoader.INSTANCE.getDragonEntry(e.getKey());
-            int applied = Math.min(e.getValue(), entry.limit());
-            total += applied * entry.value();
+        for (var entry : counts.entrySet()) {
+            var rule = entry.getKey();
+            total += Math.min(entry.getValue(), rule.limit()) * rule.value();
         }
-
-        for (Map.Entry<Block, Integer> e : otherCounts.entrySet()) {
-            TreasureGrowthEntry entry = TreasureGrowthLoader.INSTANCE.getOtherEntry(e.getKey());
-            int applied = Math.min(e.getValue(), entry.limit());
-            total += applied * entry.value();
-        }
-
         return total;
-    }
-
-    public static int valueToAmplifier(double value, int step, int maxAmplifier) {
-        return Math.clamp((int) (value / step), 0, maxAmplifier);
-    }
-
-    public static double amplifierToMultiplier(int amplifier) {
-        return amplifier + 2.0;
     }
 }
