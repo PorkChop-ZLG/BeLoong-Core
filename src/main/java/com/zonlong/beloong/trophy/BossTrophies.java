@@ -29,19 +29,19 @@ import java.util.stream.Collectors;
 public final class BossTrophies {
     public record Trophy(ResourceLocation boss, DeferredItem<BlockItem> item) {}
 
-    private static final Trophy DRAGON = trophy("minecraft:ender_dragon", 14, 10);
-    public static final List<Trophy> ALL = List.of(DRAGON, trophy("cataclysm:ignis", 12, 16),
-            trophy("irons_spellbooks:dead_king", 8, 16), trophy("mowziesmobs:sculptor", 10, 15));
+    private static final Trophy DRAGON = trophy("minecraft:ender_dragon");
+    public static final List<Trophy> ALL = List.of(DRAGON, trophy("cataclysm:ignis"),
+            trophy("irons_spellbooks:dead_king"), trophy("mowziesmobs:sculptor"));
     private static final Map<ResourceLocation, Trophy> BY_BOSS = ALL.stream()
             .collect(Collectors.toUnmodifiableMap(Trophy::boss, Function.identity()));
 
     private BossTrophies() {}
 
-    private static Trophy trophy(String id, int width, int height) {
+    private static Trophy trophy(String id) {
         ResourceLocation boss = ResourceLocation.parse(id);
         String name = boss.getPath() + "_trophy";
         var block = ModBlocks.BLOCKS.register(name, () -> new TrophyBlock(
-                BlockBehaviour.Properties.of().strength(0.3f).noOcclusion(), width, height));
+                BlockBehaviour.Properties.of().strength(0.3f).noOcclusion()));
         DeferredItem<BlockItem> item = ModItems.Items.register(name, () -> new BlockItem(block.get(),
                 new Item.Properties().stacksTo(64).fireResistant()) {
             @Override

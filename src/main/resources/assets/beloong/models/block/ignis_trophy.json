@@ -1,7 +1,8 @@
 {
+  "parent": "beloong:block/trophy_display",
   "loader": "beloong:trophy",
   "boss": "ignis",
-  "size": 1.42,
+  "size": 1.917,
   "lift": 0.02,
   "render_type": "minecraft:cutout",
   "ambientocclusion": false,
@@ -13,38 +14,8 @@
   "display": {
     "gui": {
       "rotation": [18, 150, 0],
-      "translation": [0.75, -0.6, 0],
-      "scale": [0.6, 0.6, 0.6]
-    },
-    "ground": {
-      "rotation": [0, 0, 0],
-      "translation": [0, 3, 0],
-      "scale": [0.36, 0.36, 0.36]
-    },
-    "fixed": {
-      "rotation": [0, 0, 0],
-      "translation": [0, 0, 0],
-      "scale": [0.65, 0.65, 0.65]
-    },
-    "thirdperson_righthand": {
-      "rotation": [5, 180, 0],
-      "translation": [0, 3, 1],
-      "scale": [0.36, 0.36, 0.36]
-    },
-    "thirdperson_lefthand": {
-      "rotation": [5, 180, 0],
-      "translation": [0, 3, 1],
-      "scale": [0.36, 0.36, 0.36]
-    },
-    "firstperson_righthand": {
-      "rotation": [0, 148, 0],
-      "translation": [1, 2, 0],
-      "scale": [0.36, 0.36, 0.36]
-    },
-    "firstperson_lefthand": {
-      "rotation": [0, 148, 0],
-      "translation": [1, 2, 0],
-      "scale": [0.36, 0.36, 0.36]
+      "translation": [0.75, -1.736196, -0.369172],
+      "scale": [0.4444444, 0.4444444, 0.4444444]
     }
   }
 }

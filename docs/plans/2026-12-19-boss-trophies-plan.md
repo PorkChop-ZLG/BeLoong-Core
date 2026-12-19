@@ -1,6 +1,6 @@
 # Boss 战利品奖杯实施与验收计划
 
-2026-12-19 · 依据[设计 V1 修订 rev 1](2026-12-19-boss-trophies-design.md)。当前仅执行第一批四座样板。
+2026-12-19 · 依据[设计 V1 修订 rev 2](2026-12-19-boss-trophies-design.md)。第一批四座样板已按作者反馈调整，最新部署见第六节。
 
 ## 一、核对来源并制作样板
 
@@ -62,3 +62,13 @@
 - 21:40 最终 `.\gradlew.bat runClient --offline --console=plain` 退出码 0，51 秒。开发端加载到着色器初始化完成后正常关闭。四种均各烘焙五次（四向和物品），奖杯相关警告和错误均为 0。开发端 latest.log 共 221 条 WARN、333 条 ERROR，其中 306 条为 FTB 实体图标设置，其余涉及声音、资源路径、GeckoLib 动画和 LowDragLib2。未进入世界，未验证掉落、光影表现、专服或性能。
 - 核对 `build/libs/beloong-1.1.3.jar` 归档完整性、模型引用、上游贴图、四方向、回收表及双语键。相对实例原包新增 27 项、修改 5 项、无删除。备份于 `D:/Minecraft/tools/boss-trophies-20261219-2140/beloong-1.1.3.jar`。已更新整合包 `mods/beloong-1.1.3.jar`，SHA-256 与构建产物一致，值为 `E740667BE39BA36696C4BF6577A5DC948EE43BFB1F245D4287338073146E94CB`。核心 master 和整合包 dev 均未提交。
 
+## 六、样板尺寸复验 · 2026-12-19 修订 rev 2
+
+作者实测第一版后认可外观，提出统一完整方块碰撞并放大摆放、掉落和手持模型。已按设计第 4 节执行，保持 ID、姿势、底部偏移、贴图与战利品逻辑不变。第二轮已部署，等待实机复验。
+
+- 删除逐个设置的宽高与形状，继承完整方块选取和碰撞，保留非遮挡渲染。末影龙、焰魔、死者之王、雕刻家依次放大 1.70、1.35、1.30、1.50 倍。
+- 新增共享父模型 `beloong:block/trophy_display`。掉落物、左右手两种视角与展示框统一为放置尺寸的 50%。每种 GUI 以旧缩放除以放大倍数，并按底部锚点与俯角补偿位移。用新旧 JAR 的模型变换比较，按 16 像素图标计算的包围盒角点误差均小于 0.00001 像素。
+- 22:27 执行 `.\gradlew.bat build --offline --console=plain --rerun-tasks --no-build-cache -I build/trophy-package.gradle`，退出码 0，24 秒，编译警告 0，保留弃用提示。测试任务为 NO-SOURCE。新旧 JAR 比对仅新增共享父模型，更新四个模型和三个相关类文件。
+- 22:27 至 22:29 执行 `.\gradlew.bat runClient --offline --console=plain`，退出码 0，84 秒。四种模型各烘焙五次，面数同第一版。开发客户端日志 `build/trophy-resize-client.log` 有 221 条 WARN 和 333 条 ERROR，奖杯相关均为 0。开发端加载检查未进入世界。
+- 22:33 第一版备份到 `D:/Minecraft/tools/boss-trophies-20261219-before-resize/beloong-1.1.3.jar`。整合包 `mods/beloong-1.1.3.jar` 已替换，SHA-256 与新构建一致，为 `B0FAF3AF00B6B451DB3135B6DFA1EE0CC5192A2782FC49D14F5B7E10279F9D9C`。两仓均未提交。
+- 复验沿用第五节命令。检查能否站在整格顶面、边角能否选中、相邻方块是否缺面。重点查看末影龙翼尾和焰魔剑盾的越界展示、手持遮挡、地面掉落及展示框比例，确认背包和 JEI 的图标保持第一版效果。
