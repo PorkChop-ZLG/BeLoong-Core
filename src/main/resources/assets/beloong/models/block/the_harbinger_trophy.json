@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "the_harbinger",
+  "size": 1.46,
+  "lift": 0.15,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/harbinger/the_harbinger",
+    "glow": "cataclysm:entity/harbinger/the_harbinger_layer"
+  },
+  "display": {
+    "gui": {
+      "rotation": [21, 205, 0],
+      "translation": [-0.012216, -3.135593, -1.684327],
+      "scale": [0.5926337, 0.5926337, 0.5926337]
+    }
+  }
+}

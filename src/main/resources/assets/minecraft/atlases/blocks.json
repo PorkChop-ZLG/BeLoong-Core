@@ -27,6 +27,186 @@
     {
       "type": "minecraft:single",
       "resource": "mowziesmobs:entity/sculptor"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/wither/wither"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/warden/warden"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/warden/warden_bioluminescent_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/warden/warden_heart"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/warden/warden_pulsating_spots_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/the_gatekeeper"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/the_gatekeeper_overlay"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/lunar_monstrosity"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/starlight_golem/starlight_golem"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/starlight_golem/starlight_golem_glow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "eternal_starlight:entity/starlight_golem/starlight_golem_eyes"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/monstrosity/netherite_monstrosity"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/monstrosity/netherite_monstrosity_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ender_guardian"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ender_guardian_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/harbinger/the_harbinger"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/harbinger/the_harbinger_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/leviathan/the_leviathan"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/leviathan/the_leviathan_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/leviathan/the_leviathan_eye"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ancient_remnant/ancient_remnant"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/ancient_remnant/ancient_remnant_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/maledictus/maledictus_armor"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/maledictus/maledictus_ghost"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/scylla/scylla_no_snake"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/scylla/scylla_snake"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "cataclysm:entity/scylla/scylla_eye"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "bosses_of_mass_destruction:entity/gauntlet"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "bosses_of_mass_destruction:entity/obsidilith"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "bosses_of_mass_destruction:entity/lich"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "bosses_of_mass_destruction:entity/void_blossom"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "irons_spellbooks:entity/fire_boss/tyros"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "irons_spellbooks:entity/fire_boss/tyros_flame"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "darkdoppelganger:entity/dark_doppelganger"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mowziesmobs:entity/wroughtnaut"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mowziesmobs:entity/frostmaw"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mowziesmobs:entity/umvuthi"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "mowziesmobs:particle/sun_no_glow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/cloud_golem/cloud_golem_angry2"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/posessed_paladin/new_posessed_paladin"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/posessed_paladin/posessed_paladin_glow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_wings_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_shield_layer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "legendary_monsters:entity/the_warped_one/the_warped_one"
     }
   ]
 }

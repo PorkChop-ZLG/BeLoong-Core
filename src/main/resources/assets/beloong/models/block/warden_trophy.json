@@ -1,0 +1,23 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "warden",
+  "size": 1.45,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "minecraft:entity/warden/warden",
+    "glow": "minecraft:entity/warden/warden_bioluminescent_layer",
+    "eyes": "minecraft:entity/warden/warden_heart",
+    "sparks": "minecraft:entity/warden/warden_pulsating_spots_1"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [-0.103861, -2.337291, -0.764644],
+      "scale": [0.6025235, 0.6025235, 0.6025235]
+    }
+  }
+}

@@ -85,6 +85,93 @@ final class GeoPoses {
         mesh.capture("staff", 0, out -> render(staff, pose, out, Set.of()));
     }
 
+    static void umvuthi(TrophyMesh mesh) {
+        var model = load("mowziesmobs:geo/umvuthi.geo.json");
+        var hidden = Set.of("leftEyelid", "rightEyelid");
+        mesh.layers(out -> render(model, new PoseStack(), out, hidden));
+        // 上游单独绘制太阳。静态版在相同挂点保留发光核心，省去脉冲透明光晕。
+        GeoBone sun = model.getBone("sun_render").orElseThrow();
+        PoseStack pose = new PoseStack();
+        applyParents(pose, sun);
+        RenderUtil.translateToPivotPoint(pose, sun);
+        pose.translate(0, -.06, -.06);
+        mesh.capture("sun", LightTexture.FULL_BRIGHT, out -> sunCore(pose, out));
+    }
+
+    private static void applyParents(PoseStack pose, GeoBone bone) {
+        if (bone.getParent() != null) applyParents(pose, bone.getParent());
+        RenderUtil.prepMatrixForBone(pose, bone);
+    }
+
+    private static void sunCore(PoseStack pose, VertexConsumer out) {
+        // 将立方体六面细分后投影到球面，全部使用四边形。
+        for (var dir : net.minecraft.core.Direction.values()) {
+            Vector3f normal = dir.step();
+            Vector3f u = normal.y == 0 ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+            Vector3f v = normal.cross(u, new Vector3f());
+            for (int i = -1; i <= 1; i++) {
+                for (int j = -1; j <= 1; j++) {
+                    for (int k = 0; k < 4; k++) {
+                        float x = k == 1 || k == 2 ? 1 : -1;
+                        float y = k >= 2 ? 1 : -1;
+                        Vector3f p = new Vector3f(normal).mul(3).fma(i * 2 + x, u).fma(j * 2 + y, v).normalize(.41f);
+                        out.addVertex(pose.last(), p).setUv(.5f + x * .1f, .5f + y * .1f);
+                    }
+                }
+            }
+        }
+    }
+
+    static void bomd(String boss, TrophyMesh mesh) {
+        String path = boss.equals("night_lich") ? "lich" : boss;
+        var model = load("bosses_of_mass_destruction:geo/" + path + ".geo.json");
+        if (boss.equals("night_lich")) {
+            // 固定在持书、执杖的姿势。
+            rotate(model, "rightArm", 0, -60, 0);
+            rotate(model, "humerusR", 0, 0, -42.5f);
+            rotate(model, "rightForearm", -87.5f, 0, 80);
+            rotate(model, "humerusL2", 0, 0, 55);
+            rotate(model, "leftArm2", 0, 60, 0);
+            rotate(model, "staff", 0, 0, -12.5f);
+        } else if (boss.equals("void_blossom")) {
+            rotate(model, "StemY", -10, 0, 0);
+            rotate(model, "Stem2Y", 15, 0, 0);
+            rotate(model, "Strem3Y", 32.5f, 0, 0);
+            rotate(model, "Steam4Y", 37.5f, 0, 0);
+            rotate(model, "Steam5", 32.5f, 0, 0);
+            rotate(model, "Flower", 5, 0, 0);
+        }
+        mesh.layers(out -> render(model, new PoseStack(), out, Set.of()));
+    }
+
+    // Bedrock 模型的角度增量转换到 GeckoLib 局部坐标系。
+    private static void rotate(BakedGeoModel model, String part, float x, float y, float z) {
+        model.getBone(part).ifPresent(bone -> {
+            bone.setRotX(bone.getRotX() - (float) Math.toRadians(x));
+            bone.setRotY(bone.getRotY() - (float) Math.toRadians(y));
+            bone.setRotZ(bone.getRotZ() + (float) Math.toRadians(z));
+        });
+    }
+
+    static void caster(String boss, TrophyMesh mesh) {
+        boolean tyros = boss.equals("fire_boss");
+        var model = load("irons_spellbooks:geo/" + (tyros ? "tyros" : "abstract_casting_mob") + ".geo.json");
+        rotate(model, "right_arm", tyros ? -43 : -27, 0, tyros ? 31 : 14);
+        rotate(model, "left_arm", tyros ? -13 : -68, 0, -18);
+        rotate(model, "right_leg", 9, 0, 4);
+        rotate(model, "left_leg", -9, 0, -4);
+        var hidden = Set.of("armorBipedBody", "armorBipedHead", "armorBipedRightArm", "armorBipedLeftArm",
+                "armorBipedRightLeg", "armorBipedLeftLeg", "armorBipedRightFoot", "armorBipedLeftFoot",
+                "armorBipedRightLeg2", "armorBipedLeftLeg2", "armorBipedRightFoot2", "armorBipedLeftFoot2");
+        PoseStack pose = new PoseStack();
+        mesh.layers(out -> render(model, pose, out, hidden));
+        if (tyros) {
+            RenderUtil.prepMatrixForBone(pose, model.getBone("right_arm").orElseThrow());
+            var hand = pose.last().pose().transformPosition(new Vector3f(6, 14, 0).div(16));
+            TrophyWeapon.capture(mesh, hand, .4f, 2.1f, 2.48f, 1.04f);
+        }
+    }
+
     private static void render(BakedGeoModel model, PoseStack pose, VertexConsumer out, Set<String> hidden) {
         for (GeoBone bone : model.topLevelBones()) renderBone(bone, pose, out, hidden);
     }

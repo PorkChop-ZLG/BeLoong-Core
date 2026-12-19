@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "the_obliterator",
+  "size": 1.88,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "legendary_monsters:entity/the_warped_one/the_warped_one"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [-0.002262, -1.180647, -0.940085],
+      "scale": [0.5385467, 0.5385467, 0.5385467]
+    }
+  }
+}

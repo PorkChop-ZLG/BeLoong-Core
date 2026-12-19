@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "maledictus",
+  "size": 2.45,
+  "lift": 0.08,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/maledictus/maledictus_armor",
+    "glow": "cataclysm:entity/maledictus/maledictus_ghost"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 169, 0],
+      "translation": [-1.282688, -1.999339, 0.602538],
+      "scale": [0.3781784, 0.3781784, 0.3781784]
+    }
+  }
+}

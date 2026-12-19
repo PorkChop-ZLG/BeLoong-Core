@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "ancient_remnant",
+  "size": 3.05,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/ancient_remnant/ancient_remnant",
+    "glow": "cataclysm:entity/ancient_remnant/ancient_remnant_layer"
+  },
+  "display": {
+    "gui": {
+      "rotation": [20, 221, 0],
+      "translation": [-0.049473, -0.365228, -0.629602],
+      "scale": [0.4413845, 0.4413845, 0.4413845]
+    }
+  }
+}

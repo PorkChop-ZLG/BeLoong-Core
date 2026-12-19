@@ -1,11 +1,11 @@
 # Boss 战利品奖杯实施与验收计划
 
-2026-12-19 · 依据[设计 V1 修订 rev 2](2026-12-19-boss-trophies-design.md)。第一批四座样板已按作者反馈调整，最新部署见第六节。
+2026-12-20 · 依据[设计 V1 修订 rev 2](2026-12-19-boss-trophies-design.md)。作者已实机确认第二轮四座样板的效果，全部 28 座的实施与验证见第七节。
 
 ## 一、核对来源并制作样板
 
 - [x] 原版、永恒星光各三位，作者确认，合计 28 座。
-- [ ] 按实装 JAR 逐个记录实体类型、代表姿态、贴图与发光层、装备、最终结算入口及可选依赖。依赖通过远程 Maven 解析。可选模组缺席时不得导致类加载崩溃，公共代码不引用客户端模型类。
+- [x] 按实装 JAR 逐个记录实体类型、代表姿态、贴图与发光层、装备、最终结算入口及可选依赖。依赖通过远程 Maven 解析。可选模组缺席时不得导致类加载崩溃，公共代码不引用客户端模型类。
 - [x] 在核心既有注册体系加入共享奖杯方块、物品及客户端静态模型烘焙逻辑。已完成四座样板及开发客户端首次加载验证。资源重载、普通区块渲染、发光、方块四向、回收、名称与手持视角待作者实机验收。
 
 | 样板 | 首要验收点 |
@@ -15,22 +15,22 @@
 | 死者之王 | 普通苏醒姿态、装备、两种本体共用同一奖杯 |
 | 雕刻家 | 多层骨骼变换、装备与遮挡，试炼和击败分别验证 |
 
-- [ ] 记录作者对样板的实机反馈，再逐项完成其余 24 座。无法完整还原的部件单列，不用头颅、二维图片或动态实体渲染替代。
+- [x] 记录作者对样板的实机反馈，再逐项完成其余 24 座。无法完整还原的部件单列，不用头颅、二维图片或动态实体渲染替代。
 
 ## 二、模型、物品与结算
 
-- [ ] 按设计逐项核对注册、双语名称、金色名称、64 堆叠、方块状态、采集掉落与完整三维物品模型。检查同类模型共享与缓存释放。
+- [x] 按设计逐项核对注册、双语名称、金色名称、64 堆叠、方块状态、采集掉落与完整三维物品模型。检查同类模型共享与缓存释放。
 - [ ] 逐个 Boss 验证普通、重复、非玩家及多人击败均只产生一件奖杯，抢夺不增量。检查原有战利品、经验、进度和个人奖励。重点复测守门人、末影龙、暗夜巫妖、普通与不祥死者之王、分身和多阶段战斗。
-- [ ] 只在 Boss 结算新生成的物品实体上一次性设置高亮、无重力、零初速与常规伤害保护。统一使用原版防火属性，所有来源允许自然消失。无额外救援、扫描、续期和存档机制。
-- [ ] 编译、打包和开发客户端启动分别记录结果。若涉及 Mixin，核查本次 `run/logs/debug.log` 的实际混入记录。检查成品 JAR 中资源和类，验证专服不加载客户端代码。
+- [x] 只在 Boss 结算新生成的物品实体上一次性设置高亮、无重力、零初速与常规伤害保护。统一使用原版防火属性，所有来源允许自然消失。无额外救援、扫描、续期和存档机制。
+- [x] 编译、打包和开发客户端启动分别记录结果。若涉及 Mixin，核查本次 `run/logs/debug.log` 的实际混入记录。检查成品 JAR 中资源和类，验证专服不加载客户端代码。
 
 ## 三、整合包财宝接入
 
-- [ ] 在整合包 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json` 中按正式注册 ID 增加 28 项，修改暮色五金三银和逆卡巴拉三项，保留任务羊 50。每种上限 1，不写预留项。
+- [x] 在整合包 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json` 中按正式注册 ID 增加 28 项，修改暮色五金三银和逆卡巴拉三项，保留任务羊 50。每种上限 1，不写预留项。
 - [ ] 核对 JSON 可解析、ID 唯一、其他条目未改变。当前清单新增价值 10,150，旧奖杯调整后 4,400，总计 14,550。验证同款第二座不加值，移除最后一座后扣除相应价值。比较休息区内外、重载前后、客户端提示与服务端实际计算。
-- [ ] 不调整 FTB。待奖杯完成后另行确认任务修改内容和时机。
+- [x] 不调整 FTB。待奖杯完成后另行确认任务修改内容和时机。
 
-## 四、实机验收记录（均待执行）
+## 四、实机验收记录（四座样板的整体效果已确认，逐项与全量验收待执行）
 
 | 编号 | 场景 | 通过判据 |
 |---:|---|---|
@@ -72,3 +72,57 @@
 - 22:27 至 22:29 执行 `.\gradlew.bat runClient --offline --console=plain`，退出码 0，84 秒。四种模型各烘焙五次，面数同第一版。开发客户端日志 `build/trophy-resize-client.log` 有 221 条 WARN 和 333 条 ERROR，奖杯相关均为 0。开发端加载检查未进入世界。
 - 22:33 第一版备份到 `D:/Minecraft/tools/boss-trophies-20261219-before-resize/beloong-1.1.3.jar`。整合包 `mods/beloong-1.1.3.jar` 已替换，SHA-256 与新构建一致，为 `B0FAF3AF00B6B451DB3135B6DFA1EE0CC5192A2782FC49D14F5B7E10279F9D9C`。两仓均未提交。
 - 复验沿用第五节命令。检查能否站在整格顶面、边角能否选中、相邻方块是否缺面。重点查看末影龙翼尾和焰魔剑盾的越界展示、手持遮挡、地面掉落及展示框比例，确认背包和 JEI 的图标保持第一版效果。
+
+## 七、全量实施（2026-12-20）
+
+作者确认第二轮样板后，同意按原标准补齐剩余 24 座。样板的四份模型 JSON 与共享展示变换保持不变。所有奖杯都使用完整方块碰撞、静态烘焙、无底座和统一非 GUI 展示比例。新增 GUI 参数按所选角度的顶点投影计算，武器外缘以物品轮廓为准。
+
+| 模组 | 展示取舍与结算 |
+|---|---|
+| 原版 | 凋灵三个头朝向略有差异。监守者保留触须、胸口与亮纹。两者走普通掉落，末影龙保留最终击杀移除判定。 |
+| 永恒星光 | 复用 0.9.2-hotfix 的模型层及贴图。守门人持剑，月藤巨物睁眼，星光傀儡保留发光层。三者共用 `ESBoss.bossDefeat()` 最后一个返回点，跳过重复结算的提前返回。 |
+| 灾变 | 利维坦尾部弯曲，咒翼灵骸收翼持双锤，斯库拉只保留手持锚。八座均走普通掉落。 |
+| 祸乱鬼魅 | 暗夜巫妖实体路径为 `lich`，奖杯为 `night_lich_trophy`。持书执杖，虚空之花展开。四座均走普通掉落，在暗夜巫妖的普通掉落物布局完成后才追加奖杯。 |
+| 铁魔法与附属 | 原初受火者持镰。其 `FireBossEntity.dropAllDeathLoot` 不触发普通掉落事件，改在 `tickDeath` 发放个人战利品后的 `KILLED` 移除发奖。黑暗二重身用原始黑色外观，固定施法姿势，不复制玩家装备。普通掉落中排除 `isClone` 分身。死者之王保留第一批行为。 |
+| Mowzie 的生物 | 钢铁守护者苏醒持斧，霜冻巨兽睁眼，太阳鸟在面具后方挂点保留静态发光球，省去动态透明光晕。死亡演出后由上游发出普通掉落事件。 |
+| 传奇怪物 | 云筑魔像采用战斗外观。堕落圣骑收翼持剑盾。湮灭构造体使用完整护甲形态。三座均走普通掉落。 |
+
+模型来源、纹理及尺寸见 `src/main/resources/assets/beloong/models/block/*_trophy.json`，实体映射见 `trophy/BossTrophies.java`。临时预览与验证程序只用于开发环境，不随核心发布。
+
+### 验证与部署
+
+- 00:29 至 00:30 执行 `.\gradlew.bat runServer --offline --no-configuration-cache -I build/trophy-server.gradle --console=plain`。测试目录为 `build/trophy-dev`，独立临时世界，仅绑定本机。初始尝试受开发目录 Sodium 客户端引导和独立目录缺少 FTB 前置影响。后续在临时脚本中通过 FTB Maven 补齐 Library 和 Teams。最后一轮退出码 0，62 秒，46 条 WARN、35 条 ERROR，未见奖杯相关错误。验证代码在临时源码目录，正式 JAR 中已排除。
+- `build/trophy-server5.log` 记录 28 种奖杯注册、完整碰撞、挖掘回收、防火、堆叠及结算检查。18 个普通目标直接调用死亡方法。原初受火者、黑暗二重身和 Mowzie 四个目标推进死亡计时，分别在 160、20、110、74、9、20 刻确认各掉一座。黑暗二重身另测未到终局阶段与分身事件，均不发奖。末影龙模拟击杀移除事件。永恒星光三个目标分别连续调用两次胜利结算，均只生成一座。验证不代替完整战斗、多人或整合包实机验收。
+- 00:30 执行 `.\gradlew.bat build --offline --console=plain --rerun-tasks --no-build-cache -I build/trophy-package.gradle`，退出码 0，11 秒，零编译警告，保留弃用提示，常规测试任务 NO-SOURCE。核对成品 28 套四向方块状态、模型、物品与回收表，52 个图集来源，四个样板的 JSON 未变。双语检查通过，442 个键一致。
+- 00:30 至 00:31 执行 `.\gradlew.bat runClient --offline --console=plain`，退出码 0，75 秒。28 座各完成四个朝向和物品共五次烘焙，单朝向合计 7743 个四边形。`run/logs/debug.log` 已确认 `Mixing eternalstarlight.ESBossMixin`。开发客户端有 221 条 WARN、403 条 ERROR，其中较四座样板增加的 70 条来自 FTB 地图缺少永恒星光实体图标设置，未见奖杯相关警告与错误。已检查多角度离线预览，未进入整合包世界。
+- 00:30 至 00:31 部署到整合包 `mods/beloong-1.1.3.jar` 和 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json`，原文件备份在 `D:/Minecraft/tools/boss-trophies-20261220-before-full/`。部署后 JAR 的 SHA-256 为 `8570117A35385F3B33C01C8C7ACEEDD58D76D4581E22DEE9CB0BF87B2DCECE23`，与构建一致。财宝新增 28 项，调价 11 项，40 座合计 14550 点，每种上限 1，任务羊与所有非奖杯条目未变。FTB 未修改。
+- 重启整合包后检查共享展示比例、特殊姿态、掉落和休息区计分。优先复验守门人二次挑战、原初受火者死亡演出、黑暗二重身分身及重复摆放。四座样板命令见第五节。
+
+### 新增 24 座验收命令
+
+| 奖杯 | 获取命令 | 单朝向四边形数 |
+|---|---|---:|
+| 凋灵奖杯 | `/give @s beloong:wither_trophy` | 54 |
+| 监守者奖杯 | `/give @s beloong:warden_trophy` | 77 |
+| 守门人奖杯 | `/give @s beloong:the_gatekeeper_trophy` | 153 |
+| 月藤巨物奖杯 | `/give @s beloong:lunar_monstrosity_trophy` | 60 |
+| 星光傀儡奖杯 | `/give @s beloong:starlight_golem_trophy` | 82 |
+| 下界合金巨兽奖杯 | `/give @s beloong:netherite_monstrosity_trophy` | 480 |
+| 末影守卫奖杯 | `/give @s beloong:ender_guardian_trophy` | 192 |
+| 先驱者奖杯 | `/give @s beloong:the_harbinger_trophy` | 256 |
+| 利维坦奖杯 | `/give @s beloong:the_leviathan_trophy` | 521 |
+| 远古遗魂奖杯 | `/give @s beloong:ancient_remnant_trophy` | 413 |
+| 咒翼灵骸奖杯 | `/give @s beloong:maledictus_trophy` | 202 |
+| 斯库拉奖杯 | `/give @s beloong:scylla_trophy` | 400 |
+| 下界铁掌奖杯 | `/give @s beloong:gauntlet_trophy` | 252 |
+| 黑曜巨石柱奖杯 | `/give @s beloong:obsidilith_trophy` | 38 |
+| 暗夜巫妖奖杯 | `/give @s beloong:night_lich_trophy` | 1188 |
+| 虚空之花奖杯 | `/give @s beloong:void_blossom_trophy` | 198 |
+| 原初受火者奖杯 | `/give @s beloong:fire_boss_trophy` | 385 |
+| 黑暗二重身奖杯 | `/give @s beloong:dark_doppelganger_trophy` | 58 |
+| 钢铁守护者奖杯 | `/give @s beloong:ferrous_wroughtnaut_trophy` | 241 |
+| 霜冻巨兽奖杯 | `/give @s beloong:frostmaw_trophy` | 312 |
+| 太阳鸟奖杯 | `/give @s beloong:umvuthi_trophy` | 310 |
+| 云筑魔像奖杯 | `/give @s beloong:cloud_golem_trophy` | 107 |
+| 堕落圣骑奖杯 | `/give @s beloong:posessed_paladin_trophy` | 208 |
+| 湮灭构造体奖杯 | `/give @s beloong:the_obliterator_trophy` | 204 |

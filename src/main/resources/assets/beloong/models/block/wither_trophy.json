@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "wither",
+  "size": 1.45,
+  "lift": 0.15,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "minecraft:entity/wither/wither"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 201, 0],
+      "translation": [-0.820689, -3.966188, -1.389581],
+      "scale": [0.6586574, 0.6586574, 0.6586574]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "night_lich",
+  "size": 1.65,
+  "lift": 0.13,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "bosses_of_mass_destruction:entity/lich"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 200, 0],
+      "translation": [-1.179739, -4.977209, -0.064938],
+      "scale": [0.6020873, 0.6020873, 0.6020873]
+    }
+  }
+}

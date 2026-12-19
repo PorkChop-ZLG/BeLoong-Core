@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "cloud_golem",
+  "size": 1.75,
+  "lift": 0.1,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "legendary_monsters:entity/cloud_golem/cloud_golem_angry2",
+    "glow": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow"
+  },
+  "display": {
+    "gui": {
+      "rotation": [12, 200, 0],
+      "translation": [0.435448, -1.349584, 0.159585],
+      "scale": [0.5091811, 0.5091811, 0.5091811]
+    }
+  }
+}

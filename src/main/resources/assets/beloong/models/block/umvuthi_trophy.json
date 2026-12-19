@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "umvuthi",
+  "size": 1.72,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "mowziesmobs:entity/umvuthi",
+    "sun": "mowziesmobs:particle/sun_no_glow"
+  },
+  "display": {
+    "gui": {
+      "rotation": [11, 204, 0],
+      "translation": [0.022039, -2.661333, -0.688555],
+      "scale": [0.5350405, 0.5350405, 0.5350405]
+    }
+  }
+}

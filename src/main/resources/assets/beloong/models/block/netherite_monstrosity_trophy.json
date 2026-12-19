@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "netherite_monstrosity",
+  "size": 1.6,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/monstrosity/netherite_monstrosity",
+    "glow": "cataclysm:entity/monstrosity/netherite_monstrosity_layer"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [0.149924, -1.238122, -0.145296],
+      "scale": [0.5773664, 0.5773664, 0.5773664]
+    }
+  }
+}

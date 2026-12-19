@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "obsidilith",
+  "size": 1.45,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "bosses_of_mass_destruction:entity/obsidilith"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [-0.0, -1.975737, -0.297992],
+      "scale": [0.5758747, 0.5758747, 0.5758747]
+    }
+  }
+}

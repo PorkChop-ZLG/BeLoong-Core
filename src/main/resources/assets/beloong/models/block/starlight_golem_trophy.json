@@ -1,0 +1,22 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "starlight_golem",
+  "size": 1.65,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "eternal_starlight:entity/starlight_golem/starlight_golem",
+    "glow": "eternal_starlight:entity/starlight_golem/starlight_golem_glow",
+    "eyes": "eternal_starlight:entity/starlight_golem/starlight_golem_eyes"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [0.426022, -2.212219, 0.051459],
+      "scale": [0.5030932, 0.5030932, 0.5030932]
+    }
+  }
+}

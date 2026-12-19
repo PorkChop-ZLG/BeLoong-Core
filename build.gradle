@@ -199,6 +199,10 @@ dependencies {
     compileOnly "curse.maven:balm-531761:8545422"
     localRuntime "curse.maven:balm-531761:8545422"
 
+    // 永恒星光 0.9.2-hotfix：奖杯使用其公开的模型层。
+    compileOnly "curse.maven:eternal-starlight-1080592:9932331"
+    localRuntime "curse.maven:eternal-starlight-1080592:9932331"
+
     // Bosses of Mass Destruction — 祸乱鬼魅和前置
     localRuntime "curse.maven:bosses-of-mass-destruction-forge-941573:8448640"
     localRuntime "curse.maven:cerbons-api-955605:6483943"

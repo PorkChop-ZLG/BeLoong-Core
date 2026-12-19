@@ -16,6 +16,7 @@
     "minecraft.CutsceneGuiRenderMixin"
   ],
   "mixins": [
+    "eternalstarlight.ESBossMixin",
     "dragonsurvival.DragonDestructionHandlerMixin",
     "dragonsurvival.BlockBreakEffectMixin",
     "dragonsurvival.BlockConversionEffectMixin",

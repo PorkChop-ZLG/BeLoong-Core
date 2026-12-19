@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "ferrous_wroughtnaut",
+  "size": 1.55,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "mowziesmobs:entity/wroughtnaut"
+  },
+  "display": {
+    "gui": {
+      "rotation": [14, 163, 0],
+      "translation": [0.436076, -2.519308, -0.659532],
+      "scale": [0.5750783, 0.5750783, 0.5750783]
+    }
+  }
+}

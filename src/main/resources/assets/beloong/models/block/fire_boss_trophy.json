@@ -1,0 +1,22 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "fire_boss",
+  "size": 1.42,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "irons_spellbooks:entity/fire_boss/tyros",
+    "glow": "irons_spellbooks:entity/fire_boss/tyros_flame",
+    "weapon": "irons_spellbooks:item/decrepit_scythe"
+  },
+  "display": {
+    "gui": {
+      "rotation": [12, 166, 0],
+      "translation": [1.05522, -2.632246, -0.604541],
+      "scale": [0.6202377, 0.6202377, 0.6202377]
+    }
+  }
+}

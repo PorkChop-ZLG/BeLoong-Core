@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "beloong:block/the_gatekeeper_trophy",
+      "y": 0
+    },
+    "facing=east": {
+      "model": "beloong:block/the_gatekeeper_trophy",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "beloong:block/the_gatekeeper_trophy",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "beloong:block/the_gatekeeper_trophy",
+      "y": 270
+    }
+  }
+}

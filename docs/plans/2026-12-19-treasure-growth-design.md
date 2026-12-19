@@ -1,6 +1,6 @@
 # 财宝堆成长加速系统改版设计
 
-现行版本为 rev 2（2026-12-19），由整合包作者裁定。本文记录目标行为，尚未实施。后续单独讨论各方块和奖杯的财宝价值。
+现行版本为 rev 3（2026-12-20），由整合包作者裁定。第 7 节列出全部财宝的目标单价和数量上限。本次仅更新设计，计价改版尚未实施。
 
 ## 1. 玩家体验
 
@@ -209,19 +209,207 @@ R = floor(r₀ + (g − g₀) × (r₁ − r₀) / (g₁ − g₀))
 
 整合包继续通过数据包维护财宝成员、单价、数量限制和标签，通过资源包提供标签名称。移除 TOML 选项能固定计算方式，拥有本地数据包修改权限的玩家仍可调整计价内容。
 
-## 7. 后续调价参考
+## 7. 财宝定价与数量上限
 
-以下按每条规则均达到上限且全部进入扫描范围估算，忽略摆放条件。只用于比较曲线，不作为下一轮定价结论。
+本版共 **90 条计价规则**，涵盖 100 个方块 ID。每条规则各计一份共 201,542.5 点，全部达到数量上限共 239,870 点。玩家只需 165,760 点即可达到 **257×**，可用富余的矿物和财宝堆补足缺少的奖杯。
 
-| 统计口径 | 财宝价值 | 新曲线倍率 |
+天然矿物按稀缺性和开采难度定价，特殊合成材料考虑制作成本和龙族主题。Boss 掉落材料和奖杯参考挑战难度及主线顺序。三种龙钢各自限量，腾炎块与咒魂块并列最高价矿块。逆卡巴拉位于灾变之后、最终 Boss 神龙吞噬者之前，三座奖杯每座 18,000 点，是焰魔或咒翼灵骸奖杯的 1.5 倍。
+
+### 7.1 汇总与计价口径
+
+| 类别 | 规则数 | 每条各一份 | 各条均达上限 |
+|---|---:|---:|---:|
+| 龙之生存财宝堆（按层） | 6 | 27.5 | 14,400 |
+| 原版和冰火传说普通财宝 | 10 | 395 | 2,470 |
+| 第一章 · 幼年 | 5 | 110 | 550 |
+| 第二章 · 青年 | 5 | 3,055 | 15,275 |
+| 第三章 · 成年 | 5 | 430 | 2,150 |
+| 第四章 · 远古 | 12 | 845 | 4,225 |
+| 第五章 · 太古 | 1 | 500 | 1,500 |
+| 第六章 · 始祖 | 6 | 11,380 | 14,500 |
+| 领主奖杯 | 40 | 184,800 | 184,800 |
+| **总计** | **90** | **201,542.5** | **239,870** |
+
+- 第 7.2 节为 `dragon_treasure`，一份指一层。第 7.3 至 7.10 节为 `other_treasure`，一份指一个方块位置，冰火传说的金属堆也按位置计数。
+- 表中「最大贡献」为单价乘以该条上限。先对各条限量并求和，再按第 2 节封顶。各表汇总均为全局封顶前的价值。
+- 带 `#` 的 ID 表示方块标签，成员见第 7.11 节。写入 JSON 时使用 `tag` 字段并去掉 `#`。其余 ID 使用 `block` 字段。
+
+以下为改版目标值。核对来源为[核心财宝堆配置](../../src/main/resources/data/beloong/beloong/treasure_growth/dragon_treasure.json)与整合包 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json`。截至 2026-12-20，两份配置已有 6 种财宝堆、10 种普通财宝和 40 座奖杯，按原单价和数量上限合计 35,985 点。本章新增 34 条主线矿块规则，并取代[领主奖杯设计](2026-12-19-boss-trophies-design.md)第 2、3 节中的旧定价。奖杯的注册 ID、模型和掉落逻辑沿用原设计。神龙吞噬者的未来奖杯尚未定价，不计入本版。
+
+### 7.2 龙之生存财宝堆（按层）
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（层） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 1 | 铜财宝堆 | `dragonsurvival:copper_dragon_treasure` | 0.5 | 128 | 64 |
+| 2 | 铁财宝堆 | `dragonsurvival:iron_dragon_treasure` | 1 | 256 | 256 |
+| 3 | 金财宝堆 | `dragonsurvival:gold_dragon_treasure` | 2 | 512 | 1,024 |
+| 4 | 绿宝石财宝堆 | `dragonsurvival:emerald_dragon_treasure` | 3 | 256 | 768 |
+| 5 | 钻石财宝堆 | `dragonsurvival:diamond_dragon_treasure` | 6 | 768 | 4,608 |
+| 6 | 下界合金财宝堆 | `dragonsurvival:debris_dragon_treasure` | 15 | 512 | 7,680 |
+
+### 7.3 原版和冰火传说普通财宝
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 7 | 铜块类 | `#beloong:treasure/copper_blocks` | 2 | 5 | 10 |
+| 8 | 铁块 | `minecraft:iron_block` | 5 | 10 | 50 |
+| 9 | 银块 | `iceandfire:silver_block` | 10 | 10 | 100 |
+| 10 | 金块 | `minecraft:gold_block` | 15 | 10 | 150 |
+| 11 | 绿宝石块 | `minecraft:emerald_block` | 20 | 10 | 200 |
+| 12 | 钻石块 | `minecraft:diamond_block` | 40 | 10 | 400 |
+| 13 | 下界合金块 | `minecraft:netherite_block` | 300 | 5 | 1,500 |
+| 14 | 铜堆 | `iceandfire:copper_pile` | 0.5 | 20 | 10 |
+| 15 | 银堆 | `iceandfire:silver_pile` | 1 | 20 | 20 |
+| 16 | 金堆 | `iceandfire:gold_pile` | 1.5 | 20 | 30 |
+
+### 7.4 第一章 · 幼年
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 17 | 蓝宝石块 | `iceandfire:sapphire_block` | 20 | 5 | 100 |
+| 18 | 蓝晶块 | `wyrmroost:blue_geode_block` | 20 | 5 | 100 |
+| 19 | 红晶块 | `wyrmroost:red_geode_block` | 20 | 5 | 100 |
+| 20 | 紫晶块 | `wyrmroost:purple_geode_block` | 20 | 5 | 100 |
+| 21 | 铂块 | `wyrmroost:platinum_block` | 30 | 5 | 150 |
+
+### 7.5 第二章 · 青年
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 22 | 磨制玉石 | `iss_magicfromtheeast:jade_block` | 5 | 5 | 25 |
+| 23 | 精炼玉块 | `iss_magicfromtheeast:refined_jade_block` | 50 | 5 | 250 |
+| 24 | 龙炎钢块 | `iceandfire:dragonsteel_fire_block` | 1,000 | 5 | 5,000 |
+| 25 | 龙霜钢块 | `iceandfire:dragonsteel_ice_block` | 1,000 | 5 | 5,000 |
+| 26 | 龙霆钢块 | `iceandfire:dragonsteel_lightning_block` | 1,000 | 5 | 5,000 |
+
+### 7.6 第三章 · 成年
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 27 | 铁木块 | `twilightforest:ironwood_block` | 40 | 5 | 200 |
+| 28 | 钢叶块 | `twilightforest:steeleaf_block` | 60 | 5 | 300 |
+| 29 | 骑士金属块 | `twilightforest:knightmetal_block` | 80 | 5 | 400 |
+| 30 | 砷铅铁块 | `twilightforest:carminite_block` | 100 | 5 | 500 |
+| 31 | 炽铁块 | `twilightforest:fiery_block` | 150 | 5 | 750 |
+
+### 7.7 第四章 · 远古
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 32 | 石英硫块 | `eternal_starlight:thioquartz_block` | 5 | 5 | 25 |
+| 33 | 硝石块 | `eternal_starlight:saltpeter_block` | 10 | 5 | 50 |
+| 34 | 红色星辉水晶块 | `eternal_starlight:red_starlight_crystal_block` | 10 | 5 | 50 |
+| 35 | 蓝色星辉水晶块 | `eternal_starlight:blue_starlight_crystal_block` | 10 | 5 | 50 |
+| 36 | 星核块类 | `#beloong:treasure/starcore_blocks` | 40 | 5 | 200 |
+| 37 | 深银块 | `eternal_starlight:deepsilver_block` | 40 | 5 | 200 |
+| 38 | 瘴紫石块 | `eternal_starlight:malarite_block` | 50 | 5 | 250 |
+| 39 | 永冻石块 | `eternal_starlight:glacite_block` | 80 | 5 | 400 |
+| 40 | 傀儡钢块类 | `#beloong:treasure/golem_steel_blocks` | 80 | 5 | 400 |
+| 41 | 星钻块 | `eternal_starlight:starlit_diamond_block` | 120 | 5 | 600 |
+| 42 | 天赐块 | `eternal_starlight:aethersent_block` | 150 | 5 | 750 |
+| 43 | 虚素块 | `eternal_starlight:unrealium_block` | 250 | 5 | 1,250 |
+
+### 7.8 第五章 · 太古
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 44 | 终末金属块 | `legendary_monsters:enderitium_block` | 500 | 3 | 1,500 |
+
+### 7.9 第六章 · 始祖
+
+| 序号 | 财宝 | 方块或标签 ID | 单价 | 上限（个） | 最大贡献 |
+|---:|---|---|---:|---:|---:|
+| 45 | 黑钢块 | `cataclysm:black_steel_block` | 80 | 5 | 400 |
+| 46 | 远古金属块 | `cataclysm:ancient_metal_block` | 100 | 5 | 500 |
+| 47 | 凋灵合金块 | `cataclysm:witherite_block` | 600 | 3 | 1,800 |
+| 48 | 末影合金块 | `cataclysm:enderite_block` | 600 | 3 | 1,800 |
+| 49 | 腾炎块 | `cataclysm:ignitium_block` | 5,000 | 1 | 5,000 |
+| 50 | 咒魂块 | `cataclysm:cursium_block` | 5,000 | 1 | 5,000 |
+
+### 7.10 领主奖杯
+
+每种奖杯只计一座。同一领主的重复奖杯可继续陈列。灾变八座合计 72,000 点，逆卡巴拉三座合计 54,000 点。
+
+| 序号 | 来源 | 财宝 | 方块或标签 ID | 单价 | 上限（座） | 最大贡献 |
+|---:|---|---|---|---:|---:|---:|
+| 51 | Mowzie 的生物 | 钢铁守护者奖杯 | `beloong:ferrous_wroughtnaut_trophy` | 300 | 1 | 300 |
+| 52 | Mowzie 的生物 | 霜冻巨兽奖杯 | `beloong:frostmaw_trophy` | 300 | 1 | 300 |
+| 53 | Mowzie 的生物 | 雕刻家奖杯 | `beloong:sculptor_trophy` | 300 | 1 | 300 |
+| 54 | Mowzie 的生物 | 太阳鸟奖杯 | `beloong:umvuthi_trophy` | 300 | 1 | 300 |
+| 55 | 原版 | 末影龙奖杯 | `beloong:ender_dragon_trophy` | 600 | 1 | 600 |
+| 56 | 原版 | 凋灵奖杯 | `beloong:wither_trophy` | 600 | 1 | 600 |
+| 57 | 原版 | 监守者奖杯 | `beloong:warden_trophy` | 600 | 1 | 600 |
+| 58 | 祸乱鬼魅 | 下界铁掌奖杯 | `beloong:gauntlet_trophy` | 1,200 | 1 | 1,200 |
+| 59 | 祸乱鬼魅 | 黑曜巨石柱奖杯 | `beloong:obsidilith_trophy` | 1,200 | 1 | 1,200 |
+| 60 | 祸乱鬼魅 | 暗夜巫妖奖杯 | `beloong:night_lich_trophy` | 1,200 | 1 | 1,200 |
+| 61 | 祸乱鬼魅 | 虚空之花奖杯 | `beloong:void_blossom_trophy` | 1,200 | 1 | 1,200 |
+| 62 | 铁魔法 | 死者之王奖杯 | `beloong:dead_king_trophy` | 2,500 | 1 | 2,500 |
+| 63 | 铁魔法 | 原初受火者奖杯 | `beloong:fire_boss_trophy` | 2,500 | 1 | 2,500 |
+| 64 | 铁魔法附属 | 黑暗二重身奖杯 | `beloong:dark_doppelganger_trophy` | 15,000 | 1 | 15,000 |
+| 65 | 暮色森林 | 娜迦奖杯 | `twilightforest:naga_trophy` | 1,500 | 1 | 1,500 |
+| 66 | 暮色森林 | 巫妖奖杯 | `twilightforest:lich_trophy` | 1,500 | 1 | 1,500 |
+| 67 | 暮色森林 | 米诺菇奖杯 | `twilightforest:minoshroom_trophy` | 1,000 | 1 | 1,000 |
+| 68 | 暮色森林 | 九头蛇奖杯 | `twilightforest:hydra_trophy` | 1,500 | 1 | 1,500 |
+| 69 | 暮色森林 | 幻影骑士奖杯 | `twilightforest:knight_phantom_trophy` | 1,000 | 1 | 1,000 |
+| 70 | 暮色森林 | 暮初恶魂奖杯 | `twilightforest:ur_ghast_trophy` | 1,500 | 1 | 1,500 |
+| 71 | 暮色森林 | 雪怪首领奖杯 | `twilightforest:alpha_yeti_trophy` | 1,000 | 1 | 1,000 |
+| 72 | 暮色森林 | 冰雪女王奖杯 | `twilightforest:snow_queen_trophy` | 1,500 | 1 | 1,500 |
+| 73 | 暮色森林 | 任务羊奖杯 | `twilightforest:quest_ram_trophy` | 1,000 | 1 | 1,000 |
+| 74 | 永恒星光 | 守门人奖杯 | `beloong:the_gatekeeper_trophy` | 2,500 | 1 | 2,500 |
+| 75 | 永恒星光 | 月藤巨物奖杯 | `beloong:lunar_monstrosity_trophy` | 2,500 | 1 | 2,500 |
+| 76 | 永恒星光 | 星光傀儡奖杯 | `beloong:starlight_golem_trophy` | 2,500 | 1 | 2,500 |
+| 77 | 传奇怪物 | 云筑魔像奖杯 | `beloong:cloud_golem_trophy` | 4,000 | 1 | 4,000 |
+| 78 | 传奇怪物 | 堕落圣骑奖杯 | `beloong:posessed_paladin_trophy` | 4,000 | 1 | 4,000 |
+| 79 | 传奇怪物 | 湮灭构造体奖杯 | `beloong:the_obliterator_trophy` | 4,000 | 1 | 4,000 |
+| 80 | 灾变 | 下界合金巨兽奖杯 | `beloong:netherite_monstrosity_trophy` | 8,000 | 1 | 8,000 |
+| 81 | 灾变 | 末影守卫奖杯 | `beloong:ender_guardian_trophy` | 8,000 | 1 | 8,000 |
+| 82 | 灾变 | 焰魔奖杯 | `beloong:ignis_trophy` | 12,000 | 1 | 12,000 |
+| 83 | 灾变 | 先驱者奖杯 | `beloong:the_harbinger_trophy` | 8,000 | 1 | 8,000 |
+| 84 | 灾变 | 利维坦奖杯 | `beloong:the_leviathan_trophy` | 8,000 | 1 | 8,000 |
+| 85 | 灾变 | 远古遗魂奖杯 | `beloong:ancient_remnant_trophy` | 8,000 | 1 | 8,000 |
+| 86 | 灾变 | 咒翼灵骸奖杯 | `beloong:maledictus_trophy` | 12,000 | 1 | 12,000 |
+| 87 | 灾变 | 斯库拉奖杯 | `beloong:scylla_trophy` | 8,000 | 1 | 8,000 |
+| 88 | 逆卡巴拉 | 慈悲奖杯 | `fdbosses:chesed_trophy` | 18,000 | 1 | 18,000 |
+| 89 | 逆卡巴拉 | 王国奖杯 | `fdbosses:malkuth_trophy` | 18,000 | 1 | 18,000 |
+| 90 | 逆卡巴拉 | 严厉奖杯 | `fdbosses:geburah_trophy` | 18,000 | 1 | 18,000 |
+
+### 7.11 共享上限的标签成员
+
+以下 13 个方块归入第 7、36、40 号规则，共享上限仅在各自标签内生效。表中成员不再另计价值。涂蜡、刮蜡或氧化不改变所属组的单价和上限。
+
+| 规则 | 方块 | 方块 ID | 单价 | 组内共享上限 |
+|---:|---|---|---:|---:|
+| 7 | 铜块 | `minecraft:copper_block` | 2 | 5 |
+| 7 | 斑驳的铜块 | `minecraft:exposed_copper` | 2 | 5 |
+| 7 | 锈蚀的铜块 | `minecraft:weathered_copper` | 2 | 5 |
+| 7 | 氧化的铜块 | `minecraft:oxidized_copper` | 2 | 5 |
+| 7 | 涂蜡的铜块 | `minecraft:waxed_copper_block` | 2 | 5 |
+| 7 | 涂蜡的斑驳铜块 | `minecraft:waxed_exposed_copper` | 2 | 5 |
+| 7 | 涂蜡的锈蚀铜块 | `minecraft:waxed_weathered_copper` | 2 | 5 |
+| 7 | 涂蜡的氧化铜块 | `minecraft:waxed_oxidized_copper` | 2 | 5 |
+| 36 | 星核块 | `eternal_starlight:starcore_block` | 40 | 5 |
+| 36 | 炽热星核块 | `eternal_starlight:blazing_starcore_block` | 40 | 5 |
+| 40 | 傀儡钢块 | `eternal_starlight:golem_steel_block` | 80 | 5 |
+| 40 | 涂蜡的傀儡钢块 | `eternal_starlight:waxed_golem_steel_block` | 80 | 5 |
+| 40 | 氧化的傀儡钢块 | `eternal_starlight:oxidized_golem_steel_block` | 80 | 5 |
+
+### 7.12 满级余量与摆放空间
+
+以下按第 2 节公式计算。奖杯单项测算只统计奖杯贡献，实际休息仍需 DS 财宝堆。动作栏最多显示 165760.0 点，超过门槛的价值不再提高倍率。
+
+| 收藏情形 | 封顶前价值 | 成长倍率 |
 |---|---:|---:|
-| 核心内置的六类龙之生存财宝堆 | 19,050 | 86× |
-| 整合包现有普通方块，不含奖杯 | 2,385 | 30× |
-| 当前数据合计，含现有 12 座奖杯的 4,020 点 | 25,455 | 100× |
-| 奖杯方案中的 40 座奖杯，单独估算 | 14,550 | 75× |
-| 将现有奖杯替换为上述方案后的总计 | 35,985 | 119× |
+| 仅计算逆卡巴拉以外的 37 座奖杯 | 130,800 | 228× |
+| 37 座奖杯加任意 1 座逆卡巴拉奖杯 | 148,800 | 243× |
+| 37 座奖杯加任意 2 座不同的逆卡巴拉奖杯 | 166,800 | 257× |
+| 全部 40 座奖杯 | 184,800 | 257× |
+| 缺少全部 3 座逆卡巴拉奖杯，其余 87 条规则均达上限 | 185,870 | 257× |
+| 90 条规则各一份 | 201,542.5 | 257× |
+| 90 条规则均达上限 | 239,870 | 257× |
 
-数值来源为 [核心财宝堆数据](../../src/main/resources/data/beloong/beloong/treasure_growth/dragon_treasure.json)、整合包 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json` 和 [领主奖杯设计第 3 节](2026-12-19-boss-trophies-design.md)。奖杯设计中的旧倍率按当时的线性公式估算，本次只引用其价值。后续调价时需重新核对实际 JSON。
+所有规则达到上限时，超出满级门槛 **74,110 点**。例如，玩家只需在休息用的财宝堆周围陈列上述 39 座不同奖杯，就能达到满级。若没有逆卡巴拉奖杯，也可以用其他财宝补足 37 座奖杯距满级所差的 34,960 点。
+
+始祖半径 15 格，共 29,791 个方块位置。即使全部规则达上限，六类 DS 财宝堆按每格 8 层堆满占 304 格，其他财宝占 316 格，合计 620 格，约占检测空间的 2.08%。这里只统计计价方块，不含通道、装饰和奖杯模型展示间距。旧财宝室的实际倍率取决于原有收藏和当前检测范围。
 
 ## 8. 验收要点
 
@@ -234,6 +422,8 @@ R = floor(r₀ + (g − g₀) × (r₁ − r₀) / (g₁ − g₀))
 7. 在正负坐标、跨区块和跨分段位置验证边界。八个角均计入，任一轴超出 1 格即排除。优化扫描结果应与同一已加载区域逐块统计一致，且不得触发区块加载。
 8. 双人联机时，仅正在休息的本人看到自己的边框。检查未满 10 点、显示 10 秒后淡出、半径改变后重显、退出后停止及重新休息等情形。
 9. 分别在成长范围和 DS 原有范围的差异区域摆放财宝堆，核对成长计价使用新范围，回血和相关进度仍使用 DS 原逻辑。
+10. 对照第 7 节核对 90 条规则和 100 个方块 ID。混放同组变种、重复奖杯和三种龙钢，分别验证共享上限、单座上限和独立上限。
+11. 复核第 7.12 节满级路径，确认富余价值不会使倍率超过 257×，且缺少部分奖杯仍能通过其他财宝满级。
 
 ## 修订 rev 1 · 2026-12-19
 
@@ -242,3 +432,7 @@ R = floor(r₀ + (g − g₀) × (r₁ − r₀) / (g₁ − g₀))
 ## 修订 rev 2 · 2026-12-19
 
 整合包作者决定让检测范围随龙成长，给扩建财宝库留出空间。第 3、6 节取代 rev 1 的固定扫描范围，第 8 节补充范围和粒子验收。采用正方体和实际成长值节点，避免逐个绑定阶段名。保留原版粒子并限时显示，不采用球形范围、手持潜行触发、常驻边框或自定义渲染。DS 回血机制维持原样。第 2 节成长公式和第 4 节财宝计价规则不变。
+
+## 修订 rev 3 · 2026-12-20
+
+整合包作者确定 90 条计价规则，以第 7 节替代 rev 2 的调价参考，并补充第 8 节验收项。矿物按稀缺性定价，领主奖杯突出收藏价值。逆卡巴拉三座奖杯由讨论稿的每座 6,000 点调至 18,000 点，其他条目保留上一轮定价。放弃将全部收藏价值压在满级门槛附近的方案，允许多条收集路线达到 257×，保留第 2 节成长曲线和第 3 节检测范围。

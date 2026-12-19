@@ -1,0 +1,22 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "scylla",
+  "size": 1.85,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/scylla/scylla_no_snake",
+    "layer": "cataclysm:entity/scylla/scylla_snake",
+    "glow": "cataclysm:entity/scylla/scylla_eye"
+  },
+  "display": {
+    "gui": {
+      "rotation": [10, 202, 0],
+      "translation": [-0.053939, -3.351713, -0.343439],
+      "scale": [0.5027372, 0.5027372, 0.5027372]
+    }
+  }
+}

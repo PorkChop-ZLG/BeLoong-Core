@@ -1,0 +1,22 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "the_leviathan",
+  "size": 2.85,
+  "lift": 0.12,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/leviathan/the_leviathan",
+    "glow": "cataclysm:entity/leviathan/the_leviathan_layer",
+    "eyes": "cataclysm:entity/leviathan/the_leviathan_eye"
+  },
+  "display": {
+    "gui": {
+      "rotation": [25, 149, 0],
+      "translation": [-0.042394, -0.441395, -2.927286],
+      "scale": [0.2402181, 0.2402181, 0.2402181]
+    }
+  }
+}

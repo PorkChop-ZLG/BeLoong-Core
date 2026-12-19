@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "gauntlet",
+  "size": 1.45,
+  "lift": 0.14,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "bosses_of_mass_destruction:entity/gauntlet"
+  },
+  "display": {
+    "gui": {
+      "rotation": [15, 158, 0],
+      "translation": [0.374819, -3.546877, -0.409377],
+      "scale": [0.6756949, 0.6756949, 0.6756949]
+    }
+  }
+}

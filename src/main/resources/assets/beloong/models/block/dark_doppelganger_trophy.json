@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "dark_doppelganger",
+  "size": 1.375,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "darkdoppelganger:entity/dark_doppelganger"
+  },
+  "display": {
+    "gui": {
+      "rotation": [13, 205, 0],
+      "translation": [-0.478763, -2.605688, 0.120014],
+      "scale": [0.6485471, 0.6485471, 0.6485471]
+    }
+  }
+}

@@ -1,13 +1,14 @@
 # 化龙核心 · Boss 战利品奖杯设计
 
-现行版本为 2026-12-19 作者裁定稿 V1 修订 rev 2。首批制作末影龙、焰魔、死者之王和雕刻家，进度见[实施与验收计划](2026-12-19-boss-trophies-plan.md)。
+现行设计为 **V1 修订 rev 3（2026-12-20）**，由整合包作者裁定。**分发改版尚未实施**。28 座奖杯已按 rev 2 制作并部署，旧版验证见[实施与验收计划](2026-12-19-boss-trophies-plan.md)。本次评审重点为第 5 节的 29 个奖励入口、掉落展示和验收条件。
 
 ## 1. 范围与归属
 
-击败领主后，每场战斗掉落一座完整的微缩 Boss 手办。玩家可以手持、陈列或放在休息区内增加财宝价值。以逆卡巴拉奖杯的外观和收藏体验为参考，采用静态 A+ 模型烘焙方案。
+玩家通过击败领主、完成雕刻家试炼或领取对应奖励获得完整的微缩 Boss 手办。玩家可以手持、陈列或放在休息区内增加财宝价值。以逆卡巴拉奖杯的外观和收藏体验为参考，采用静态 A+ 模型烘焙方案。
 
-- 化龙核心负责方块、物品、模型、掉落和双语名称。整合包通过现有财宝数据设置价值，不新增配置节。
-- 按当前 FTB「领主图鉴」44 个具名条目，扣除暮色森林 8 个、首领崛起 5 个、逆卡巴拉 3 个，首批共 28 座。保留已有奖杯的模型与行为，仅调整下文列出的财宝价值。
+- **化龙整合包负责全部奖杯分发**。在 `kubejs/data/` 下用纯 JSON 指定奖励来源、物品、条件和数量。沿用原模组的发放时机和领取方式。财宝计价也由整合包数据维护。
+- **化龙核心负责制作和展示奖杯**。提供方块、物品、静态模型、名称、防火属性和挖掘回收。对已生成的普通死亡掉落物保留一次性展示保护及暗夜巫妖的圆环布局。核心不决定谁获得哪座奖杯，不生成、补发或扣除 Boss 奖励。
+- 按当前 FTB「领主图鉴」44 个具名条目，扣除暮色森林 8 个、首领崛起 5 个、逆卡巴拉 3 个，首批共 28 座。保留已有奖杯的模型与行为，本次分发改版不调整财宝价值。
 - 普通和不祥的死者之王都掉普通死者之王奖杯。小 Boss、精英怪、冰火传说普通巨龙不在本期范围。
 - 神龙吞噬者（神明吞噬者）只预留 1000 点，不注册物品、不写不存在的方块 ID、不计入本期总值。
 - 本期不改 FTB 任务、依赖、奖励或提交要求。奖杯完成后另行调整任务。
@@ -16,9 +17,11 @@
 
 ## 2. 新增奖杯与财宝价值
 
-表中名称加「奖杯」即中文物品名。拟用注册路径统一加 `beloong:`，同名方块和物品分属各自注册表。路径仅为设计提案，不用来反推上游实体 ID。每种方块的财宝计入上限均为 1。
+表中名称加「奖杯」即中文物品名。注册路径统一加 `beloong:`，同名方块和物品分属各自注册表。第 5 节按本表序号对应实际战利品表。
 
-| 序号 | 分类 | Boss | 拟用注册路径 | 价值 | 展示重点 |
+第 2、3 节记录截至 2026-12-20 已部署的财宝值，每种上限 1。本次分发调整不改价格、上限或成长公式。后续目标定价以[财宝堆成长加速系统改版设计第 7 节](2026-12-19-treasure-growth-design.md#7-财宝定价与数量上限)为准。
+
+| 序号 | 分类 | Boss | 注册路径 | 已部署价值 | 展示重点 |
 |---:|---|---|---|---:|---|
 | 01 | 原版 | 末影龙 | `ender_dragon_trophy` | 100 | 双翼展开，颈尾自然弯曲，无水晶光束 |
 | 02 | 原版 | 凋灵 | `wither_trophy` | 100 | 三个头与脊柱完整，悬空 |
@@ -53,7 +56,7 @@
 
 整合包文件为 `kubejs/data/beloong/beloong/treasure_growth/other_treasure.json`，沿用 `other_treasure` 中的 `block`、`value`、`limit`。按原 ID 更新，保留其他所有财宝条目。金银分类指暮色自身的奖杯材质，与新增物品的金色名称无关。
 
-| 奖杯 | 现有方块 ID | 原值 | 设计值 | 上限 |
+| 奖杯 | 现有方块 ID | 原值 | 已部署价值 | 上限 |
 |---|---|---:|---:|---:|
 | 娜迦（金） | `twilightforest:naga_trophy` | 100 | 300 | 1 |
 | 巫妖（金） | `twilightforest:lich_trophy` | 120 | 300 | 1 |
@@ -104,34 +107,109 @@
 | 死者之王 | 1.12 | 1.30 | 1.456 | 0.728 |
 | 雕刻家 | 1.04 | 1.50 | 1.560 | 0.780 |
 
-## 5. 结算与极简掉落保护
+## 5. 奖杯分发与掉落展示
 
-**每次成功击败必掉一座。** 不要求玩家击杀，非玩家、环境等实际致死均计入。多人共享一座，重复挑战可重复获得，不吃抢夺加成。原有物品、经验、进度和个人奖励保持原样。卸载、撤退、试炼失败、阶段切换、分身消失不算击败。
+**每次符合条件的目标战利品表结算，额外生成对应奖杯 1 座。** 公共表由全队共享。个人表随每位合资格玩家的奖励结算。容器表在容器生成战利品时结算。雕刻家的击杀和试炼各有独立入口。玩家可以重复挑战，抢夺和幸运不增加奖杯数量。
 
-优先在现有服务端结算路径追加一件独立奖杯。常规死亡检查 `LivingDropsEvent`，特殊战斗只在最终胜利路径处理。每种选一个可靠的结算点，避免战利品表、死亡事件和个人奖励多路重复。不得按每名参与者发放。
-
-| 场景 | 处理要求 |
+| 玩家经历 | 应获得的奖杯 |
 |---|---|
-| 末影龙 | 核对首次与复活击杀，濒死返航期间不得提前重复发放 |
-| 守门人 | 正常战败走 `bossDefeat()`，不能以发起挑战、获得挑战进度或普通死亡表作为唯一判据 |
-| 永恒星光其他领主 | 核查宝箱、个人战利品袋与公共结算，奖杯在场景中只生成一次 |
-| 死者之王 | 普通与不祥本体同奖杯，排除尸体和灵魂。不可从按玩家发放的进度循环生成 |
-| 暗夜巫妖 | 与已有环形掉落布局协调，保留其他战利品行为，避免奖杯初速度被覆盖 |
-| 雕刻家、黑暗二重身、多部位及多阶段 Boss | 区分试炼、分身、部件和主体，核对真正战败点 |
+| 三人共同击败原初受火者 | 公共奖励共 1 座，个人钥匙等原奖励照常发放 |
+| 三人都有永恒星光奖励资格并分别领取 | 每人 1 座，不另在 Boss 脚下生成 |
+| 成功通过雕刻家试炼，后来又击杀雕刻家 | 两次各 1 座，物品相同 |
+| 击败下界铁掌或黑曜巨石柱 | 分别从奖励箱或柱顶潜影盒领取，死亡点不再额外掉落 |
 
-### 5.1 只在生成时设置
+### 5.1 整合包数据包
 
-| 来源 | 防火、岩浆 | 原版描边 | 悬浮、清初速度 | 常规伤害保护 | 自然过期 |
-|---|---|---|---|---|---|
-| Boss 直接掉落 | 是 | 是 | 是 | 是 | 允许 |
-| 玩家主动丢弃 | 是 | 否 | 否 | 无额外处理 | 允许 |
-| 挖掘回收掉落 | 是 | 否 | 否 | 无额外处理 | 允许 |
+全部新增分发文件放在 `D:/BeLoong/.minecraft/versions/BeLoong/kubejs/data/`。使用 NeoForge 21.1.236 内置的全局战利品修改器。保留上游战利品表、权重、经验、进度和个人奖励。无需 JS、核心内置分发数据或专用 Mixin。
 
-- 物品属性使用 `Item.Properties.fireResistant()`，由原版组件处理火焰和岩浆。所有来源共用该物品属性。
-- 只对本次 Boss 结算新建的 `ItemEntity` 调用 `setGlowingTag(true)`、`setNoGravity(true)`、`setDeltaMovement(Vec3.ZERO)`。沿用原版轮廓，不添加自定义光柱。悬浮只取消重力，不锁定坐标。
-- 常规爆炸、仙人掌、后续攻击建议统一由原版 `setInvulnerable(true)` 处理，不逐项监听伤害。不承诺抵抗绕过无敌的伤害、创造玩家或直接删除。保护只设在掉落实体上，不写入可继承的物品标记。
-- 不延长寿命，不拦截过期。拾取后再丢弃、挖掘后掉落走普通物品路径。无需全局监听所有奖杯生成、每刻扫描或自建持久化。
-- 按作者裁定不做虚空救援、防卡方块、抗流体推动、额外存档恢复或第三方清理拦截。高空掉落由能飞行的玩家自行拾取。自然过期后仍会遗失。
+| 相对路径 | 职责 |
+|---|---|
+| `neoforge/loot_modifiers/global_loot_modifiers.json` | 以 `replace: false` 合并本包的修改器 ID，保留其他来源的条目 |
+| `beloong/loot_modifiers/trophies/<入口>.json` | 用 `neoforge:add_table` 和 `neoforge:loot_table_id` 精确匹配下表的一张目标表，附加入口特有的条件 |
+| `beloong/loot_table/trophies/<奖杯路径>.json` | 每座奖杯一张附加表，独立池抽取一次，只有对应奖杯一件。雕刻家的两个入口共用一张附加表 |
+
+建议按 29 个入口分别命名修改器，引用 28 张附加表。仅匹配表中所列完整 ID，不向公共子表、同一 Boss 的其他奖励池或容器方块的破坏掉落表重复追加。若上游因游戏规则、撤退、挑战失败等原因未执行目标表，核心不补发。普通死亡奖励沿用 `doMobLoot`。非玩家击杀只要正常执行目标表且满足该入口条件，也可获得奖杯。
+
+### 5.2 完整奖励入口
+
+序号对应第 2 节。表内 ID 为原模组实际读取的战利品表。除 24a、24b 同属雕刻家外，每个序号恰有一个入口。
+
+| 序号 | Boss | 目标战利品表 ID | 领取方式 |
+|---|---|---|---|
+| 01 | 末影龙 | `minecraft:entities/ender_dragon` | 与龙鳞同次结算 |
+| 02 | 凋灵 | `minecraft:entities/wither` | 普通死亡掉落 |
+| 03 | 监守者 | `minecraft:entities/warden` | 普通死亡掉落 |
+| 04 | 守门人 | `eternal_starlight:bosses/the_gatekeeper` | 个人箱或袋，挑战次数至少 1 |
+| 05 | 月藤巨物 | `eternal_starlight:bosses/lunar_monstrosity` | 个人箱或袋 |
+| 06 | 星光傀儡 | `eternal_starlight:bosses/starlight_golem` | 个人箱或袋 |
+| 07 | 下界合金巨兽 | `cataclysm:entities/netherite_monstrosity` | 普通死亡掉落 |
+| 08 | 末影守卫 | `cataclysm:entities/ender_guardian` | 普通死亡掉落 |
+| 09 | 焰魔 | `cataclysm:entities/ignis` | 普通死亡掉落 |
+| 10 | 先驱者 | `cataclysm:entities/the_harbinger` | 普通死亡掉落 |
+| 11 | 利维坦 | `cataclysm:entities/the_leviathan` | 普通死亡掉落 |
+| 12 | 远古遗魂 | `cataclysm:entities/ancient_remnant` | 普通死亡掉落 |
+| 13 | 咒翼灵骸 | `cataclysm:entities/maledictus` | 普通死亡掉落 |
+| 14 | 斯库拉 | `cataclysm:entities/scylla` | 普通死亡掉落 |
+| 15 | 下界铁掌 | `bosses_of_mass_destruction:chests/gauntlet` | 死亡演出后生成的箱子 |
+| 16 | 黑曜巨石柱 | `bosses_of_mass_destruction:chests/obsidilith` | 黑曜石柱顶的潜影盒 |
+| 17 | 暗夜巫妖 | `bosses_of_mass_destruction:entities/lich` | 普通死亡掉落，奖杯位于圆心 |
+| 18 | 虚空之花 | `bosses_of_mass_destruction:entities/void_blossom` | 普通死亡掉落 |
+| 19 | 死者之王 | `irons_spellbooks:entities/dead_king` | 铁魔法公共奖励 |
+| 20 | 原初受火者 | `irons_spellbooks:entities/fire_boss` | 铁魔法公共奖励 |
+| 21 | 黑暗二重身 | `darkdoppelganger:entities/dark_doppelganger` | 仅本体死亡掉落 |
+| 22 | 钢铁守护者 | `mowziesmobs:entities/ferrous_wroughtnaut` | 普通死亡掉落 |
+| 23 | 霜冻巨兽 | `mowziesmobs:entities/frostmaw` | 普通死亡掉落 |
+| 24a | 雕刻家（击杀） | `mowziesmobs:entities/sculptor` | 普通死亡掉落 |
+| 24b | 雕刻家（试炼） | `mowziesmobs:entities/sculptor_test` | 试炼成功时随原奖励发放 |
+| 25 | 太阳鸟 | `mowziesmobs:entities/umvuthi` | 普通死亡掉落 |
+| 26 | 云筑魔像 | `legendary_monsters:entities/cloud_golem` | 普通死亡掉落 |
+| 27 | 堕落圣骑 | `legendary_monsters:entities/posessed_paladin` | 普通死亡掉落 |
+| 28 | 湮灭构造体 | `legendary_monsters:entities/the_obliterator` | 普通死亡掉落 |
+
+### 5.3 特殊领取规则
+
+- **末影龙**　追加到原版末影龙实体表，跟随龙鳞产出时机。铁魔法的 `additional_dragon_loot` 是其私有附加表，奖杯不依赖龙鳞是否实际抽中。不等待返航或最终移除，不复制龙鳞粒子、颜色或附近实体扫描。
+- **永恒星光**　宝箱和战利品袋均按领取人读取对应的 `bosses/` 表。不向空的实体表或 `bosses/boss_common` 添加奖杯。守门人入口额外检查 `eternal_starlight:boss_challenge_count`，指定 `boss_id` 为 `eternal_starlight:the_gatekeeper`，`min_inclusive` 为 1。使用奖励中保存的挑战次数，排除零记录的免战袋。该条件只能判定已有挑战记录，不能追溯每个袋子的获取过程。
+- **铁魔法**　按 B 方案只追加公共基础表。不祥状态也会抽取此表。`_ominous`、`_per_player`、`_per_player_ominous` 均不追加。死者之王尸体和灵魂不发奖。原初受火者由上游在死亡演出结束时释放准备好的战利品。
+- **黑暗二重身**　实装 3.4.0 的 `summonMinions()` 创建独立仆从，`darkdoppelganger:entities/dark_doppelganger_minion` 保持空表。只匹配本体表，去掉核心的 `isClone` 判断。验收时同时检查阶段切换和召唤物。
+- **雕刻家**　试炼使用原生成功奖励表。通过一次和击杀一次可以各领一座。失败、中断或开始试炼均不发奖，不通过 Java 监听试炼。
+- **祸乱鬼魅容器**　下界铁掌和黑曜巨石柱分别依赖 `spawnAncientDebrisOnDeath` 和 `spawnPillarOnDeath`。实装配置均已启用。容器被其他模组接管时按实际开箱结算，需验证 Lootr 是否改变多人领取次数。
+
+### 5.4 核心只处理已有掉落物
+
+所有奖杯沿用 `Item.Properties.fireResistant()`，由原版处理火焰和岩浆。方块挖掘回收表随核心保留，仅用于取回摆放的手办。Boss 奖杯的分发与挖掘回收相互独立。
+
+| 来源 | 核心处理 |
+|---|---|
+| 普通实体死亡，含末影龙和雕刻家击杀 | 只处理本次死亡掉落集合里已存在的奖杯。原版描边、无重力、零初速度及常规伤害保护各设置一次 |
+| 暗夜巫妖 | 沿用普通保护，奖杯放在圆心，其余物品沿圆周排列 |
+| 永恒星光个人奖励、铁魔法公共奖励、雕刻家试炼、祸乱鬼魅容器 | 保留上游发放、归属、运动、寿命与保护规则，核心不额外干预 |
+| 主动丢弃、拾取后重丢、挖掘回收 | 仅保留物品自身的防火属性，按普通掉落物处理 |
+
+- 普通保护只在 `LivingDropsEvent` 中识别已有奖杯，使用 `setGlowingTag(true)`、`setNoGravity(true)`、`setDeltaMovement(Vec3.ZERO)` 和 `setInvulnerable(true)`。不创建物品，不改变数量，不维护 Boss 到奖杯的发奖映射。悬浮不锁定坐标。
+- 暗夜巫妖沿用 [LichLootFloatHandler](../../src/main/java/com/zonlong/beloong/compat/bomd/LichLootFloatHandler.java#L84)。圆心为死亡点上方 0.2 格，半径 2 格。奖杯不占圆周名额，其他物品按掉落物实体数等角排列并保留原有轻微下沉。只有一个普通掉落物实体时也放在圆周上。只有奖杯时仅摆圆心。没有奖杯时保持原有布局。
+- 核心不延长寿命、不拦截自然消失，不用全局物品生成监听、每刻扫描或持久化标记。保留原有取舍，不做虚空救援、防卡方块、抗流体推动或第三方清理拦截。
+
+### 5.5 迁移与验收（待实施）
+
+核心移除 `ESBossMixin` 及其注册、`onStarlightVictory`、末影龙和原初受火者的移除发奖、普通死亡事件中的物品创建及分身分支。保留永恒星光模型烘焙所需的依赖。新核心和整合包 JSON 同批切换，避免旧代码和新数据包同时发奖，或只更新核心造成漏发。
+
+| 编号 | 验收场景 | 通过条件 |
+|---|---|---|
+| 1 | 核心单独加载、整合包完整加载及资源重载 | 核心仍可获取、放置和回收奖杯。只有加载分发数据后才由对应奖励表产出。29 个入口各注册一次，重载不叠加 |
+| 2 | 普通死亡、抢夺、多人、非玩家击杀、关闭生物战利品 | 目标表正常结算时共 1 座。未执行目标表时无额外奖杯。原有战利品和经验保持原行为 |
+| 3 | 末影龙首次及复活击杀，分别覆盖空中和停栖致死 | 随原版战利品生成 1 座，返航和移除不再发奖 |
+| 4 | 永恒星光多人分别开箱、开袋，守门人免战袋及重复挑战 | 每份合资格奖励 1 座，挑战次数为零的守门人袋无奖杯。无额外公共掉落 |
+| 5 | 两位铁魔法 Boss 的普通、不祥、多人结算 | 每次公共奖励各 1 座，个人池和不祥附加池不重复发奖 |
+| 6 | 雕刻家试炼及击杀，黑暗二重身各阶段及仆从 | 成功试炼和击杀各 1 座，试炼失败、阶段切换和仆从无奖杯 |
+| 7 | 下界铁掌箱子与黑曜巨石柱潜影盒，两名玩家先后开启 | 对应容器表每次结算 1 座，死亡点无额外奖杯。记录 Lootr 是否接管、容器实际可领取次数 |
+| 8 | 暗夜巫妖圆环、普通掉落保护、主动丢弃与回收 | 奖杯居中，普通物品不与其重叠。拾取后重丢或挖掘不会继承高亮、悬浮及无敌 |
+
+### 修订 rev 3（2026-12-20）
+
+整合包作者裁定将全部 Boss 奖杯分发交给整合包数据包，取代第 1 节原分工和第 5 节原有的统一死亡发奖、每场全队仅一座及普遍附加保护规则。保留 rev 2 的模型和展示标准。此前遗漏的两种祸乱鬼魅容器奖励已纳入本版。
+
+为减少核心对第三方结算的干预，放弃核心直接发奖、胜利 Mixin、特殊移除补发和整表覆盖。铁魔法采用公共池，永恒星光保留个人领取，雕刻家增加和平试炼入口。由此接受上游领取资格、发放时机和掉落保护的差异。
 
 ## 6. 核对依据
 
@@ -139,3 +217,14 @@
 - [财宝计数和倍率](../../src/main/java/com/zonlong/beloong/treasure/TreasureValueCalculator.java#L19)、[封顶与休息判定](../../src/main/java/com/zonlong/beloong/treasure/TreasureGrowthHandler.java#L49)、[暗夜巫妖掉落](../../src/main/java/com/zonlong/beloong/compat/bomd/LichLootFloatHandler.java#L84)、[死者之王状态判定](../../src/main/java/com/zonlong/beloong/compat/ironsspellbooks/DeadKingAdvancementHandler.java#L90)。
 - 参考源码根目录 `D:/Minecraft/开源模组参考文件`。暮色分类见 `TwilightForest-1.21.1/src/main/java/twilightforest/enums/BossVariant.java:14–22`，已对照实装 4.8.3345 JAR。逆卡巴拉见 `FDBosses-master/src/main/java/com/finderfeed/fdbosses/BossClientModEvents.java:312–340,416–482`。守门人见 `eternal-starlight/common/src/main/java/cn/leolezury/eternalstarlight/common/entity/living/boss/gatekeeper/TheGatekeeper.java:530–545`，已对照 0.9.2-hotfix 字节码。
 - 本地 NeoForge 21.1.236 源码根目录 `build/review-src/neoforge-21.1.236/net/minecraft/`。查 `world/item/Item.java:472`、`world/entity/Entity.java:1165,2402,2681–2698`、`world/entity/item/ItemEntity.java:203–210,288–302`、`client/renderer/chunk/SectionCompiler.java:77–90`。本地构建目录不入库。
+
+### 6.1 分发规则的核对依据
+
+第 5.2 节的 29 个表 ID 已对照本机 Minecraft 1.21.1 资源与整合包实装模组 JAR，28 个奖杯注册路径已对照已部署核心。以下路径相对于上文的参考源码根目录，实装行为以整合包版本为准。表存在只能证明入口名称正确，实际结算次数和多人行为仍按第 5.5 节验收。
+
+- **NeoForge 21.1.236**　见本地 `build/review-src/neoforge-21.1.236/net/` 下的 `minecraft/world/level/storage/loot/LootTable.java:126–136`、`neoforged/neoforge/common/loot/AddTableLootModifier.java:59–65` 和 `minecraft/world/entity/LivingEntity.java:1462–1475`。
+- **铁魔法 3.16.3**　见 `irons-spells-n-spellbooks/src/main/resources/data/irons_spellbooks/loot_modifiers/entity_drops/ender_dragon_modifier.json`。同项目 `src/main/java/io/redspace/ironsspellbooks/` 下查 `item/DragonskinItem.java:23–29`、`loot/BossLootHandler.java:53–131`、`entity/mobs/wizards/fire_boss/FireBossEntity.java:838–857` 和 `entity/mobs/dead_king_boss/DeadKingBoss.java:483–489`。
+- **永恒星光 0.9.2-hotfix**　见 `eternal-starlight/common/src/main/java/cn/leolezury/eternalstarlight/common/` 下的 `entity/living/boss/ESBoss.java:250–312`、`entity/living/boss/gatekeeper/TheGatekeeper.java:468–481`、`block/entity/LootChestBlockEntity.java:93–107`、`item/misc/LootBagItem.java:31–47` 和 `item/loot/BossChallengeCountCondition.java:35–47`。
+- **祸乱鬼魅 1.3.3**　见 `Bosses-of-Mass-Destruction-FORGE/Common/src/main/java/com/cerbon/bosses_of_mass_destruction/entity/custom/` 下的 `gauntlet/ServerGauntletDeathHandler.java:35–62` 和 `obsidilith/ObsidilithUtils.java:49–82`。容器开关见整合包 `config/bosses_of_mass_destruction.json5:43,52`。
+- **Mowzie 的生物 1.8.2**　见 `MowziesMobs-Public/decompiled-1.21.1/com/bobmowzie/mowziesmobs/server/entity/sculptor/EntitySculptor.java:896–898,1592–1623`。
+- **黑暗二重身 3.4.0**　直接查实装 `darkdoppelganger-3.4.0-1.21.1.jar` 中的 `net.bandit.darkdoppelganger.entity.DarkDoppelgangerEntity#summonMinions()` 及 `data/darkdoppelganger/loot_table/entities/dark_doppelganger_minion.json`。

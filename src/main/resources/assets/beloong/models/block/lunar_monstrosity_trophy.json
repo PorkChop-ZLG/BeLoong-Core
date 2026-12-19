@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "lunar_monstrosity",
+  "size": 1.8,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "eternal_starlight:entity/lunar_monstrosity"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [-0.618309, -2.429394, -1.273123],
+      "scale": [0.5351822, 0.5351822, 0.5351822]
+    }
+  }
+}

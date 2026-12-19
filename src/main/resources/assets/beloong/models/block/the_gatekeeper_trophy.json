@@ -1,0 +1,22 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "the_gatekeeper",
+  "size": 1.45,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "eternal_starlight:entity/the_gatekeeper",
+    "layer": "eternal_starlight:entity/the_gatekeeper_overlay",
+    "weapon": "eternal_starlight:item/glistering_sword"
+  },
+  "display": {
+    "gui": {
+      "rotation": [14, 156, 0],
+      "translation": [2.758518, -2.427742, -0.509707],
+      "scale": [0.5800973, 0.5800973, 0.5800973]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "frostmaw",
+  "size": 1.75,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "mowziesmobs:entity/frostmaw"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [0.956853, -2.144022, 0.31212],
+      "scale": [0.5471658, 0.5471658, 0.5471658]
+    }
+  }
+}

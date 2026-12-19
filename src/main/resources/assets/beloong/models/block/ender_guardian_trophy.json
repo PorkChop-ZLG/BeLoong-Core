@@ -1,0 +1,21 @@
+{
+  "parent": "beloong:block/trophy_display",
+  "loader": "beloong:trophy",
+  "boss": "ender_guardian",
+  "size": 1.65,
+  "lift": 0.02,
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "#body",
+    "body": "cataclysm:entity/ender_guardian",
+    "glow": "cataclysm:entity/ender_guardian_layer"
+  },
+  "display": {
+    "gui": {
+      "rotation": [16, 206, 0],
+      "translation": [0.038497, -1.697667, -0.918279],
+      "scale": [0.5932355, 0.5932355, 0.5932355]
+    }
+  }
+}

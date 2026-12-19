@@ -21,22 +21,46 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /** 临时收集实体模型的四边形，用同一包围盒归一化身体、装备与发光层。 */
 final class TrophyMesh {
-    private record Face(Vector3f[] points, float[] uv, TextureAtlasSprite sprite, int light) {}
+    private record Face(Vector3f[] points, float[] uv, TextureAtlasSprite sprite, int light, float offset) {}
     private final Function<String, TextureAtlasSprite> sprites;
+    private final Predicate<String> hasMaterial;
     private final List<Face> faces = new ArrayList<>();
     private final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
     private final Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
 
-    TrophyMesh(Function<String, TextureAtlasSprite> sprites) {
+    TrophyMesh(Function<String, TextureAtlasSprite> sprites, Predicate<String> hasMaterial) {
         this.sprites = sprites;
+        this.hasMaterial = hasMaterial;
+    }
+
+    // 同一套几何的不同材质层。仅收集模型 JSON 中实际声明的层。
+    void layers(Consumer<VertexConsumer> emit) {
+        capture("body", 0, emit);
+        for (String slot : List.of("layer", "shield")) {
+            if (hasMaterial.test(slot)) capture(slot, 0, emit);
+        }
+        for (String slot : List.of("glow", "eyes", "sparks")) {
+            if (hasMaterial.test(slot)) capture(slot, LightTexture.FULL_BRIGHT, emit);
+        }
+    }
+
+    TextureAtlasSprite weapon() {
+        return sprites.apply("weapon");
     }
 
     // 让原版及 Sodium 都能走 BufferBuilder 的原生顶点写入路径，临时缓冲在单层采集后释放。
     void capture(String slot, int light, Consumer<VertexConsumer> emit) {
         TextureAtlasSprite sprite = sprites.apply(slot);
+        // 同一几何体上的叠加层沿法线微移，防止眼睛、亮纹和底色争夺深度。
+        float offset = switch (slot) {
+            case "eyes", "sparks" -> hasMaterial.test("glow") ? .0009f : .0006f;
+            case "layer", "shield" -> light == 0 ? .0003f : 0;
+            default -> light == LightTexture.FULL_BRIGHT ? .0006f : 0;
+        };
         VertexFormat format = DefaultVertexFormat.POSITION_TEX;
         int stride = format.getVertexSize();
         int uvStart = format.getOffset(VertexFormatElement.UV0);
@@ -55,18 +79,21 @@ final class TrophyMesh {
                         uv[2 * v] = Math.clamp(data.getFloat(start + uvStart), 0f, 1f);
                         uv[2 * v + 1] = Math.clamp(data.getFloat(start + uvStart + 4), 0f, 1f);
                     }
-                    addFace(new Face(points, uv, sprite, light));
+                    // 由物品精灵生成的剑、镰刀带透明留白，不参与脚底与躯干中心的计算。
+                    addFace(new Face(points, uv, sprite, light, offset), !slot.equals("weapon"));
                 }
             }
         }
     }
 
-    private void addFace(Face face) {
+    private void addFace(Face face, boolean includeInBounds) {
         Vector3f[] p = face.points;
         if (normal(p).lengthSquared() < 1e-14f || !hasPixels(face)) return;
-        for (Vector3f point : p) {
-            min.min(point);
-            max.max(point);
+        if (includeInBounds) {
+            for (Vector3f point : p) {
+                min.min(point);
+                max.max(point);
+            }
         }
         faces.add(face);
     }
@@ -112,7 +139,7 @@ final class TrophyMesh {
             out.setHasAmbientOcclusion(false);
             for (int i = 0; i < 4; i++) {
                 Vector3f pos = transform.transformPosition(face.points[i]);
-                if (overlay) pos.fma(.0006f, n);
+                if (face.offset != 0) pos.fma(face.offset, n);
                 out.addVertex(pos).setColor(-1)
                         .setUv(face.sprite.getU(face.uv[i * 2]), face.sprite.getV(face.uv[i * 2 + 1]))
                         .setLight(face.light)
