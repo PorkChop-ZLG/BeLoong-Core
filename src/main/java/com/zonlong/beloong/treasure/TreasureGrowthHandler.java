@@ -94,11 +94,11 @@ public final class TreasureGrowthHandler {
                 ? Component.translatable("title.beloong.treasure_max").withStyle(ChatFormatting.GOLD)
                 : Component.translatable("title.beloong.treasure_next", decimal(progress.remaining())).withStyle(ChatFormatting.YELLOW);
         return Component.translatable("title.beloong.treasure_value", decimal(progress.value())).withStyle(ChatFormatting.GOLD)
-                .append("  ").append(Component.translatable("title.beloong.growth_multiplier", decimal(1 + progress.level()) + "x")
+                .append("  ").append(Component.translatable("title.beloong.growth_multiplier", decimal(1.0 + progress.level()) + "x")
                         .withStyle(ChatFormatting.GREEN)).append("  ").append(next);
     }
 
-    private static String decimal(double value) {
+    private static String decimal(Number value) {
         return String.format(Locale.ROOT, "%.1f", value);
     }
 

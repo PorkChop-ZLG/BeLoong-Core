@@ -22,6 +22,8 @@ import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.cache.object.GeoQuad;
 import software.bernie.geckolib.cache.object.GeoVertex;
 import software.bernie.geckolib.loading.FileLoader;
+import software.bernie.geckolib.loading.json.raw.Cube;
+import software.bernie.geckolib.loading.json.raw.UVUnion;
 import software.bernie.geckolib.loading.object.BakedModelFactory;
 import software.bernie.geckolib.loading.object.GeometryTree;
 import software.bernie.geckolib.util.RenderUtil;
@@ -185,7 +187,25 @@ final class GeoPoses {
     }
 
     static void doppelganger(TrophyMesh mesh) {
-        var model = load("irons_spellbooks:geo/abstract_casting_mob.geo.json");
+        // 二重身使用 64×64 细臂皮肤。只在本次读取的副本上改手臂，保留施法者的肩部轴心和姿态。
+        var source = FileLoader.loadModelFile(ResourceLocation.parse("irons_spellbooks:geo/abstract_casting_mob.geo.json"),
+                Minecraft.getInstance().getResourceManager());
+        for (var bone : source.minecraftGeometry()[0].bones()) {
+            boolean right = bone.name().equals("right_arm");
+            if (!right && !bone.name().equals("left_arm")) continue;
+            for (int i = 0; i < bone.cubes().length; i++) {
+                Cube cube = bone.cubes()[i];
+                if (cube.size()[0] != 4 || cube.size()[1] != 12 || cube.size()[2] != 4) continue;
+                // 内侧贴住躯干，外侧缩去一列。左袖原来是逐面 UV，需和基础层一起重新展开。
+                boolean sleeve = cube.inflate() != null && cube.inflate() > 0;
+                double[] uv = right ? new double[]{40, sleeve ? 32 : 16} : new double[]{sleeve ? 48 : 32, 48};
+                double[] origin = cube.origin().clone();
+                if (right) origin[0] += 1;
+                bone.cubes()[i] = new Cube(cube.inflate(), cube.mirror(), origin, cube.pivot(), cube.rotation(),
+                        new double[]{3, 12, 4}, new UVUnion(uv, null, true));
+            }
+        }
+        var model = BakedModelFactory.DEFAULT_FACTORY.constructGeoModel(GeometryTree.fromModel(source));
         rotate(model, "right_arm", -27, 0, 14);
         rotate(model, "left_arm", -68, 0, -18);
         rotate(model, "right_leg", 9, 0, 4);

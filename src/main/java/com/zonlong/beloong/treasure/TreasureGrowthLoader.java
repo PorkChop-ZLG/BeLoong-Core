@@ -1,8 +1,8 @@
 package com.zonlong.beloong.treasure;
 
+import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
 import com.zonlong.beloong.network.TreasureSyncPayload;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -25,9 +25,11 @@ import static com.zonlong.beloong.BeLoongCore.LOGGER;
 public class TreasureGrowthLoader extends SimpleJsonResourceReloadListener {
     public static final TreasureGrowthLoader INSTANCE = new TreasureGrowthLoader();
 
+    private record Rule(ResourceLocation file, TreasureGrowthEntry entry) {}
+
     // 文件解析先于服务端标签绑定。绑定完成后才一次性替换扫描和提示共用的索引。
-    private List<TreasureGrowthEntry> dragonRules = List.of();
-    private List<TreasureGrowthEntry> otherRules = List.of();
+    private List<Rule> dragonRules = List.of();
+    private List<Rule> otherRules = List.of();
     private Map<Block, TreasureGrowthEntry> dragonEntries = Map.of();
     private Map<Block, TreasureGrowthEntry> otherEntries = Map.of();
 
@@ -38,7 +40,7 @@ public class TreasureGrowthLoader extends SimpleJsonResourceReloadListener {
     @Override
     protected void apply(@NotNull Map<ResourceLocation, JsonElement> files,
                          @NotNull ResourceManager manager, @NotNull ProfilerFiller profiler) {
-        List<TreasureGrowthEntry> dragon = new ArrayList<>(), other = new ArrayList<>();
+        List<Rule> dragon = new ArrayList<>(), other = new ArrayList<>();
         new TreeMap<>(files).forEach((file, json) -> {
             if (!json.isJsonObject()) {
                 LOGGER.error("[BeLoong] treasure: expected an object in {}", file);
@@ -52,10 +54,10 @@ public class TreasureGrowthLoader extends SimpleJsonResourceReloadListener {
                 }
                 var target = key.equals("dragon_treasure") ? dragon : other;
                 for (var element : group.getValue().getAsJsonArray()) {
-                    var result = TreasureGrowthEntry.CODEC.parse(JsonOps.INSTANCE, element);
+                    var result = TreasureGrowthEntry.parse(element);
                     result.error().ifPresent(error -> LOGGER.error("[BeLoong] treasure: {} in {}/{}: {}",
                             element, file, key, error.message()));
-                    result.result().ifPresent(target::add);
+                    result.result().ifPresent(rule -> target.add(new Rule(file, rule)));
                 }
             });
         });
@@ -66,21 +68,22 @@ public class TreasureGrowthLoader extends SimpleJsonResourceReloadListener {
     @SubscribeEvent
     public void bindTags(TagsUpdatedEvent event) {
         if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
-        dragonEntries = expand(dragonRules);
-        otherEntries = expand(otherRules);
+        dragonEntries = expand(dragonRules, true);
+        otherEntries = expand(otherRules, false);
         LOGGER.info("[BeLoong] treasure: {} dragon and {} other rules resolved to {} and {} blocks",
                 dragonRules.size(), otherRules.size(), dragonEntries.size(), otherEntries.size());
     }
 
-    static Map<Block, TreasureGrowthEntry> expand(List<TreasureGrowthEntry> rules) {
+    private static Map<Block, TreasureGrowthEntry> expand(List<Rule> rules, boolean byLayer) {
         Map<Block, TreasureGrowthEntry> result = new HashMap<>();
         // 明确方块优先。其余按标签完整 ID 的字典序取首个命中。
-        rules.stream().sorted(Comparator.comparing(r -> r.tag().map(ResourceLocation::toString).orElse("")))
-                .forEach(rule -> {
+        rules.stream().sorted(Comparator.comparing(r -> r.entry().tag().map(ResourceLocation::toString).orElse("")))
+                .forEach(source -> {
+                    var rule = source.entry();
                     if (rule.block().isPresent()) {
                         var id = rule.block().get();
                         BuiltInRegistries.BLOCK.getOptional(id).ifPresentOrElse(
-                                block -> put(result, block, rule),
+                                block -> put(result, block, source, byLayer),
                                 () -> LOGGER.warn("[BeLoong] treasure: unknown block {}", id));
                         return;
                     }
@@ -90,12 +93,18 @@ public class TreasureGrowthLoader extends SimpleJsonResourceReloadListener {
                         LOGGER.warn("[BeLoong] treasure: missing or empty block tag #{}", id);
                         return;
                     }
-                    members.get().forEach(holder -> put(result, holder.value(), rule));
+                    members.get().forEach(holder -> put(result, holder.value(), source, byLayer));
                 });
         return Map.copyOf(result);
     }
 
-    private static void put(Map<Block, TreasureGrowthEntry> entries, Block block, TreasureGrowthEntry rule) {
+    private static void put(Map<Block, TreasureGrowthEntry> entries, Block block, Rule source, boolean byLayer) {
+        var rule = source.entry();
+        if (byLayer && !(block instanceof TreasureBlock)) {
+            LOGGER.warn("[BeLoong] treasure: {}/dragon_treasure selector {} skipped non-pile block {}",
+                    source.file(), rule.tag().map(tag -> "#" + tag).orElse("block"), BuiltInRegistries.BLOCK.getKey(block));
+            return;
+        }
         var previous = entries.putIfAbsent(block, rule);
         if (previous != null) {
             LOGGER.warn("[BeLoong] treasure: conflict for {}, keeping {} over {}", block, previous, rule);

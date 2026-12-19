@@ -1,5 +1,6 @@
 package com.zonlong.beloong.treasure;
 
+import com.zonlong.beloong.network.TreasureSyncPayload.SyncedEntry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
@@ -16,10 +17,15 @@ public class TreasureTooltipHandler {
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
         if (!(event.getItemStack().getItem() instanceof BlockItem item)) return;
-        var entry = ClientTreasureCache.INSTANCE.get(item.getBlock());
-        if (entry == null) return;
+        var entries = ClientTreasureCache.INSTANCE.get(item.getBlock());
+        for (var entry : entries) appendRule(event, entry, entries.size() > 1);
+    }
+
+    private static void appendRule(ItemTooltipEvent event, SyncedEntry entry, boolean dual) {
         var price = Component.literal(String.format(Locale.ROOT, "%.1f", entry.value())).withStyle(ChatFormatting.YELLOW);
-        event.getToolTip().add(Component.translatable("tooltip.beloong.treasure_value", price).withStyle(ChatFormatting.GOLD));
+        String key = "tooltip.beloong.treasure_value";
+        if (dual) key = entry.isDragon() ? "tooltip.beloong.treasure_per_layer" : "tooltip.beloong.treasure_per_block";
+        event.getToolTip().add(Component.translatable(key, price).withStyle(ChatFormatting.GOLD));
         if (entry.limit() == Integer.MAX_VALUE) return;
 
         var quantity = Component.literal(Integer.toString(entry.limit())).withStyle(ChatFormatting.YELLOW);

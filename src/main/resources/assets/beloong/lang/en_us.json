@@ -407,6 +407,8 @@
   "title.beloong.treasure_next": "To Next Level: %s",
   "title.beloong.treasure_value": "Treasure Value: %s",
   "tooltip.beloong.treasure_limit": "Treasure Limit: %s",
+  "tooltip.beloong.treasure_per_block": "Treasure Value per Block: %s",
+  "tooltip.beloong.treasure_per_layer": "Treasure Value per Layer: %s",
   "tooltip.beloong.treasure_tag_limit": "Treasure Limit: %s (%s)",
   "tooltip.beloong.treasure_value": "Treasure Value: %s",
   "beloong.configuration.npc_story": "NPC Story",

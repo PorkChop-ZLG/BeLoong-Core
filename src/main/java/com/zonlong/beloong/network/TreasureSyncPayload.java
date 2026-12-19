@@ -33,7 +33,7 @@ public record TreasureSyncPayload(List<SyncedEntry> entries) implements CustomPa
         );
 
         public static SyncedEntry of(Block block, TreasureGrowthEntry rule, boolean dragon) {
-            return new SyncedEntry(BuiltInRegistries.BLOCK.getKey(block), rule.value(), rule.limit(), dragon, rule.tag());
+            return new SyncedEntry(BuiltInRegistries.BLOCK.getKey(block), rule.value().doubleValue(), rule.limit(), dragon, rule.tag());
         }
     }
 

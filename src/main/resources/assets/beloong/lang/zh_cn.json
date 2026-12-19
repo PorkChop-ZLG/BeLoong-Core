@@ -407,6 +407,8 @@
   "title.beloong.treasure_next": "下一级还需：%s",
   "title.beloong.treasure_value": "财宝价值：%s",
   "tooltip.beloong.treasure_limit": "数量限制：%s",
+  "tooltip.beloong.treasure_per_block": "每个方块财宝价值：%s",
+  "tooltip.beloong.treasure_per_layer": "每层财宝价值：%s",
   "tooltip.beloong.treasure_tag_limit": "数量限制：%s（%s）",
   "tooltip.beloong.treasure_value": "财宝价值：%s",
   "beloong.configuration.npc_story": "NPC 剧情",

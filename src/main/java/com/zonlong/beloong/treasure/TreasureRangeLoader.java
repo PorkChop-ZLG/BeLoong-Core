@@ -27,7 +27,7 @@ public final class TreasureRangeLoader extends SimpleJsonResourceReloadListener 
     record Node(double growth, int radius) {
         static final Codec<Node> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.doubleRange(0, Double.MAX_VALUE).fieldOf("growth").forGetter(Node::growth),
-                Codec.intRange(1, MAX_RADIUS).fieldOf("radius").forGetter(Node::radius)
+                TreasureNumbers.positiveInt(MAX_RADIUS).fieldOf("radius").forGetter(Node::radius)
         ).apply(i, Node::new));
     }
 

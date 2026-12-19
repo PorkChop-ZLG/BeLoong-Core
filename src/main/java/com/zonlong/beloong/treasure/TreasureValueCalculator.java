@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
+import java.math.BigDecimal;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -14,7 +15,7 @@ import java.util.function.Predicate;
 public final class TreasureValueCalculator {
     private TreasureValueCalculator() {}
 
-    public static double calculateWeightedValue(ServerLevel level, BlockPos center, int radius) {
+    public static BigDecimal calculateWeightedValue(ServerLevel level, BlockPos center, int radius) {
         var rules = TreasureGrowthLoader.INSTANCE;
         var dragon = rules.getDragonEntries();
         var other = rules.getOtherEntries();
@@ -53,14 +54,15 @@ public final class TreasureValueCalculator {
                 }
             }
         }
-        return contribution(layers) + contribution(blocks);
+        return contribution(layers).add(contribution(blocks));
     }
 
-    private static double contribution(Map<TreasureGrowthEntry, Integer> counts) {
-        double total = 0;
+    private static BigDecimal contribution(Map<TreasureGrowthEntry, Integer> counts) {
+        BigDecimal total = BigDecimal.ZERO;
         for (var entry : counts.entrySet()) {
             var rule = entry.getKey();
-            total += Math.min(entry.getValue(), rule.limit()) * rule.value();
+            int count = Math.min(entry.getValue(), rule.limit());
+            total = total.add(rule.value().multiply(BigDecimal.valueOf(count)));
         }
         return total;
     }
