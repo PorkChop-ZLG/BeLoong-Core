@@ -9,15 +9,13 @@
   "textures": {
     "particle": "#body",
     "body": "legendary_monsters:entity/posessed_paladin/new_posessed_paladin",
-    "glow": "legendary_monsters:entity/posessed_paladin/posessed_paladin_glow",
-    "layer": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_wings_layer",
-    "shield": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_shield_layer"
+    "glow": "legendary_monsters:entity/posessed_paladin/posessed_paladin_glow"
   },
   "display": {
     "gui": {
-      "rotation": [14, 173, 0],
-      "translation": [-0.712485, -1.2568, 0.577115],
-      "scale": [0.3900588, 0.3900588, 0.3900588]
+      "rotation": [13, 162, 0],
+      "translation": [0.229993, -3.487243, 0.577115],
+      "scale": [0.411882, 0.411882, 0.411882]
     }
   }
 }

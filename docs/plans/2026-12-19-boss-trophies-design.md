@@ -1,6 +1,6 @@
 # 化龙核心 · Boss 战利品奖杯设计
 
-现行设计为 **V1 修订 rev 5（2026-12-20）**。**当前定价见[财宝设计第 7 节](2026-12-19-treasure-growth-design.md#7-财宝定价与数量上限)**。40 种奖杯各一座共 184,800 点，达到 165,760 点即封顶 257×。下文第 2、3 节的价格仅作历史记录。28 座奖杯对应 29 个奖励入口。开发环境验证范围见[实施与验收计划第八至十节](2026-12-19-boss-trophies-plan.md)。
+现行设计为 **V1 修订 rev 6（2026-12-20）**。**当前定价见[财宝设计第 7 节](2026-12-19-treasure-growth-design.md#7-财宝定价与数量上限)**。40 种奖杯各一座共 184,800 点，达到 165,760 点即封顶 257×。下文第 2、3 节的价格仅作历史记录。28 座奖杯对应 29 个奖励入口。开发环境验证范围见[实施与验收计划第八至十一节](2026-12-19-boss-trophies-plan.md)。
 
 ## 1. 范围与归属
 
@@ -26,7 +26,7 @@
 | 01 | 原版 | 末影龙 | `ender_dragon_trophy` | 100 | 双翼展开，颈尾自然弯曲，无水晶光束 |
 | 02 | 原版 | 凋灵 | `wither_trophy` | 100 | 三个头与脊柱完整，悬空 |
 | 03 | 原版 | 监守者 | `warden_trophy` | 100 | 自然站立，保留触须与胸部亮纹 |
-| 04 | 永恒星光 | 守门人 | `the_gatekeeper_trophy` | 400 | 挑战时的完整外观 |
+| 04 | 永恒星光 | 守门人 | `the_gatekeeper_trophy` | 400 | 右手持剑，剑尖水平朝向正前方 |
 | 05 | 永恒星光 | 月藤巨物 | `lunar_monstrosity_trophy` | 400 | 保留藤蔓及主体轮廓 |
 | 06 | 永恒星光 | 星光傀儡 | `starlight_golem_trophy` | 400 | 完整四肢与发光部位 |
 | 07 | 灾变 | 下界合金巨兽 | `netherite_monstrosity_trophy` | 600 | 苏醒姿势，保留两层固定亮纹 |
@@ -45,12 +45,12 @@
 | 20 | 铁魔法 | 原初受火者 | `fire_boss_trophy` | 200 | 普通战斗形态，红色兜帽、板甲、右手持镰 |
 | 21 | 铁魔法附属 | 黑暗二重身 | `dark_doppelganger_trophy` | 1000 | 保留原始黑暗外观，按整合包隐藏最终 Boss 定价 |
 | 22 | Mowzie 的生物 | 钢铁守护者 | `ferrous_wroughtnaut_trophy` | 50 | 苏醒持巨斧，背插钻石剑，红眼常亮 |
-| 23 | Mowzie 的生物 | 霜冻巨兽 | `frostmaw_trophy` | 50 | 睁眼，口前可见冰晶 |
+| 23 | Mowzie 的生物 | 霜冻巨兽 | `frostmaw_trophy` | 50 | 睁眼，不显示冰霜结晶 |
 | 24 | Mowzie 的生物 | 雕刻家 | `sculptor_trophy` | 50 | 通臂大师本体与代表性装备 |
 | 25 | Mowzie 的生物 | 太阳鸟 | `umvuthi_trophy` | 50 | 乌姆武提的面具和羽饰完整 |
-| 26 | 传奇怪物 | 云筑魔像 | `cloud_golem_trophy` | 500 | 保留主体和四肢 |
-| 27 | 传奇怪物 | 堕落圣骑 | `posessed_paladin_trophy` | 500 | 保留武器与护甲 |
-| 28 | 传奇怪物 | 湮灭构造体 | `the_obliterator_trophy` | 500 | 完整组装形态 |
+| 26 | 传奇怪物 | 云筑魔像 | `cloud_golem_trophy` | 500 | 第一阶段普通形态，待机第 1 秒 |
+| 27 | 传奇怪物 | 堕落圣骑 | `posessed_paladin_trophy` | 500 | 第一阶段扛巨剑，待机第 2 秒，不带攻击专用的翅膀与盾牌 |
+| 28 | 传奇怪物 | 湮灭构造体 | `the_obliterator_trophy` | 500 | 第一阶段带甲，保留待机第 0 帧 |
 
 ## 3. 既有奖杯的改版前价格与评价（历史快照）
 
@@ -251,3 +251,23 @@
 - 采集每层时记录不透明面围成的边界。若薄片仅有一面可见，或镂空外壳能看见内侧，则补反向顶点、对应 UV 和法线。材质层保留自己的亮度和偏移。同层已有独立正反材质的面不重复添加。堕落圣骑头饰一处误采相邻纹路的背面改用正面图案。
 - 钢铁守护者采用苏醒姿势。背剑使用剑关节与剑柄两个挂点，仅眼部使用全亮。霜冻巨兽选用持有冰晶的苏醒造型，冰晶在闭口静态姿势下前移至胡须前方。先驱者采用激活造型，在原有挂点显示下界之星。三个挂件使用原物品精灵生成正面、背面和侧边，不计入躯干的缩放基准。
 - 下界合金巨兽保留第一层亮纹并加入第二层固定发光遮罩。上述变化都在资源烘焙时完成。保持静态陈列，不加入战斗特效或每帧渲染逻辑。
+
+### 修订 rev 6（2026-12-20）
+
+按整合包作者反馈调整第 2 节的五座奖杯展示规则，取代 rev 5 的霜冻巨兽带晶造型和堕落圣骑展翼造型。保留第 4 节的静态烘焙方式。采样时选择原模组的待机关键帧，陈列时没有循环动画。第 0 帧以外的取样时间由本次实现选定。
+
+| 奖杯 | 现行姿势与依据 |
+|---|---|
+| 守门人 | 保留右手挂点和握柄深度。剑贴图从左下指向右上，绕 Z 轴转 −45° 后绕 Y 轴转 90°，使剑尖指向本地 −Z。摆放时与整个模型一起转向。 |
+| 云筑魔像 | `CloudGolemAnimations.idle` 取 1000 ms，符文和手臂略倾。选普通未破损的 `cloud_golem` 本体和普通分支使用的 `cloud_golem_angry_glow4` 静态亮纹。 |
+| 堕落圣骑 | `PossessedPaladinAnimations4.newIdle` 取 2000 ms，保留第一阶段头饰、披风、巨剑和眼部亮纹。攻击状态 0 下没有盾、翼、匕首或三叉戟。保留头饰 UV 修正。 |
+| 湮灭构造体 | 作者指定保留 `TheObliteratorAnimations.idle` 第 0 帧。沿用第一阶段装甲、原比例和 GUI 变换。 |
+| 霜冻巨兽 | 保留睁眼姿势，隐藏口部与手部的冰晶挂点，移除冰晶物品层。 |
+
+#### 传奇怪物源码依据
+
+参考目录为 `D:/Minecraft/开源模组参考文件/Legendary-Monsters-1.21.1-NeoForge/src/main/java/net/miauczel/legendary_monsters/entity/`。对照实装 `legendary_monsters-2.2.4 MC 1.21.1.jar` 的三个模型及圣骑装备条件。各模型的 `setupAnim` 在攻击状态 0 下使用以下待机动画。固定平视、无步幅条件，用原版 `KeyframeAnimations.animate` 按模型自己的 `root()` 解析骨骼。
+
+- 云筑魔像见 `AnimatedMonster/IAnimatedBoss/CloudGolem/Cloud_GolemEntity.java:330,419–421`、`client/Model/Cloud_GolemModel.java:88–95`、`animations/CloudGolemAnimations.java:12` 和 `client/Render/Cloud_GolemRenderer.java:40–74`。
+- 堕落圣骑见 `AnimatedMonster/IAnimatedBoss/PossessedPaladin/PossessedPaladinEntity.java:270,1357–1371`、`client/Model/NewPossessedPaladinModel.java:217–229`、`AnimatedMonster/Animations/PossessedArmor/PossessedPaladin/PossessedPaladinAnimations4.java:1656–1698` 和 `client/Render/PossessedPaladinRenderer.java:26–42`。盾只在状态 25 显示，双翼只在 37 显示，匕首对应 15 和 28，三叉戟对应 37 和 38。
+- 湮灭构造体见 `AnimatedMonster/IAnimatedBoss/TheObliterator/TheObliteratorEntity.java:387`、`client/Model/TheObliteratorModel.java:278–282`、`AnimatedMonster/Animations/TheObliterator/TheObliteratorAnimations.java:9–48` 和 `client/Render/TheObliteratorRenderer.java:36–49`。

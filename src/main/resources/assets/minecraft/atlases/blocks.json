@@ -182,11 +182,11 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "legendary_monsters:entity/cloud_golem/cloud_golem_angry2"
+      "resource": "legendary_monsters:entity/cloud_golem/cloud_golem"
     },
     {
       "type": "minecraft:single",
-      "resource": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow"
+      "resource": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow4"
     },
     {
       "type": "minecraft:single",
@@ -195,14 +195,6 @@
     {
       "type": "minecraft:single",
       "resource": "legendary_monsters:entity/posessed_paladin/posessed_paladin_glow"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_wings_layer"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "legendary_monsters:entity/posessed_paladin/layer/possessed_paladin_shield_layer"
     },
     {
       "type": "minecraft:single",

@@ -8,14 +8,14 @@
   "ambientocclusion": false,
   "textures": {
     "particle": "#body",
-    "body": "legendary_monsters:entity/cloud_golem/cloud_golem_angry2",
-    "glow": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow"
+    "body": "legendary_monsters:entity/cloud_golem/cloud_golem",
+    "glow": "legendary_monsters:entity/cloud_golem/glow/cloud_golem_angry_glow4"
   },
   "display": {
     "gui": {
       "rotation": [12, 200, 0],
-      "translation": [0.435448, -1.349584, 0.159585],
-      "scale": [0.5091811, 0.5091811, 0.5091811]
+      "translation": [-0.141278, -1.998889, 0.159585],
+      "scale": [0.5137379, 0.5137379, 0.5137379]
     }
   }
 }

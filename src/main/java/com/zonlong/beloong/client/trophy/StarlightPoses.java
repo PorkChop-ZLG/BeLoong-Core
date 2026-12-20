@@ -23,7 +23,9 @@ final class StarlightPoses {
                     part = part.getChild(child);
                     part.translateAndRotate(pose);
                 }
-                TrophyWeapon.capture(mesh, pose.last().pose().transformPosition(new Vector3f()), .2f, 1f, .74f, -.84f);
+                // 物品贴图从左下剑柄指向右上剑尖。先旋平对角线，再指向模型正前方（-Z）。
+                var grip = pose.last().pose().transformPosition(new Vector3f());
+                TrophyWeapon.capture(mesh, grip, .2f, 1f, (float) Math.PI / 2, -(float) Math.PI / 4);
             }
         }
     }

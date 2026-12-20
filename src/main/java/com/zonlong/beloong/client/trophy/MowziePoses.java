@@ -14,17 +14,9 @@ final class MowziePoses {
             var model = new ModelFrostmaw<>();
             model.eyeLidLeft.showModel = false;
             model.eyeLidRight.showModel = false;
+            model.iceCrystal.showModel = false;
             model.iceCrystalHand.showModel = false;
             mesh.layers(out -> model.renderToBuffer(pose, out, 0, 0, -1));
-            // 苏醒、闭口。保留口部挂点的倾角，将冰晶移到静态胡须前方。
-            model.iceCrystalJoint.rotateAngleX = .9f - model.headJoint.rotateAngleX
-                    - model.chest.rotateAngleX - model.waist.rotateAngleX - model.root.rotateAngleX;
-            model.iceCrystalJoint.rotationPointZ -= 31;
-            model.iceCrystal.rotationPointY -= 1;
-            model.iceCrystal.setScale(2);
-            model.iceCrystal.rotateAngleZ += (float) Math.PI;
-            MowzieRenderUtils.matrixStackFromModel(pose, model.iceCrystal);
-            TrophyWeapon.captureGround(mesh, pose);
         } else {
             var model = new ModelWroughtnaut<>();
             // 苏醒状态，双臂从建模姿势收回，斧刃转向身前。
