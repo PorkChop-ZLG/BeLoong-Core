@@ -1,6 +1,6 @@
 # 化龙核心 NPC V3｜新会话交接
 
-2026-12-17 · 序章与末的 ChatBox 立绘 V2.1 已验收
+2026-12-21 · V2.1 美术已验收，1024 版已部署，本次未实机测试
 
 **本阶段已收尾。** 作者实机确认正常。沿用 NPC V3 和三段正式演出，保留现有进度。无需重建、重装或重新开展审查。多人、专服、超宽屏、英文排版和全部分支组合没有单独的完整验收记录。
 
@@ -8,14 +8,14 @@
 
 | 用途 | 本机位置 | 本轮交接记录 |
 |---|---|---|
-| 化龙核心 NPC | `D:\Minecraft\BeLoong-Core-NPC` | 分支 `NPC`。首次立绘提交 `8dd8a12`，本次收尾时本机仍显示 12 张 PNG 相对该提交有差异。提交由作者管理 |
-| 化龙整合包 | `D:\BeLoong\.minecraft\versions\BeLoong` | 分支 `dev`，`a3e13db4` 含三段剧情和正式 JAR。提交由作者管理 |
-| Blender 立绘 | `D:\Blender\BeLoong_Portraits` | 分支 `main`，正式标签 `mo-v2.1`，提交 `a3e0689`。首版归档 `61d6b6d`。工程与图片用 Git LFS |
+| 化龙核心 NPC | `D:\Minecraft\BeLoong-Core` | 分支 `master`。提交由作者管理 |
+| 化龙整合包 | `D:\BeLoong\.minecraft\versions\BeLoong` | 分支 `dev`，安装文件为 1.1.4。提交由作者管理 |
+| Blender 立绘 | `D:\Blender\BeLoong_Portraits` | 分支 `main`，正式标签 `mo-v2.1-1024`，提交 `f181a8e`。首版归档 `61d6b6d`。工程与图片用 Git LFS |
 
-先读 `D:\Minecraft\AGENTS.md` 和[项目约定](../../AGENTS.md)。工作区状态会变化，接手时重新核对。NPC 开发在带 `-NPC` 的检出进行。模组内的主题、整合包剧本和 Blender 源工程分别维护。
+先读 `D:\Minecraft\AGENTS.md` 和[项目约定](../../AGENTS.md)。工作区状态会变化，接手时重新核对。NPC 开发已迁至主分支。模组内的主题、整合包剧本和 Blender 源工程分别维护。
 
 ```powershell
-git -C 'D:\Minecraft\BeLoong-Core-NPC' status -sb
+git -C 'D:\Minecraft\BeLoong-Core' status -sb
 git -C 'D:\BeLoong\.minecraft\versions\BeLoong' status -sb
 git -C 'D:\Blender\BeLoong_Portraits' status -sb
 ```
@@ -24,7 +24,7 @@ git -C 'D:\Blender\BeLoong_Portraits' status -sb
 
 | 作用 | 文件 |
 |---|---|
-| 核心 | `mods/beloong-1.1.3.jar` |
+| 核心 | `mods/beloong-1.1.4.jar` |
 | 剧情与角色 | `kubejs/data/beloong/beloong/npc_script/` 下的 `prologue.json`、`mo.json`、`dihuang_loong.json`、`other.json` |
 | 石碑事件 | `kubejs/data/beloong/advancement/story/stone_use.json` |
 | 正式演出 | `kubejs/data/beloong/chatbox/dialogues/prologue/` 下的 `awakening.json`、`waystone.json`、`assistance.json` |
@@ -88,8 +88,8 @@ Java 根目录为 `src/main/java/com/zonlong/beloong/`。以下路径均相对�
 
 ## 5. 已验收版本与资料时效
 
-- 2026-12-17 的安装文件 SHA-256 为 `FB64D3D7928220FA3A78320C82E53B4E9A5BCA113C73319E0E9E7AD7E0E0F954`。历次构建使用相同文件名，早期交接和初版记录中的散列只对应当时构建。
-- [NPC 系统总设计](../NPC系统总设计.md)以 rev 8 的个人演出机制和 rev 9 的立绘接入为准。[主题设计](2026-12-16-npc-chatbox-mo-design.md)的 §9 记录逐页映射，§10 记录 V2.1 定稿。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)末尾是交付记录。
+- 2026-12-21 安装文件 SHA-256 为 `DA18D6FFA23CFAD974AC2F0188A25336D6B71E8D8C4570D2B16024E7949B9B53`。旧版散列仅供历史对照。
+- [NPC 系统总设计](../NPC系统总设计.md)以 rev 8 的个人演出机制和 rev 9 的立绘接入为准。[主题设计](2026-12-16-npc-chatbox-mo-design.md)的 §9 记录逐页映射，§10 记录 V2.1 定稿，§11 记录 1024 交付规格。[实施计划](2026-12-16-npc-chatbox-mo-plan.md)末尾是交付记录。
 - [剧情设计](2026-12-16-npc-story-stages-design.md)和[交互设计](2026-12-16-npc-dialogue-interaction-design.md)保留 V3 基础规则。[剧本使用与验收](../NPC剧本使用与验收.md)包含三条原生预览命令。直接打开剧本可看构图和选项，核心个人进度与实体显隐需由正式流程触发。
 - [V3 审查记录](../reviews/2026-12-16-npc-v3-code-review.md)保留的是修复前的问题与行号。第 2–4、6–21 项共 19 项已处理，第 1、5 项属于不再支持的旧档迁移，第 22 项重复提示随传音改版一并收起。F 闪回、村民循环、黄字和传音自动消失也已处理。不要从旧勾选框重新派发修复任务。
 
@@ -100,7 +100,7 @@ Java 根目录为 `src/main/java/com/zonlong/beloong/`。以下路径均相对�
 | 用途 | 相对 Blender 仓库根目录 |
 |---|---|
 | 正式工程 | `01_Characters/mo/v2_1/mo_portrait_v2_1.blend`，内含 48 个姿态资产 |
-| 批量重建 | 按 `06_Tools/README.md` 执行 `skin edition` 和 `skin source`。未加 `skin` 会生成 V2 |
+| 批量重建 | 按 `06_Tools/README.md` 执行 `skin sprites` 输出 1024 图，按需使用 `skin source` 重建工程。未加 `skin` 会生成 V2 |
 | 预览与交付 | `05_Previews/mo/v2_1/index.html` 为三版对照。只交付 `04_GameAssets/mo/v2_1/` 的 12 张透明 PNG，保留模组同名元数据 |
 | 剧情映射 | `04_GameAssets/mo/story.csv`，25 页人物台词与 3 页旁白。首两页旁白后，在「……醒了？」首次出现，姓名保持「？？？」 |
 
