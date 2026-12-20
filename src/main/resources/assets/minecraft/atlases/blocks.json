@@ -82,6 +82,10 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "cataclysm:entity/monstrosity/netherite_monstrosity_layer2"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "cataclysm:entity/ender_guardian"
     },
     {

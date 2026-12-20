@@ -8,7 +8,8 @@
   "ambientocclusion": false,
   "textures": {
     "particle": "#body",
-    "body": "mowziesmobs:entity/wroughtnaut"
+    "body": "mowziesmobs:entity/wroughtnaut",
+    "weapon": "minecraft:item/diamond_sword"
   },
   "display": {
     "gui": {

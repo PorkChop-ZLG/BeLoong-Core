@@ -7,6 +7,7 @@ import com.github.L_Ender.cataclysm.client.model.entity.Netherite_Monstrosity_Mo
 import com.github.L_Ender.cataclysm.client.model.entity.Scylla_Model;
 import com.github.L_Ender.cataclysm.client.model.entity.The_Harbinger_Model;
 import com.github.L_Ender.cataclysm.client.model.entity.The_Leviathan_Model;
+import com.github.L_Ender.cataclysm.client.render.RenderUtils;
 import com.google.common.collect.ImmutableList;
 
 final class CataclysmPoses {
@@ -36,8 +37,11 @@ final class CataclysmPoses {
                 mesh.layers(out -> root.render(pose, out, 0, 0));
             }
             case "the_harbinger" -> {
-                var root = new The_Harbinger_Model().root();
-                mesh.layers(out -> root.render(pose, out, 0, 0));
+                var model = new The_Harbinger_Model();
+                mesh.layers(out -> model.root().render(pose, out, 0, 0));
+                RenderUtils.matrixStackFromCitadelModel(pose, model.nether_star);
+                pose.translate(-.0125f, 0, 0);
+                TrophyWeapon.captureGround(mesh, pose);
             }
             case "the_leviathan" -> {
                 var model = new The_Leviathan_Model();

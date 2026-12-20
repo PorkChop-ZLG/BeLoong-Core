@@ -9,7 +9,8 @@
   "textures": {
     "particle": "#body",
     "body": "cataclysm:entity/monstrosity/netherite_monstrosity",
-    "glow": "cataclysm:entity/monstrosity/netherite_monstrosity_layer"
+    "glow": "cataclysm:entity/monstrosity/netherite_monstrosity_layer",
+    "eyes": "cataclysm:entity/monstrosity/netherite_monstrosity_layer2"
   },
   "display": {
     "gui": {

@@ -9,7 +9,8 @@
   "textures": {
     "particle": "#body",
     "body": "cataclysm:entity/harbinger/the_harbinger",
-    "glow": "cataclysm:entity/harbinger/the_harbinger_layer"
+    "glow": "cataclysm:entity/harbinger/the_harbinger_layer",
+    "weapon": "minecraft:item/nether_star"
   },
   "display": {
     "gui": {

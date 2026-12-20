@@ -18,15 +18,21 @@ import org.joml.Vector3f;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 /** 临时收集实体模型的四边形，用同一包围盒归一化身体、装备与发光层。 */
 final class TrophyMesh {
-    private record Face(Vector3f[] points, float[] uv, TextureAtlasSprite sprite, int light, float offset) {}
+    private record Face(Vector3f[] points, float[] uv, TextureAtlasSprite sprite, int light, float offset, Coverage coverage) {}
+    private enum Coverage { EMPTY, CUTOUT, SOLID }
+    private record Edge(Vector3f from, Vector3f to) {}
+    private final Set<Edge> opaqueEdges = new HashSet<>();
     private final Function<String, TextureAtlasSprite> sprites;
+    private Predicate<float[]> skipBodyUv = uv -> false;
     private final Predicate<String> hasMaterial;
     private final List<Face> faces = new ArrayList<>();
     private final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
@@ -46,6 +52,11 @@ final class TrophyMesh {
         for (String slot : List.of("glow", "eyes", "sparks")) {
             if (hasMaterial.test(slot)) capture(slot, LightTexture.FULL_BRIGHT, emit);
         }
+    }
+
+    // 错采相邻纹理的薄片背面交给正常的反向补面流程处理。
+    void skipBodyUv(Predicate<float[]> test) {
+        skipBodyUv = test;
     }
 
     TextureAtlasSprite weapon() {
@@ -70,6 +81,7 @@ final class TrophyMesh {
             try (MeshData mesh = buffer.build()) {
                 if (mesh == null) return;
                 ByteBuffer data = mesh.vertexBuffer();
+                int first = faces.size();
                 for (int i = 0; i < mesh.drawState().vertexCount(); i += 4) {
                     Vector3f[] points = new Vector3f[4];
                     float[] uv = new float[8];
@@ -79,43 +91,82 @@ final class TrophyMesh {
                         uv[2 * v] = Math.clamp(data.getFloat(start + uvStart), 0f, 1f);
                         uv[2 * v + 1] = Math.clamp(data.getFloat(start + uvStart + 4), 0f, 1f);
                     }
-                    // 由物品精灵生成的剑、镰刀带透明留白，不参与脚底与躯干中心的计算。
-                    addFace(new Face(points, uv, sprite, light, offset), !slot.equals("weapon"));
+                    if (normal(points).lengthSquared() < 1e-14f) continue;
+                    Coverage coverage = coverage(sprite, uv);
+                    if (coverage == Coverage.EMPTY) continue;
+                    if (slot.equals("body") && skipBodyUv.test(uv)) continue;
+                    if (coverage == Coverage.SOLID) {
+                        for (int k = 0; k < 4; k++) opaqueEdges.add(new Edge(points[k], points[(k + 1) % 4]));
+                    }
+                    // 物品精灵的透明留白不参与脚底和躯干中心的计算。
+                    if (!slot.equals("weapon")) {
+                        for (Vector3f point : points) {
+                            min.min(point);
+                            max.max(point);
+                        }
+                    }
+                    faces.add(new Face(points, uv, sprite, light, offset, coverage));
                 }
+                if (!slot.equals("weapon") && !slot.equals("staff")) completeBacks(first);
             }
         }
     }
 
-    private void addFace(Face face, boolean includeInBounds) {
-        Vector3f[] p = face.points;
-        if (normal(p).lengthSquared() < 1e-14f || !hasPixels(face)) return;
-        if (includeInBounds) {
-            for (Vector3f point : p) {
-                min.min(point);
-                max.max(point);
+    private void completeBacks(int first) {
+        // 同一层的正、背面可能有各自的 UV，已有两面的薄片不能再叠一张。
+        Set<Set<Vector3f>> seen = new HashSet<>();
+        Set<Set<Vector3f>> paired = new HashSet<>();
+        int end = faces.size();
+        for (int i = first; i < end; i++) {
+            var plane = Set.of(faces.get(i).points);
+            if (!seen.add(plane)) paired.add(plane);
+        }
+        for (int i = first; i < end; i++) {
+            Face face = faces.get(i);
+            if (paired.contains(Set.of(face.points))) continue;
+            if (hasOpenEdge(face.points) || (face.offset == 0 && face.coverage == Coverage.CUTOUT)) {
+                faces.add(reverse(face));
             }
         }
-        faces.add(face);
     }
 
-    // 发光遮罩与盾牌共用本体 UV，绝大部分面为空，不能为每个面都叠一层。
-    private static boolean hasPixels(Face face) {
-        var image = face.sprite.contents();
+    // 薄片或镂空外壳可以看到内侧。相邻的不透明面按反向边封口，亮纹层沿用本体的封口。
+    private boolean hasOpenEdge(Vector3f[] points) {
+        for (int i = 0; i < 4; i++) {
+            if (!opaqueEdges.contains(new Edge(points[(i + 1) % 4], points[i]))) return true;
+        }
+        return false;
+    }
+
+    private static Face reverse(Face face) {
+        var p = face.points;
+        var uv = face.uv;
+        return new Face(new Vector3f[]{p[3], p[2], p[1], p[0]},
+                new float[]{uv[6], uv[7], uv[4], uv[5], uv[2], uv[3], uv[0], uv[1]},
+                face.sprite, face.light, face.offset, face.coverage);
+    }
+
+    private static Coverage coverage(TextureAtlasSprite sprite, float[] uv) {
+        var image = sprite.contents();
         float u0 = 1, u1 = 0, v0 = 1, v1 = 0;
         for (int i = 0; i < 8; i += 2) {
-            u0 = Math.min(u0, face.uv[i]);
-            u1 = Math.max(u1, face.uv[i]);
-            v0 = Math.min(v0, face.uv[i + 1]);
-            v1 = Math.max(v1, face.uv[i + 1]);
+            u0 = Math.min(u0, uv[i]);
+            u1 = Math.max(u1, uv[i]);
+            v0 = Math.min(v0, uv[i + 1]);
+            v1 = Math.max(v1, uv[i + 1]);
         }
+        boolean visible = false;
+        boolean transparent = false;
         int endX = (int) Math.ceil(u1 * image.width());
         int endY = (int) Math.ceil(v1 * image.height());
         for (int x = (int) (u0 * image.width()); x < endX; x++) {
             for (int y = (int) (v0 * image.height()); y < endY; y++) {
-                if (!image.isTransparent(0, x, y)) return true;
+                if (image.isTransparent(0, x, y)) transparent = true;
+                else visible = true;
+                if (visible && transparent) return Coverage.CUTOUT;
             }
         }
-        return false;
+        return visible ? Coverage.SOLID : Coverage.EMPTY;
     }
 
     private static Vector3f normal(Vector3f[] points) {
@@ -138,7 +189,7 @@ final class TrophyMesh {
             out.setShade(!overlay);
             out.setHasAmbientOcclusion(false);
             for (int i = 0; i < 4; i++) {
-                Vector3f pos = transform.transformPosition(face.points[i]);
+                Vector3f pos = transform.transformPosition(face.points[i], new Vector3f());
                 if (face.offset != 0) pos.fma(face.offset, n);
                 out.addVertex(pos).setColor(-1)
                         .setUv(face.sprite.getU(face.uv[i * 2]), face.sprite.getV(face.uv[i * 2 + 1]))

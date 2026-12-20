@@ -8,7 +8,8 @@
   "ambientocclusion": false,
   "textures": {
     "particle": "#body",
-    "body": "mowziesmobs:entity/frostmaw"
+    "body": "mowziesmobs:entity/frostmaw",
+    "weapon": "mowziesmobs:item/icecrystal"
   },
   "display": {
     "gui": {
