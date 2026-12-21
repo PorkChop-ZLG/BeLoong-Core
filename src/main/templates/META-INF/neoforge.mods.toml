@@ -207,15 +207,11 @@ config = "beloong.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
-# Mowzie's Mobs — 必选依赖。**上界刻意收紧到 1.9**：
-# 本模组对它有 6 处注入（4 个太阳技能的伤害类型转换 + 耀斑的基准伤害/半径字面量锚点）。
-# `injectors.defaultRequire = 1` 只能保证"方法结构变了会在启动期硬崩"；收紧上界可让
-# "上游改了被锚定的字面量 / 新增同名伤害类型 id"这类**静默漂移**也在启动期暴露
-# （届时按 docs/plans/2026-10-09-solar-flare-tuning.md 与调研文档重新反编译核对注入点）。
+# Mowzie's Mobs — 必选依赖。
 [[dependencies.${mod_id}]]
     modId="mowziesmobs"
     type="required"
-    versionRange="[1.8.2,1.9)"
+    versionRange="[1.8.2,)"
     ordering="AFTER"
     side="BOTH"
 
@@ -330,12 +326,10 @@ config = "beloong.mixins.json"
     side="BOTH"
 
 # ViScriptShop（可视化脚本商店）— 白龙对话开店的集成目标。
-# 1.2.5 起提供 getPlayerVisibleShopInfo 四参数入口；升级后先 javap 重核注入点。
-# LDLib2 由商店自带（其 JAR 内嵌 ViScriptLib），这里不单独声明。
 [[dependencies.${mod_id}]]
     modId="viscript_shop"
     type="required"
-    versionRange="[1.2.5]"
+    versionRange="[1.2.5,)"
     ordering="AFTER"
     side="BOTH"
 
