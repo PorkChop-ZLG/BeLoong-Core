@@ -3,6 +3,7 @@
   "package": "com.zonlong.beloong.mixin",
   "refmap": "beloong.refmap.json",
   "client": [
+    "darkdoppelganger.DarkDoppelgangerBossBarMixin",
     "dragonsurvival.AbilityButtonMixin",
     "dragonsurvival.AbilityAndPenaltyTooltipRendererMixin",
     "dragonsurvival.ClientDragonRendererMixin",
@@ -63,6 +64,11 @@
     "minecraft.RaiderHunterAllyMixin",
     "raidsenhanced.RaidBlimpTargetMixin",
     "darkdoppelganger.DarkDoppelgangerPhaseGoalRebuildMixin",
+    "darkdoppelganger.DarkDoppelgangerTextMixin",
+    "darkdoppelganger.DoppelgangerMinionTextMixin",
+    "darkdoppelganger.SummonScrollTextMixin",
+    "darkdoppelganger.SummonCommandTextMixin",
+    "darkdoppelganger.SummonMinionSpellTextMixin",
     "wands.ClaimDispatchMixin",
     "minecraft.ServerPlayerGameModeClawSwapMixin",
     "viscriptshop.ViScriptShopServerUtilMixin"

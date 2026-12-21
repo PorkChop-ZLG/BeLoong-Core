@@ -1,0 +1,110 @@
+{
+  "client.gui.DarkDoppelBossBar#renderBossBar(Lnet/neoforged/neoforge/client/event/CustomizeGuiOverlayEvent$BossEventProgress;)V": [
+    0,
+    "String Dark Doppelganger"
+  ],
+  "curios.SimpleDescriptiveCurio#getDescription(Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/network/chat/Component;": [
+    1
+  ],
+  "entity.DarkDoppelgangerEntity#<init>(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/Level;)V": [
+    2,
+    "String Dark Doppelganger",
+    "String Dark Doppelganger"
+  ],
+  "entity.DarkDoppelgangerEntity#describeDamage(Lnet/minecraft/world/damagesource/DamageSource;)Ljava/lang/String;": [
+    0,
+    "String arrows",
+    "String melee strikes"
+  ],
+  "entity.DarkDoppelgangerEntity#die(Lnet/minecraft/world/damagesource/DamageSource;)V": [
+    2,
+    "String  has shattered their reflection. The Dark Doppelganger is slain!",
+    "String The Dark Doppelganger has been slain!"
+  ],
+  "entity.DarkDoppelgangerEntity#learnFromDamage(Lnet/minecraft/world/damagesource/DamageSource;Ljava/lang/String;)V": [
+    1,
+    "String . It resists them for a while.",
+    "String . Change tactics.",
+    "Concat The Doppelganger has learned your \\u0001\\u0001"
+  ],
+  "entity.DarkDoppelgangerEntity#readAdditionalSaveData(Lnet/minecraft/nbt/CompoundTag;)V": [
+    2,
+    "String Dark Doppelganger - Shadowfall",
+    "String Dark Doppelganger - Reflection Broken"
+  ],
+  "entity.DarkDoppelgangerEntity#spawnMirrorClones(II)V": [
+    1,
+    "String Reflection"
+  ],
+  "entity.DarkDoppelgangerEntity#spawnMovementEcho(Lnet/minecraft/world/entity/player/Player;)V": [
+    2,
+    "String Shadow Echo",
+    "String Your shadow remembers where you ran..."
+  ],
+  "entity.DarkDoppelgangerEntity#summonMinions()V": [
+    1,
+    "String Doppelganger Minion"
+  ],
+  "entity.DarkDoppelgangerEntity#teleportSafelyNearPlayer(Lnet/minecraft/world/entity/player/Player;Z)Z": [
+    2,
+    "String The Dark Doppelganger claws its way back from the void.",
+    "String Your reflection refuses to be left behind."
+  ],
+  "entity.DarkDoppelgangerEntity#tickSignatureExposure()V": [
+    1,
+    "String The Doppelganger is spent - strike now!"
+  ],
+  "entity.DarkDoppelgangerEntity#triggerSecondPhase()V": [
+    3,
+    "String Dark Doppelganger - Reflection Broken",
+    "String REFLECTION BROKEN",
+    "String The mirror shatters... and multiplies"
+  ],
+  "entity.DarkDoppelgangerEntity#triggerThirdPhase()V": [
+    3,
+    "String Dark Doppelganger - Shadowfall",
+    "String SHADOWFALL",
+    "String Final Form - prepare yourself"
+  ],
+  "entity.DarkDoppelgangerEntity#tryMirrorTheft(Lnet/minecraft/world/entity/player/Player;)Z": [
+    1,
+    "String Your reflection steals one of your blessings."
+  ],
+  "entity.DarkDoppelgangerEntity#warnShadowstep(Lnet/minecraft/world/entity/player/Player;)V": [
+    1,
+    "String Your reflection is slipping behind you..."
+  ],
+  "entity.DarkDoppelgangerMinionEntity#<init>(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/Level;)V": [
+    1,
+    "String Dark Doppelganger Minion"
+  ],
+  "event.SummonDoppelganger#lambda$summonDoppelganger$0(Lnet/minecraft/world/entity/player/Player;)Lnet/minecraft/network/chat/Component;": [
+    1,
+    "Concat Dark Doppelganger will spawn in 5 seconds, copying \\u0001!"
+  ],
+  "event.SummonDoppelganger#lambda$summonDoppelganger$1(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/commands/CommandSourceStack;Lnet/minecraft/core/BlockPos;)V": [
+    2,
+    "String Target player is no longer valid.",
+    "String No safe place was found for the Dark Doppelganger."
+  ],
+  "event.SummonDoppelganger#summonDoppelganger(Lnet/minecraft/commands/CommandSourceStack;)I": [
+    1,
+    "String No players nearby to copy."
+  ],
+  "items.SummonScrollItem#appendHoverText(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/Item$TooltipContext;Ljava/util/List;Lnet/minecraft/world/item/TooltipFlag;)V": [
+    2,
+    "String §dRight-click to summon the Dark Doppelganger after a 5-second countdown!",
+    "String §7Prepare warrior."
+  ],
+  "items.SummonScrollItem#useOn(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;": [
+    1,
+    "String Dark Doppelganger will spawn in 5 seconds!"
+  ],
+  "spells.SummonDoppelMinionSpell#onCast(Lnet/minecraft/world/level/Level;ILnet/minecraft/world/entity/LivingEntity;Lio/redspace/ironsspellbooks/api/spells/CastSource;Lio/redspace/ironsspellbooks/api/magic/MagicData;)V": [
+    1,
+    "Concat \\u0001\\'s Minion"
+  ],
+  "summoning.DoppelgangerSummoning#summon(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/core/BlockPos;)Lnet/bandit/darkdoppelganger/entity/DarkDoppelgangerEntity;": [
+    1
+  ]
+}

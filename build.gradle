@@ -254,8 +254,8 @@ dependencies {
     localRuntime "curse.maven:puzzles-lib-495476:8251525"
 
     // Dark Doppelganger — 黑暗二重身和前置
-    compileOnly "curse.maven:dark-doppelganger-1110803:9121808"
-    localRuntime "curse.maven:dark-doppelganger-1110803:9121808"
+    compileOnly "curse.maven:dark-doppelganger-1110803:9676803"
+    localRuntime "curse.maven:dark-doppelganger-1110803:9676803"
 
     // Building Wands — 建筑之杖
     compileOnly "curse.maven:building-wands-363392:8207219"
