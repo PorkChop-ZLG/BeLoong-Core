@@ -234,11 +234,11 @@ config = "beloong.mixins.json"
     side="BOTH"
 
 # ChatBox（视觉小说式对话框）—— 必选依赖。
-# 个人剧情使用 JsonElement 文本、ChatBoxText 和新版主题组件，需与整合包的 NeoForge 包一致。
+# 1.1.6.4 公开大图回收计时器，并修复选项结束对话时的命令执行顺序。
 [[dependencies.${mod_id}]]
     modId="chatbox"
     type="required"
-    versionRange="[1.1.6.3,)"
+    versionRange="[1.1.6.4,)"
 # Raids:Enhanced（袭击增强）— 可选兼容：让它的袭击者把龙之生存猎人视为同伴。
 # 注入的是该模组的内部方法 RaidBlimp#checkTargetClass，上游改名会静默失效，
 # 因此这里写 versionRange 让「版本不匹配」在启动日志里可见（见 2026-09-18 审查第 2 条）。

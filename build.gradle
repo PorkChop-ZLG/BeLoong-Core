@@ -140,7 +140,7 @@ dependencies {
     implementation "curse.maven:geckolib-388172:9939003"
 
     // ChatBox — 对话框
-    implementation "curse.maven:chatbox-for-mc-1276866:10084503"
+    implementation "curse.maven:chatbox-for-mc-1276866:10546749"
 
     // LockDown - 地图模板
     implementation "curse.maven:lockdown-reneoforged-1492416:8245680"

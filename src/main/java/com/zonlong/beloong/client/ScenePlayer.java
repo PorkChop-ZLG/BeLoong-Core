@@ -67,6 +67,12 @@ final class ScenePlayer {
         clear();
     }
 
+    private static void maintainScene(Minecraft mc) {
+        mc.options.hideGui = true;
+        // 个人剧情不启用 ChatBoxUtil.open。主画面和回顾页都要延后回收，退出后由 ChatBox 自行计时。
+        ChatBoxRender.tickReleaseLargeTexture = 0;
+    }
+
     static void tick() {
         if (pending == null) return;
         var mc = Minecraft.getInstance();
@@ -76,7 +82,7 @@ final class ScenePlayer {
         }
         if (screen != null) {
             if (!screen.owns(mc.screen)) interrupt();
-            else mc.options.hideGui = true;
+            else maintainScene(mc);
             return;
         }
         if (mc.screen != null || mc.getOverlay() != null || ChatBoxRender.isRenderChatBox()) return;
@@ -89,7 +95,7 @@ final class ScenePlayer {
             }
             originalHud = mc.options.hideGui;
             screen = new StorySceneScreen(new SceneScript(id,data));
-            mc.options.hideGui = true;
+            maintainScene(mc);
             mc.setScreen(screen);
             screen.start();
         } catch (RuntimeException ex) {
