@@ -1,7 +1,7 @@
 # NPC 剧情时间系统设计
 
-2026-12-23 · rev 1 · 主分支已实现，验证范围见实施与验收计划。
-[总设计 rev 11](../NPC系统总设计.md) · [实施与验收计划](2026-12-23-npc-story-time-plan.md) · [龙宫天空渲染](../龙宫天空渲染总设计.md)
+2026-12-23 · rev 1 · 主分支已实现，整合包单人序章已由作者实机验收通过。
+[总设计 rev 11](../NPC系统总设计.md) · [实施与验收记录](2026-12-23-npc-story-time-plan.md) · [龙宫天空渲染](../龙宫天空渲染总设计.md)
 
 ## 1. 玩家看到什么
 
@@ -186,9 +186,9 @@
 
 ### 5.3 Iris 兼容目标与限制
 
-首选统一 Minecraft 渲染时间，不引入 Iris 强依赖，不改 GLSL。以本机 Iris `1.8.14-beta.1+mc1.21.1` 的静态分析为依据，`WorldTimeUniforms` 读取日内刻，`CelestialUniforms` 与 `ShadowRenderer` 读取天体时间角。先确认更新时机，再决定最小接入点。
+通过 Minecraft 的渲染时间读取路径兼容 Iris，保留龙宫天空原有过渡，不引入 Iris 强依赖，不改 GLSL。在本机 Iris `1.8.14-beta.1+mc1.21.1` 中，`WorldTimeUniforms` 读取日内刻，`CelestialUniforms` 与 `ShadowRenderer` 读取天体时间角。
 
-优先观察无光影、Complementary Unbound r5.9 与 Reimagined r5.9。光影包可能自行绘制天空。Unbound 的部分云层、星空和水面效果使用 `syncedTime`，冻结时刻可能使这些动画暂停。验收重心是昼夜、月相、光照与阴影协调，不能由静态分析推断所有光影包均兼容。若实测存在遗漏，先记录具体渲染阶段，再评估额外适配。
+作者已确认本轮画面验收通过。整合包日志能复核无光影启动、切换到 Complementary Unbound r5.9 和两次 600 刻渐变指令，未记录 Reimagined r5.9 的加载。各光影包可能自行绘制天空，Unbound 的部分云层、星空和水面效果使用 `syncedTime`。升级后仍应观察固定时间时的动画、天体方向、地形光照和阴影，避免将本次结果外推到其他版本。
 
 ## 6. 管理员预览
 
