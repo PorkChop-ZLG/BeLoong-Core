@@ -91,6 +91,7 @@ final class StorySceneScreen extends ChatBoxScreen {
 
     private void showPage() {
         var d = script.at(page);
+        ScenePlayer.onPage(page);
         dialogBox.setNameAndText(d.dialogBox.name == null ? new com.google.gson.JsonPrimitive("") : d.dialogBox.name,
                 d.dialogBox.text);
         // 由原生附件机制把姓名牌绘在面板与文字之间，旁白没有空牌。

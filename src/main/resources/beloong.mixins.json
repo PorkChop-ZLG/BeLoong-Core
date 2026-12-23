@@ -14,7 +14,11 @@
     "asteorbar.AsteorBarHealthFixMixin",
     "healthbars.HealthTrackerHandlerMixin",
     "healthbars.GuiRenderingHandlerMixin",
-    "minecraft.CutsceneGuiRenderMixin"
+    "minecraft.CutsceneGuiRenderMixin",
+    "minecraft.StoryTimeRenderMixin",
+    "minecraft.StoryTimeLevelMixin",
+    "minecraft.StoryTimeAccessorMixin",
+    "minecraft.StoryMoonMixin"
   ],
   "mixins": [
     "dragonsurvival.DragonDestructionHandlerMixin",

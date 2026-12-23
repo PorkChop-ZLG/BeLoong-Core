@@ -23,6 +23,13 @@ final class StoryProgress {
         return parent.getCompound(key);
     }
 
+    static CompoundTag saved(ServerPlayer p) {
+        var root = p.getPersistentData();
+        if (!root.contains(Player.PERSISTED_NBT_TAG)) return null;
+        var persisted = root.getCompound(Player.PERSISTED_NBT_TAG);
+        return persisted.contains(KEY) ? persisted.getCompound(KEY) : null;
+    }
+
     static CompoundTag data(ServerPlayer p) {
         return child(child(p.getPersistentData(), Player.PERSISTED_NBT_TAG), KEY);
     }
@@ -69,7 +76,7 @@ final class StoryProgress {
         return NpcDialogueStage.isEarned(p, id(name));
     }
 
-    private static boolean inWorld(ServerPlayer p, Line line) {
+    static boolean inWorld(ServerPlayer p, Line line) {
         return line.dimension == null || line.dimension.equals(p.level().dimension().location().toString());
     }
 
@@ -141,6 +148,7 @@ final class StoryProgress {
         }
         ScenePlayback.cancel(p,name);
         data(p).put(name,state);
+        if (!restore && DONE.equals(next)) StoryTime.completed(p,name,line,state);
         if (restore) state.putBoolean("restore",true);
         if (!DONE.equals(next) && line.at(next) != null) prepare(p,name,line,line.at(next),state);
     }
@@ -352,7 +360,7 @@ final class StoryProgress {
                         state.putBoolean(key,true);
                         state.putString(key+"Result",result);
                     },
-                    () -> fail(p,state,"scene","Cannot play " + h.chatbox));
+                    () -> fail(p,state,"scene","Cannot play " + h.chatbox), h.time_cues);
             return;
         }
     }

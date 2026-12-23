@@ -33,6 +33,7 @@ public final class StoryCommands {
                                 ResourceLocationArgument.getId(ctx,"story").toString(),
                                 StringArgumentType.getString(ctx,"stage")))));
         dispatcher.register(Commands.literal("beloong").requires(s -> s.hasPermission(2))
+                .then(StoryTimeCommand.build())
                 .then(Commands.literal("story")
                         .then(Commands.argument("player", EntityArgument.player()).then(story))));
     }

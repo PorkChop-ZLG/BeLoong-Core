@@ -36,9 +36,14 @@ final class ScenePlayer {
         NpcInteraction.dialogueOpened();
     }
 
+    static void onPage(SceneScript.Page page) {
+        if (pending != null) StoryTimeClient.page(pending.token(), page);
+    }
+
     private static void clear() {
         var mc = Minecraft.getInstance();
         var old = screen;
+        if (pending != null) StoryTimeClient.endPage(pending.token());
         pending = null;
         screen = null;
         world = viewer = null;

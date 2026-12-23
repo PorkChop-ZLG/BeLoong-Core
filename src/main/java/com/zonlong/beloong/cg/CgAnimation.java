@@ -398,6 +398,7 @@ public abstract class CgAnimation {
             this.applyViewerInvisibility(viewer, totalTicks);
 
             // 通知包先到，客户端以 FDLib 的镜头接管确认实际开播。
+            com.zonlong.beloong.npcstory.StoryTime.sync(viewer);
             viewer.connection.send(new CgStartedPayload(sessionId, this.name(), data.getCutsceneTime()));
             FDLibCalls.startCutsceneForPlayer(viewer, data);
         } catch (Throwable t) {

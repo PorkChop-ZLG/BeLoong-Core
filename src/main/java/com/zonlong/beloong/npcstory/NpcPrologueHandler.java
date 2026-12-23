@@ -267,6 +267,20 @@ public final class NpcPrologueHandler {
         FAILED_AUTOMATIC_OPENINGS.remove(playerId);
     }
 
+    // 时间预备不等待首个输入，也不触发授予进度、生成或 CG。
+    static boolean preparingTime(ServerPlayer p, NpcScripts.Line line) {
+        var id = p.getUUID();
+        var story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
+        if (story == null || !story.startAdvancement().toString().equals(line.start)
+                || !isInStoryDimension(p,story) || !hasAdvancements(p,story) || StoryProgress.finished(p,story)) return false;
+        if (OPENINGS.containsKey(id)) return true;
+        return canOpen(p) && !FAILED_AUTOMATIC_OPENINGS.contains(id)
+                && !PendingStoryRevoke.isWaiting(p, ModEntities.MO.get())
+                && (!NpcDialogueStage.isEarned(p,story.startAdvancement())
+                    || !NpcDialogueStage.isEarned(p,ENTRANCE_DONE)
+                    && PendingStoryRevoke.current(p.server,id,ModEntities.MO.get()) == null);
+    }
+
     private static void checkAutomaticOpening(ServerPlayer player) {
         UUID uuid = player.getUUID();
         NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());

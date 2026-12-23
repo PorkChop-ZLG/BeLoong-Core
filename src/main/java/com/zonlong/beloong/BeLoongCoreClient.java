@@ -67,6 +67,7 @@ public class BeLoongCoreClient {
         NeoForge.EVENT_BUS.register(new LoongPalaceSkyTickHandler());
         // NPC 剧情的两条客户端申报（F1 就绪信号 / F2 过场结束）—— 见该类的类注释。
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
+        com.zonlong.beloong.npcstory.StoryTimePayload.bind(com.zonlong.beloong.client.StoryTimeClient::receive);
         modEventBus.addListener(NpcInteraction::register);
         modEventBus.addListener(TrophyGeometry::register);
         NeoForge.EVENT_BUS.register(new NpcInteraction());

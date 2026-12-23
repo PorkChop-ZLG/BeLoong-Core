@@ -236,6 +236,16 @@ public final class CgCompletionHandler {
         return playback != null && advancement.equals(playback.advancement);
     }
 
+    public static UUID sessionId(ServerPlayer player) {
+        var playback = BY_VIEWER.get(player.getUUID());
+        return playback == null ? null : playback.id;
+    }
+
+    public static String sessionName(ServerPlayer player) {
+        var playback = BY_VIEWER.get(player.getUUID());
+        return playback == null ? null : playback.name;
+    }
+
     public static boolean isPlaying(ServerPlayer player) {
         return BY_VIEWER.containsKey(player.getUUID());
     }

@@ -5,6 +5,8 @@ import com.zonlong.beloong.npcstory.NpcScripts;
 import com.zonlong.beloong.npcstory.ScriptTalk;
 import com.zonlong.beloong.npcstory.WaystoneObjective;
 import com.zonlong.beloong.npcstory.InteractionPayload;
+import com.zonlong.beloong.npcstory.StoryTime;
+import com.zonlong.beloong.npcstory.StoryTimePayload;
 import com.zonlong.beloong.dialogue.LastDialogueNpc;
 import com.mojang.logging.LogUtils;
 import com.zonlong.beloong.ability.LifeHealInterruptHandler;
@@ -145,6 +147,7 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new CgCompletionHandler());           // CG 播完 ⇒ 授予进度（含掉线补授）
         NeoForge.EVENT_BUS.register(new NpcDebugView());                 // 调试视角：登录装载/登出清理
         NeoForge.EVENT_BUS.register(new NpcPrologueHandler());            // 序章：进游戏等一会儿 ⇒ 送回龙宫 ⇒ 生成分身 ⇒ 授予 root ⇒ 播登场 CG
+        NeoForge.EVENT_BUS.register(new StoryTime());
         NeoForge.EVENT_BUS.register(new LoongPalacePortalActivation());   // 龙宫门：注水激活 + 提示节流清理
         NeoForge.EVENT_BUS.register(new StructureEffectHandler());
         NeoForge.EVENT_BUS.register(new ManaLossHandler());
@@ -207,7 +210,8 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("5");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("6");
+        dialogueRegistrar.playToClient(StoryTimePayload.TYPE, StoryTimePayload.CODEC, StoryTimePayload::receive);
         dialogueRegistrar.playToClient(InteractionPayload.TYPE, InteractionPayload.CODEC, InteractionPayload::receive);
         dialogueRegistrar.playToClient(InteractionPayload.Scene.TYPE, InteractionPayload.Scene.CODEC, InteractionPayload.Scene::receive);
         dialogueRegistrar.playToServer(InteractionPayload.SceneStep.TYPE, InteractionPayload.SceneStep.CODEC, InteractionPayload.SceneStep::receive);

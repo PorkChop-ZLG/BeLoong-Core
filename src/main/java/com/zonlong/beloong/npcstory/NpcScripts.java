@@ -77,6 +77,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     static final class Line {
         String actor, start, after, dimension;
         boolean prologue;
+        StoryTimeData.Environment environment;
         List<Stage> stages;
         Stage at(String id) {
             for (Stage stage : stages) if (stage.id.equals(id)) return stage;
@@ -86,6 +87,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Stage {
         String id, result, history, event, route, mirror;
+        StoryTimeData.Environment environment;
+        List<StoryTimeData.CgCue> cg_time_cues = List.of();
         boolean arrival;
         int[] waystone;
         Boolean dragon;
@@ -96,6 +99,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Hint {
         String chatbox;
+        List<StoryTimeData.PageCue> time_cues = List.of();
         int delay, waypoint;
         double radius;
         boolean required;
@@ -149,8 +153,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     private static final Codec<Book> CODEC = Codec.PASSTHROUGH.comapFlatMap(input -> {
         try {
-            JsonElement json = input.convert(JsonOps.INSTANCE).getValue();
-            checkKeys(json, Book.class);
+            JsonElement json = input.convert(JsonOps.INSTANCE).getValue().deepCopy();
+            checkKeys(json, Book.class, "$");
             return DataResult.success(GSON.fromJson(json, Book.class));
         } catch (RuntimeException e) {
             return DataResult.error(e::toString);
@@ -158,24 +162,34 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }, book -> new com.mojang.serialization.Dynamic<>(JsonOps.INSTANCE, GSON.toJsonTree(book)));
 
     // 拼错条件字段可能误开放后续剧情。仅允许声明的字段以及 _comment。
-    private static void checkKeys(JsonElement json, java.lang.reflect.Type target) {
-        require(!json.isJsonNull(), "Null field " + target);
+    private static void checkKeys(JsonElement json, java.lang.reflect.Type target, String path) {
+        require(!json.isJsonNull(), "Null field " + path);
         if (target instanceof java.lang.reflect.ParameterizedType collection) {
             var args = collection.getActualTypeArguments();
             if (collection.getRawType() == List.class) {
-                for (var item : json.getAsJsonArray()) checkKeys(item, args[0]);
+                if (!json.isJsonArray()) throw new IllegalArgumentException(path + " expected array, got " + json);
+                int index = 0;
+                for (var item : json.getAsJsonArray()) {
+                    String label = args[0] == Stage.class && item.isJsonObject() && item.getAsJsonObject().has("id")
+                            ? " " + item.getAsJsonObject().get("id") : "";
+                    checkKeys(item, args[0], path + "[" + index++ + label + "]");
+                }
             } else {
-                for (var item : json.getAsJsonObject().entrySet()) checkKeys(item.getValue(), args[1]);
+                for (var item : json.getAsJsonObject().entrySet())
+                    checkKeys(item.getValue(), args[1], path + "." + item.getKey());
             }
-        } else if (target instanceof Class<?> c && c.getEnclosingClass() == NpcScripts.class) {
+        } else if (target instanceof Class<?> c && (c.getEnclosingClass() == NpcScripts.class
+                || c.getEnclosingClass() == StoryTimeData.class)) {
+            if (!json.isJsonObject()) throw new IllegalArgumentException(path + " expected object, got " + json);
             for (var field : json.getAsJsonObject().entrySet()) {
                 if (field.getKey().equals("_comment")) continue;
                 try {
-                    checkKeys(field.getValue(), c.getDeclaredField(field.getKey()).getGenericType());
+                    checkKeys(field.getValue(), c.getDeclaredField(field.getKey()).getGenericType(), path + "." + field.getKey());
                 } catch (NoSuchFieldException e) {
-                    throw new IllegalArgumentException("Unknown " + c.getSimpleName() + "." + field.getKey());
+                    throw new IllegalArgumentException("Unknown field " + path + "." + field.getKey() + " = " + field.getValue());
                 }
             }
+            if (c.getEnclosingClass() == StoryTimeData.class) StoryTimeData.normalize(json.getAsJsonObject(), c, path);
         } else if (target == boolean.class || target == Boolean.class) {
             require(json.getAsJsonPrimitive().isBoolean(), "Expected boolean");
         }
@@ -335,6 +349,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                 all.addAll(book.roles);
             }
             stories.forEach((name,line) -> validate(name, line, stories));
+            StoryTimeData.validate(stories, resources);
             require(stories.values().stream().filter(l -> l.prologue).count() <= 1, "Duplicate prologue");
             for (Role role : all) {
                 validate(role, stories);

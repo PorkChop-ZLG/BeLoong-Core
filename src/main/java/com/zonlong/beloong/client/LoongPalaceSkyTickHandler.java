@@ -2,6 +2,7 @@ package com.zonlong.beloong.client;
 
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.client.sky.DramaticSkyRenderer;
+import com.zonlong.beloong.client.storytime.StoryTimeController;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -41,7 +42,7 @@ public class LoongPalaceSkyTickHandler {
         wasInLoongPalace = isLoong;
 
         if (isLoong) {
-            DramaticSkyRenderer.tick(clientLevel);
+            StoryTimeController.withVisualTime(clientLevel, () -> DramaticSkyRenderer.tick(clientLevel));
         }
     }
 }

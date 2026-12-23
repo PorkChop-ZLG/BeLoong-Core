@@ -91,6 +91,7 @@ public final class NpcClientSyncHandler {
             onOpeningRelease(opening.payload.openingId());
         }
         updateCg(minecraft);
+        StoryTimeClient.tick(minecraft, playingCg == null ? null : playingCg.id());
         if (opening != null) {
             opening.reportIfReady(minecraft);
         }
@@ -160,6 +161,7 @@ public final class NpcClientSyncHandler {
     }
 
     private void clearConnection() {
+        StoryTimeClient.clear();
         if (opening != null) {
             onOpeningRelease(opening.payload.openingId());
         }
