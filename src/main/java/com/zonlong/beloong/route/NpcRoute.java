@@ -13,8 +13,7 @@ import java.util.Optional;
  * 一条 NPC 路线（**数据驱动**，从 {@code data/beloong/beloong/npc_route/<名>.json} 加载）。
  * <p>
  * 设计：{@code docs/plans/2026-09-30-npc-route-system-design.md}。
- * 「维度 + 一串路点」就是全部内容 —— 路线**不关心** NPC 是走还是飞
- * （那由 {@code NpcState} 决定，见该枚举的类注释），也**不含有**任何行为（路点上不做动作）。
+ * 缺省沿用演员自己的移动状态。显式 fly 路线自动起飞，沿三维航点飞行，终点触地收翼。
  *
  * @param dimension     该路线所在的维度；不在这个维度的 NPC 会被**挂起**（设计 D4），不寻路但保留路线
  * @param waypoints     路点序列（至少一个）；**相邻两点的距离必须落在寻路探索半径内**
@@ -34,7 +33,38 @@ import java.util.Optional;
  *                      {@code EmoteAnimationLookup} 在客户端打一条英文 WARN，不会崩。
  */
 public record NpcRoute(ResourceLocation dimension, List<Vec3> waypoints, double arrivalRadius,
-                       Optional<String> endEmote) {
+                       Optional<String> endEmote, String movement, Optional<FlightSpeed> flightSpeed) {
+
+    /** 零基航点下标 [from, until)，指飞往该点的航段。未配置的航段使用普通飞行速度。 */
+    public record FlightSpeed(double multiplier, int from, int until) {
+        private static final Codec<FlightSpeed> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.DOUBLE.fieldOf("multiplier").forGetter(FlightSpeed::multiplier),
+                Codec.INT.fieldOf("from").forGetter(FlightSpeed::from),
+                Codec.INT.fieldOf("until").forGetter(FlightSpeed::until)
+        ).apply(instance, FlightSpeed::new));
+    }
+
+    public boolean airborne() {
+        return "fly".equals(movement);
+    }
+
+    public double flightMultiplier(int index) {
+        FlightSpeed speed = flightSpeed.orElse(null);
+        return speed != null && index >= speed.from && index < speed.until ? speed.multiplier : 1.0D;
+    }
+
+    private static DataResult<NpcRoute> validate(NpcRoute route) {
+        if (!route.airborne() && !"inherit".equals(route.movement) && !"ground".equals(route.movement)) {
+            return DataResult.error(() -> "Unknown route movement: " + route.movement);
+        }
+        if (route.waypoints.isEmpty()) return DataResult.error(() -> "Route has no waypoints");
+        FlightSpeed speed = route.flightSpeed.orElse(null);
+        if (speed != null && (!route.airborne() || !Double.isFinite(speed.multiplier) || speed.multiplier <= 0
+                || speed.from < 0 || speed.from >= speed.until || speed.until > route.size())) {
+            return DataResult.error(() -> "Invalid flight_speed for route: " + speed);
+        }
+        return DataResult.success(route);
+    }
 
     /** 抵达判定半径的缺省值（格）。 */
     public static final double DEFAULT_ARRIVAL_RADIUS = 2.0D;
@@ -65,20 +95,22 @@ public record NpcRoute(ResourceLocation dimension, List<Vec3> waypoints, double 
      * 与本文件想要的数组位形不符。
      */
     private static final Codec<Vec3> WAYPOINT_CODEC = Codec.DOUBLE.listOf().comapFlatMap(
-            numbers -> numbers.size() == 3
+            numbers -> numbers.size() == 3 && numbers.stream().allMatch(Double::isFinite)
                     ? DataResult.success(new Vec3(numbers.get(0), numbers.get(1), numbers.get(2)))
-                    : DataResult.error(() -> "a waypoint must be [x, y, z], got "
+                    : DataResult.error(() -> "a waypoint must be finite [x, y, z], got "
                             + numbers.size() + " number(s)"),
             vec -> List.of(vec.x, vec.y, vec.z));
 
-    public static final Codec<NpcRoute> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    public static final Codec<NpcRoute> CODEC = RecordCodecBuilder.<NpcRoute>create(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("dimension").forGetter(NpcRoute::dimension),
             WAYPOINT_CODEC.listOf().fieldOf("waypoints").forGetter(NpcRoute::waypoints),
             Codec.DOUBLE.validate(NpcRoute::validateArrivalRadius)
                     .optionalFieldOf("arrival_radius", DEFAULT_ARRIVAL_RADIUS)
                     .forGetter(NpcRoute::arrivalRadius),
-            Codec.STRING.optionalFieldOf("end_emote").forGetter(NpcRoute::endEmote)
-    ).apply(instance, NpcRoute::new));
+            Codec.STRING.optionalFieldOf("end_emote").forGetter(NpcRoute::endEmote),
+            Codec.STRING.optionalFieldOf("movement", "inherit").forGetter(NpcRoute::movement),
+            FlightSpeed.CODEC.optionalFieldOf("flight_speed").forGetter(NpcRoute::flightSpeed)
+    ).apply(instance, NpcRoute::new)).validate(NpcRoute::validate);
 
     /** 路点总数。 */
     public int size() {

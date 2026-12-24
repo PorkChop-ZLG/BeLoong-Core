@@ -131,6 +131,12 @@ public class MoEntity extends NpcEntity {
         return "fly";
     }
 
+    @Override
+    protected GlideCycle glideCycle() {
+        // 原模 player.parallel_3 先连续滑翔 2 × 4 秒，再振翼一次（2.5333 秒）。
+        return new GlideCycle("glide", "glide_flap", 160, 51);
+    }
+
     // ===================== 动画控制器 =====================
     //
     // 本类**不再注册任何自己的控制器**（2026-09-27 第二次改动，用户裁定）。

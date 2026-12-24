@@ -239,7 +239,13 @@ public abstract class CgAnimation {
 
     /** 下发普通 CG，保留命令播放失败时补授进度的规则。 */
     public final int play(ServerPlayer viewer, Entity target) {
-        return this.play(viewer, target, UUID.randomUUID(), viewer.position(), false);
+        Vec3 origin = target.isAddedToLevel() ? viewer.position() : projectionOrigin(viewer,target);
+        return this.play(viewer, target, UUID.randomUUID(), origin, false);
+    }
+
+    /** 未入世界的私人演员可按场地给定机位基准，不改变指令播放使用的真实观众方位。 */
+    protected Vec3 projectionOrigin(ServerPlayer viewer, Entity target) {
+        return viewer.position();
     }
 
     /** 下发序章 CG，以入口落点计算构图，并等待客户端开播确认。 */
@@ -399,7 +405,8 @@ public abstract class CgAnimation {
 
             // 通知包先到，客户端以 FDLib 的镜头接管确认实际开播。
             com.zonlong.beloong.npcstory.StoryTime.sync(viewer);
-            viewer.connection.send(new CgStartedPayload(sessionId, this.name(), data.getCutsceneTime()));
+            viewer.connection.send(new CgStartedPayload(sessionId, this.name(), data.getCutsceneTime(),
+                    opening || !target.isAddedToLevel()));
             FDLibCalls.startCutsceneForPlayer(viewer, data);
         } catch (Throwable t) {
             CgCompletionHandler.cancelFailedSend(viewer, sessionId);

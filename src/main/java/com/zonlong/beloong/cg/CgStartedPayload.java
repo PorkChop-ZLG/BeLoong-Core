@@ -13,7 +13,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import java.util.UUID;
 
 /** 先于 FDLib 的镜头启动包通知客户端本次播放编号。 */
-public record CgStartedPayload(UUID sessionId, String cgName, int durationTicks) implements CustomPacketPayload {
+public record CgStartedPayload(UUID sessionId, String cgName, int durationTicks, boolean storyTransition) implements CustomPacketPayload {
     public static final Type<CgStartedPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "cg_started"));
     public static final StreamCodec<RegistryFriendlyByteBuf, CgStartedPayload> STREAM_CODEC =
@@ -21,6 +21,7 @@ public record CgStartedPayload(UUID sessionId, String cgName, int durationTicks)
                     UUIDUtil.STREAM_CODEC, CgStartedPayload::sessionId,
                     ByteBufCodecs.STRING_UTF8, CgStartedPayload::cgName,
                     ByteBufCodecs.VAR_INT, CgStartedPayload::durationTicks,
+                    ByteBufCodecs.BOOL, CgStartedPayload::storyTransition,
                     CgStartedPayload::new
             ).mapStream(buf -> (ByteBuf) buf);
 
@@ -31,6 +32,6 @@ public record CgStartedPayload(UUID sessionId, String cgName, int durationTicks)
 
     public static void handleClient(CgStartedPayload payload, IPayloadContext context) {
         com.zonlong.beloong.client.NpcClientSyncHandler.onCgStarted(
-                payload.sessionId(), payload.cgName(), payload.durationTicks());
+                payload.sessionId(), payload.cgName(), payload.durationTicks(), payload.storyTransition());
     }
 }

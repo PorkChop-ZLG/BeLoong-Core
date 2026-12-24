@@ -67,6 +67,23 @@ final class NpcActions {
                 if (!ScenePlayback.start(p,"",a.value,() -> true,java.util.Set.of("finish"),
                         result -> {},() -> {})) return Outcome.FAILED;
             }
+            case "coins" -> {
+                com.viscriptshop.util.ViScriptShopServerUtil.addMoney(p,100);
+                p.displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.tutorial.paid"),false);
+            }
+            case "rations" -> {
+                var inv = p.getInventory();
+                var gifts = List.of("ds_aether_addon:dim_sum","ds_aether_addon:morning_tea").stream()
+                        .map(key -> new net.minecraft.world.item.ItemStack(BuiltInRegistries.ITEM.getOptional(id(key)).orElseThrow()))
+                        .toList();
+                long slots = gifts.stream().filter(item -> inv.getSlotWithRemainingSpace(item) < 0).count();
+                if (inv.items.stream().filter(net.minecraft.world.item.ItemStack::isEmpty).count() < slots) {
+                    p.displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.tutorial.full"),true);
+                    return Outcome.WAIT;
+                }
+                for (var item : gifts) inv.add(item);
+                p.containerMenu.broadcastChanges();
+            }
             case "shop" -> {
                 if (!ShopCompat.isShopAvailable(a.value)) {
                     p.displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.shop.not_found",a.value),true);

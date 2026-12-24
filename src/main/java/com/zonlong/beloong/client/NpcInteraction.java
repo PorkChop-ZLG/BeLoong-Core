@@ -112,7 +112,8 @@ public final class NpcInteraction {
             boolean hidden = (t.flags() & PROMPT) == 0 || mc.options.hideGui;
             if (hidden && (sharesSwap() || !canKey(t))) continue;
             Entity e = entity(t);
-            if (e == null || e.getBoundingBox().distanceToSqr(eye) > t.range()*t.range() || !p.hasLineOfSight(e)) continue;
+            if (e == null || e.getBoundingBox().distanceToSqr(eye) > t.range()*t.range()
+                    || (t.flags() & COUNTER) == 0 && !p.hasLineOfSight(e)) continue;
             if (!canKey(t) && !canRight(t,e)) continue;
             var delta = e.getBoundingBox().getCenter().subtract(eye);
             double aim = look.dot(delta.normalize());

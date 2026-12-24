@@ -2,6 +2,7 @@ package com.zonlong.beloong.entity.ai;
 
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.entity.NpcEntity;
+import com.zonlong.beloong.entity.NpcState;
 import com.zonlong.beloong.route.NpcRoute;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -76,6 +77,12 @@ public class NpcRouteGoal extends Goal {
             this.assignedRoute = route;
             this.routeRevision = assignment;
         }
+        if (route.airborne()) {
+            if (!this.npc.isFlying()) this.npc.setState(NpcState.FLYING);
+            this.npc.setRouteFlightMultiplier(route.flightMultiplier(index));
+        } else if ("ground".equals(route.movement()) && this.npc.isFlying()) {
+            this.npc.setState(NpcState.IDLE);
+        }
 
         NpcEntity.MoveResult result = this.npc.moveResult(this.moveRevision);
         if (this.waypointIndex != index || result == NpcEntity.MoveResult.CANCELLED
@@ -87,7 +94,7 @@ public class NpcRouteGoal extends Goal {
         if (this.npc.isRouteMoveStalled(this.moveRevision)) {
             // 终点块若被装饰微挡导致无法进精确中心，但实体已停稳在 arrival_radius 与高度容差内，
             // 仍视为正常抵达并触发终点表情；其余情况每路点只打一次 WARN 并保持低频重试，不清路线。
-            if (last && this.withinWaypoint(route, target)) {
+            if (last && !route.airborne() && this.withinWaypoint(route, target)) {
                 this.npc.stopRouteMove(this.moveRevision);
                 this.npc.advanceRouteIndex();
                 route.endEmote().ifPresent(this.npc::setEmote);
@@ -100,8 +107,19 @@ public class NpcRouteGoal extends Goal {
             }
         }
 
-        boolean arrived = result == NpcEntity.MoveResult.ARRIVED;
-        if (!arrived && (last || !this.withinWaypoint(route, target))) {
+        boolean arrived = route.airborne()
+                ? this.npc.position().distanceToSqr(target) < 0.15D * 0.15D
+                : result == NpcEntity.MoveResult.ARRIVED;
+        if (route.airborne() && last) {
+            Vec3 delta = this.npc.position().subtract(target);
+            if (!this.npc.onGround() || Math.abs(delta.y) > 0.5D
+                    || delta.horizontalDistanceSqr() > route.arrivalRadius() * route.arrivalRadius()) return;
+            this.npc.stopRouteMove(this.moveRevision);
+            this.npc.setState(NpcState.IDLE);
+            arrived = true;
+        }
+        // 空中航点由移动层按真实三维位置判定，尤其不能用地面宽容半径提前跳过降落或越栏段。
+        if (!arrived && (route.airborne() || last || !this.withinWaypoint(route, target))) {
             return;
         }
 
@@ -110,6 +128,7 @@ public class NpcRouteGoal extends Goal {
             route.endEmote().ifPresent(this.npc::setEmote);
         } else {
             int next = this.npc.routeIndex();
+            if (route.airborne()) this.npc.setRouteFlightMultiplier(route.flightMultiplier(next));
             this.issueWaypoint(next, route.waypoint(next));
         }
     }
@@ -132,6 +151,9 @@ public class NpcRouteGoal extends Goal {
     /** Keeps the route assignment and stops only the movement this goal actually started. */
     @Override
     public void stop() {
+        if (this.assignedRoute != null && this.assignedRoute.airborne()) {
+            this.npc.setRouteFlightMultiplier(1.0D);
+        }
         if (!this.npc.isPassenger()) {
             this.npc.stopRouteMove(this.moveRevision);
         }

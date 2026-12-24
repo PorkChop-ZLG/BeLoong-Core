@@ -1,0 +1,168 @@
+package com.zonlong.beloong.client;
+
+import com.google.gson.Gson;
+import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.resources.ResourceLocation;
+import java.io.IOException;
+import java.util.List;
+import com.zonlong.beloong.teleport.TeleportTarget;
+import net.minecraft.Util;
+import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
+import java.util.UUID;
+
+/** The narration owns the black background until the actual FDLib camera takes over. */
+public final class OpeningNarration extends Screen {
+    private record Caption(String key, int start, int fadeIn, int end, int fadeOut, int row, float scale) {
+        double opacity(long millis) {
+            double in = Math.min(1,(millis - start)/(double)fadeIn);
+            return end == 0 ? in : Math.min(in,(end - millis)/(double)fadeOut);
+        }
+    }
+    private record Timeline(String prompt, int promptAt, List<Caption> captions) {
+        private static final ResourceLocation FILE = ResourceLocation.parse("beloong:opening/narration.json");
+        private static final Timeline DEFAULT = new Timeline("beloong.opening.continue",10500,List.of(
+                new Caption("beloong.opening.cry",600,200,2800,420,0,1.3f),
+                new Caption("beloong.opening.dream",3200,800,0,0,-1,1),
+                new Caption("beloong.opening.nightmare",3200,800,0,0,0,1),
+                new Caption("beloong.opening.echo",7000,1050,0,0,2,1)));
+
+        static Timeline load() {
+            var resource = Minecraft.getInstance().getResourceManager().getResource(FILE);
+            if (resource.isEmpty()) return DEFAULT;
+            try (var reader = resource.orElseThrow().openAsReader()) {
+                var value = new Gson().fromJson(reader, Timeline.class);
+                if (value.promptAt < 1 || value.promptAt > 120000 || !I18n.exists(value.prompt)
+                        || value.captions.isEmpty() || value.captions.size() > 32)
+                    throw new IllegalArgumentException("Invalid prompt or caption count");
+                for (Caption c : value.captions) {
+                    if (!I18n.exists(c.key) || c.start < 0 || c.fadeIn <= 0 || c.start + (long)c.fadeIn > value.promptAt
+                            || c.end != 0 && (c.end > value.promptAt || c.fadeOut <= 0 || c.end - (long)c.fadeOut < c.start)
+                            || c.row < -6 || c.row > 6 || !Float.isFinite(c.scale) || c.scale < .5f || c.scale > 2f)
+                        throw new IllegalArgumentException("Invalid caption " + c.key);
+                }
+                return value;
+            } catch (IOException | RuntimeException ex) {
+                BeLoongCore.LOGGER.warn("[BeLoong] opening: invalid {}, using default narration", FILE, ex);
+                return DEFAULT;
+            }
+        }
+    }
+
+    private static OpeningNarration active;
+    private final Timeline timeline;
+    private static Object decidedWorld;
+    private final UUID token;
+    private final Object world;
+    private long last, elapsed, confirmed;
+    private boolean released;
+
+    private OpeningNarration(UUID token) {
+        super(Component.translatable("beloong.opening.continue"));
+        this.token = token;
+        timeline = token == null ? Timeline.DEFAULT : Timeline.load();
+        this.world = Minecraft.getInstance().level;
+    }
+
+    public static void prepare(UUID id) {
+        var mc = Minecraft.getInstance();
+        decidedWorld = mc.level;
+        if (id == null) {
+            if (active != null && active.token == null) release();
+            return;
+        }
+        if (active != null && id.equals(active.token)) return;
+        boolean replace = active != null && mc.screen == active;
+        active = new OpeningNarration(id);
+        if (replace) mc.setScreen(active);
+    }
+
+    static void release(UUID id) {
+        if (active != null && id.equals(active.token)) release();
+    }
+
+    static void disconnect() {
+        decidedWorld = null;
+        release();
+    }
+
+    static void release() {
+        var mc = Minecraft.getInstance();
+        var old = active;
+        active = null;
+        if (old != null && mc.screen == old) mc.setScreen(null);
+    }
+
+    static void tickClient(Minecraft mc) {
+        if (active != null && mc.level != active.world) release();
+        if (decidedWorld != mc.level && mc.level != null) {
+            decidedWorld = mc.level;
+            // 加载画面消失时如果资格包还没到，最多用三秒黑场等待。占位期不能确认。
+            if (TeleportTarget.LOONG_PALACE_LEVEL.equals(mc.level.dimension())) active = new OpeningNarration(null);
+        }
+        if (active == null) return;
+        if (mc.player == null || !mc.player.isAlive() || active.token == null && active.elapsed >= 3000
+                || active.confirmed != 0 && Util.getMillis() - active.confirmed > 14500) {
+            release();
+        } else if (mc.screen == null && mc.getOverlay() == null) mc.setScreen(active);
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean shouldCloseOnEsc() { return false; }
+    @Override public boolean keyPressed(int key,int scan,int modifiers) { return true; }
+    @Override public boolean mouseReleased(double x,double y,int button) {
+        if (button == 0) released = true;
+        return true;
+    }
+    @Override public boolean mouseClicked(double x,double y,int button) {
+        if (button != 0 || token == null || confirmed != 0 || !released || !minecraft.isWindowActive()) return true;
+        released = false;
+        if (elapsed < timeline.promptAt) elapsed = timeline.promptAt;
+        else {
+            confirmed = Util.getMillis();
+            PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
+        }
+        return true;
+    }
+
+    private void line(GuiGraphics g, String id, int y, double opacity, float scale) {
+        int a = (int)(255*Math.clamp(opacity,0,1));
+        if (a < 5) return;
+        g.pose().pushPose();
+        g.pose().translate(width / 2f,y,0);
+        g.pose().scale(scale,scale,1);
+        var rows = font.split(Component.translatable(id), (int)(width*.88/scale));
+        for (int i=0;i<rows.size();i++) {
+            var row = rows.get(i);
+            g.drawString(font,row,-font.width(row)/2,(i-rows.size()/2)*(font.lineHeight+2),a<<24|0xf2efe6,false);
+        }
+        g.pose().popPose();
+    }
+
+    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
+        g.fill(0,0,width,height,0xff000000);
+        long now = Util.getMillis();
+        if (!minecraft.isWindowActive() || minecraft.getOverlay() != null) {
+            released = false;
+            last = 0;
+        } else {
+            if (last != 0) elapsed += Math.clamp(now-last,0L,150L);
+            last = now;
+            if (GLFW.glfwGetMouseButton(minecraft.getWindow().getWindow(),0) == GLFW.GLFW_RELEASE) released = true;
+        }
+        if (token == null) return;
+        double alpha = confirmed == 0 ? 1 : Math.max(0,1-(now-confirmed)/260.0);
+        int gap = Math.max(14,font.lineHeight+5);
+        for (Caption c : timeline.captions) {
+            line(g,c.key,height/2 - (int)(font.lineHeight*c.scale/2) + gap*c.row,c.opacity(elapsed)*alpha,c.scale);
+        }
+        if (elapsed >= timeline.promptAt && confirmed == 0)
+            line(g,timeline.prompt,(int)(height*.84),.74+.19*Math.sin(now/550.0),.9f);
+    }
+}

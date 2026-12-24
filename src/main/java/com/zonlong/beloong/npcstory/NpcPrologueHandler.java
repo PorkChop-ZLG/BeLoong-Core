@@ -15,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.DimensionTransition;
@@ -29,6 +28,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -38,18 +38,24 @@ public final class NpcPrologueHandler {
     private static final int PREPARATION_TIMEOUT_TICKS = 200;
     private static final float ENTRANCE_YAW = 180.0F;
 
-    /** 手动 grant/revoke root 后开始采集静止基线前的最小防抖缓冲（tick），避开关闭聊天栏瞬间。 */
-    private static final int MANUAL_REARM_MIN_TICKS = 10;
-
-    private static final Map<UUID, Long> CLIENT_READY_AT = new HashMap<>();
+    private static final Map<UUID, Narration> NARRATIONS = new HashMap<>();
+    private static final Set<UUID> NEEDS_DECISION = new HashSet<>();
     private static final Map<UUID, Opening> OPENINGS = new HashMap<>();
     private static final Set<UUID> FAILED_AUTOMATIC_OPENINGS = new HashSet<>();
-    private static final Map<UUID, Long> DIMENSION_ENTERED_AT = new HashMap<>();
-    private static final Map<UUID, Long> MANUAL_REARM_AT = new HashMap<>();
-    private static final Map<UUID, InputBaseline> INPUT_BASELINES = new HashMap<>();
+
+    /** 阅读阶段无限等待。点击后沿用同一个令牌，准备失败也能精确释放对应的黑幕。 */
+    private static final class Narration {
+        private final UUID id = UUID.randomUUID();
+        private final boolean retry;
+        private boolean confirmed;
+
+        private Narration(boolean retry) {
+            this.retry = retry;
+        }
+    }
 
     private static final class Opening {
-        private final UUID id = UUID.randomUUID();
+        private final UUID id;
         private final ServerPlayer player;
         private final ServerLevel level;
         private final NpcStory story;
@@ -61,69 +67,15 @@ public final class NpcPrologueHandler {
         private boolean cutsceneSent;
         private boolean refreshActorTracking;
 
-        private Opening(ServerPlayer player, NpcStory story, CgAnimation cutscene, Vec3 landing, boolean retry) {
+        private Opening(ServerPlayer player, NpcStory story, CgAnimation cutscene, Vec3 landing, Narration narration) {
+            this.id = narration.id;
             this.player = player;
             this.level = player.serverLevel();
             this.story = story;
             this.cutscene = cutscene;
             this.landing = landing;
-            this.retry = retry;
+            this.retry = narration.retry;
             this.deadline = clock(player) + PREPARATION_TIMEOUT_TICKS;
-        }
-    }
-
-    /** 服务端记录的玩家静止基线，用于 1A 实机操作检测（忽略重力自然下落）。 */
-    private static final class InputBaseline {
-        private static final double HORIZONTAL_MOVE_THRESHOLD_SQR = 0.1D * 0.1D;
-        private static final double VERTICAL_JUMP_THRESHOLD = 0.1D;
-        private static final float LOOK_THRESHOLD_DEG = 3.0F;
-
-        private final ServerLevel level;
-        private final double x;
-        private double minY;
-        private final double z;
-        private final float yRot;
-        private final float xRot;
-        private final boolean shifting;
-
-        private InputBaseline(ServerLevel level, double x, double minY, double z,
-                              float yRot, float xRot, boolean shifting) {
-            this.level = level;
-            this.x = x;
-            this.minY = minY;
-            this.z = z;
-            this.yRot = yRot;
-            this.xRot = xRot;
-            this.shifting = shifting;
-        }
-
-        private static InputBaseline capture(ServerPlayer player) {
-            return new InputBaseline(player.serverLevel(),
-                    player.getX(), player.getY(), player.getZ(),
-                    player.getYRot(), player.getXRot(), player.isShiftKeyDown());
-        }
-
-        private boolean hasPlayerInput(ServerPlayer player) {
-            if (player.serverLevel() != this.level) {
-                return false;
-            }
-            if (player.getY() < this.minY) {
-                this.minY = player.getY();
-            }
-            double dx = player.getX() - this.x;
-            double dz = player.getZ() - this.z;
-            if (dx * dx + dz * dz > HORIZONTAL_MOVE_THRESHOLD_SQR) {
-                return true;
-            }
-            if (player.getY() - this.minY > VERTICAL_JUMP_THRESHOLD) {
-                return true;
-            }
-            if (player.isShiftKeyDown() != this.shifting) {
-                return true;
-            }
-            float yawDiff = Math.abs(Mth.wrapDegrees(player.getYRot() - this.yRot));
-            float pitchDiff = Math.abs(player.getXRot() - this.xRot);
-            return yawDiff > LOOK_THRESHOLD_DEG || pitchDiff > LOOK_THRESHOLD_DEG;
         }
     }
 
@@ -131,8 +83,24 @@ public final class NpcPrologueHandler {
         return player.server.overworld().getGameTime();
     }
 
-    public static void markClientReady(ServerPlayer player) {
-        CLIENT_READY_AT.putIfAbsent(player.getUUID(), clock(player));
+    public static void confirmNarration(ServerPlayer player, UUID token) {
+        Narration narration = NARRATIONS.get(player.getUUID());
+        if (narration != null && narration.id.equals(token)) {
+            narration.confirmed = true;
+        }
+    }
+
+    private static void invite(ServerPlayer player, boolean retry) {
+        Narration narration = new Narration(retry);
+        player.connection.send(new NpcClientReadyPayload(Optional.of(narration.id)));
+        NARRATIONS.put(player.getUUID(), narration);
+    }
+
+    private static void cancelNarration(ServerPlayer player) {
+        Narration old = NARRATIONS.remove(player.getUUID());
+        if (old != null) {
+            player.connection.send(new NpcOpeningReleasePayload(old.id));
+        }
     }
 
     /** 已在准备中，实体跟踪可先把分身发给本人，对账器等本轮提交后再判断进度。 */
@@ -145,18 +113,9 @@ public final class NpcPrologueHandler {
         return type == ModEntities.MO.get();
     }
 
-    /** 手动授予或撤回 root 后重设等待玩家操作门禁，回归首次开场流程（3B）。 */
     static void armAfterManualRootChange(ServerPlayer player) {
-        UUID uuid = player.getUUID();
-        FAILED_AUTOMATIC_OPENINGS.remove(uuid);
-        INPUT_BASELINES.remove(uuid);
-        NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
-        if (story != null && isInStoryDimension(player, story)) {
-            int delayTicks = Math.max(MANUAL_REARM_MIN_TICKS, Config.NpcStory.prologueDelaySeconds.get() * 20);
-            MANUAL_REARM_AT.put(uuid, clock(player) + delayTicks);
-        } else {
-            MANUAL_REARM_AT.remove(uuid);
-        }
+        cancelNarration(player);
+        FAILED_AUTOMATIC_OPENINGS.remove(player.getUUID());
     }
 
     public static boolean canSeeRetryAnchor(ServerPlayer player, NpcEntity anchor, NpcStory story) {
@@ -174,10 +133,8 @@ public final class NpcPrologueHandler {
         if (story == null || !canSeeRetryAnchor(player, anchor, story)) {
             return false;
         }
-        if (canOpen(player)) {
-            INPUT_BASELINES.remove(player.getUUID());
-            MANUAL_REARM_AT.remove(player.getUUID());
-            beginOpening(player, story, true);
+        if (canOpen(player) && !NARRATIONS.containsKey(player.getUUID()) && !CgCompletionHandler.isPlaying(player)) {
+            invite(player, true);
         }
         return true;
     }
@@ -185,9 +142,13 @@ public final class NpcPrologueHandler {
     @SubscribeEvent
     public void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         resetPlayer(event.getEntity().getUUID());
-        if (event.getEntity() instanceof ServerPlayer player) {
-            DIMENSION_ENTERED_AT.put(player.getUUID(), clock(player));
-        }
+        NEEDS_DECISION.add(event.getEntity().getUUID());
+    }
+
+    @SubscribeEvent
+    public void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        resetPlayer(event.getEntity().getUUID());
+        NEEDS_DECISION.add(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -203,11 +164,9 @@ public final class NpcPrologueHandler {
             if (opening != null && opening.level != player.serverLevel()) {
                 abort(opening, "player left the story dimension", true);
             }
-            CLIENT_READY_AT.remove(uuid);
-            INPUT_BASELINES.remove(uuid);
-            MANUAL_REARM_AT.remove(uuid);
+            cancelNarration(player);
             FAILED_AUTOMATIC_OPENINGS.remove(uuid);
-            DIMENSION_ENTERED_AT.put(uuid, clock(player));
+            NEEDS_DECISION.add(uuid);
         }
     }
 
@@ -224,10 +183,8 @@ public final class NpcPrologueHandler {
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
         OPENINGS.clear();
-        CLIENT_READY_AT.clear();
-        DIMENSION_ENTERED_AT.clear();
-        MANUAL_REARM_AT.clear();
-        INPUT_BASELINES.clear();
+        NARRATIONS.clear();
+        NEEDS_DECISION.clear();
         FAILED_AUTOMATIC_OPENINGS.clear();
     }
 
@@ -239,15 +196,22 @@ public final class NpcPrologueHandler {
             try {
                 if (opening != null) {
                     tickOpening(opening, enabled);
-                } else if (enabled) {
-                    if (clock(player) % 20 == 0) {
+                } else {
+                    if (enabled && clock(player) % 20 == 0) {
                         NpcStoryHandler.settleOfflineExpiry(player);
                     }
-                    checkAutomaticOpening(player);
+                    tickNarration(player, enabled);
+                }
+                // 首次进入、换维度和重生都明确放行无资格玩家，不让他们等待客户端超时。
+                UUID id = player.getUUID();
+                if (NEEDS_DECISION.remove(id) && !NARRATIONS.containsKey(id) && !OPENINGS.containsKey(id)) {
+                    player.connection.send(new NpcClientReadyPayload(Optional.empty()));
                 }
             } catch (RuntimeException e) {
                 if (opening != null) {
                     abort(opening, "opening tick failed", true);
+                } else {
+                    cancelNarration(player);
                 }
                 BeLoongCore.LOGGER.error("[BeLoong] npc prologue: failed to process player '{}'",
                         player.getGameProfile().getName(), e);
@@ -260,10 +224,8 @@ public final class NpcPrologueHandler {
         if (opening != null) {
             abort(opening, "player disconnected", false);
         }
-        CLIENT_READY_AT.remove(playerId);
-        DIMENSION_ENTERED_AT.remove(playerId);
-        MANUAL_REARM_AT.remove(playerId);
-        INPUT_BASELINES.remove(playerId);
+        NARRATIONS.remove(playerId);
+        NEEDS_DECISION.remove(playerId);
         FAILED_AUTOMATIC_OPENINGS.remove(playerId);
     }
 
@@ -273,7 +235,7 @@ public final class NpcPrologueHandler {
         var story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
         if (story == null || !story.startAdvancement().toString().equals(line.start)
                 || !isInStoryDimension(p,story) || !hasAdvancements(p,story) || StoryProgress.finished(p,story)) return false;
-        if (OPENINGS.containsKey(id)) return true;
+        if (OPENINGS.containsKey(id) || NARRATIONS.containsKey(id)) return true;
         return canOpen(p) && !FAILED_AUTOMATIC_OPENINGS.contains(id)
                 && !PendingStoryRevoke.isWaiting(p, ModEntities.MO.get())
                 && (!NpcDialogueStage.isEarned(p,story.startAdvancement())
@@ -281,85 +243,46 @@ public final class NpcPrologueHandler {
                     && PendingStoryRevoke.current(p.server,id,ModEntities.MO.get()) == null);
     }
 
-    private static void checkAutomaticOpening(ServerPlayer player) {
+    private static void tickNarration(ServerPlayer player, boolean enabled) {
         UUID uuid = player.getUUID();
         NpcStory story = NpcStoryLoader.INSTANCE.get(ModEntities.MO.get());
-        if (!NpcScripts.available() || story == null || !isInStoryDimension(player, story) || !canOpen(player)) {
-            INPUT_BASELINES.remove(uuid);
+        Narration narration = NARRATIONS.get(uuid);
+        if (!enabled || !NpcScripts.available() || story == null || !isInStoryDimension(player,story)
+                || !canOpen(player) || !hasAdvancements(player,story) || StoryProgress.finished(player,story)) {
+            cancelNarration(player);
             return;
         }
-        if (!hasAdvancements(player, story)) {
-            return;
-        }
-        if (StoryProgress.finished(player, story)) {
-            INPUT_BASELINES.remove(uuid);
-            MANUAL_REARM_AT.remove(uuid);
-            return;
-        }
-        if (NpcDialogueStage.isEarned(player, story.startAdvancement())) {
-            if (NpcDialogueStage.isEarned(player, ENTRANCE_DONE)) {
-                INPUT_BASELINES.remove(uuid);
-                MANUAL_REARM_AT.remove(uuid);
+        if (NpcDialogueStage.isEarned(player,story.startAdvancement())) {
+            if (NpcDialogueStage.isEarned(player,ENTRANCE_DONE)) {
+                cancelNarration(player);
                 return;
             }
-            if (PendingStoryRevoke.current(player.server, uuid, ModEntities.MO.get()) != null) {
-                if (!CgCompletionHandler.hasPending(player, ENTRANCE_DONE)) {
-                    awardStart(player, ENTRANCE_DONE);
-                }
-                INPUT_BASELINES.remove(uuid);
-                MANUAL_REARM_AT.remove(uuid);
+            if (PendingStoryRevoke.current(player.server,uuid,ModEntities.MO.get()) != null) {
+                cancelNarration(player);
+                if (!CgCompletionHandler.hasPending(player,ENTRANCE_DONE)) awardStart(player,ENTRANCE_DONE);
                 return;
             }
-            // 外部指令/数据包授予 root 且尚未登记本轮分身：不跳过 CG，继续回归主开场流程（3B）。
+            // 外部授予 root 且未登记本轮分身时，仍经由旁白和开场 CG。
         }
-        if (FAILED_AUTOMATIC_OPENINGS.contains(uuid)
-                || PendingStoryRevoke.isWaiting(player, ModEntities.MO.get())
-                || CgCompletionHandler.isPlaying(player)) {
-            INPUT_BASELINES.remove(uuid);
+        boolean waiting = PendingStoryRevoke.isWaiting(player,ModEntities.MO.get());
+        if (CgCompletionHandler.isPlaying(player) || (narration == null || !narration.retry)
+                && (waiting || FAILED_AUTOMATIC_OPENINGS.contains(uuid))
+                || narration != null && narration.retry && !waiting) {
+            cancelNarration(player);
             return;
         }
-
-        long now = clock(player);
-        int delay = Config.NpcStory.prologueDelaySeconds.get() * 20;
-        Long manualRearmAt = MANUAL_REARM_AT.get(uuid);
-        Long readyAt = CLIENT_READY_AT.get(uuid);
-        if (manualRearmAt != null) {
-            if (now < manualRearmAt) {
-                return;
+        if (narration == null) {
+            invite(player,false);
+        } else if (narration.confirmed) {
+            if (beginOpening(player, story, narration)) NARRATIONS.remove(uuid);
+            else {
+                cancelNarration(player);
+                if (!narration.retry) FAILED_AUTOMATIC_OPENINGS.add(uuid);
             }
-        } else if (readyAt == null) {
-            long enteredAt = DIMENSION_ENTERED_AT.computeIfAbsent(uuid, ignored -> now);
-            int fallback = Config.NpcStory.readyFallbackGraceSeconds.get() * 20;
-            if (now - enteredAt < delay + fallback) {
-                return;
-            }
-        } else if (now - readyAt < delay) {
-            return;
-        }
-
-        InputBaseline baseline = INPUT_BASELINES.get(uuid);
-        if (baseline == null || baseline.level != player.serverLevel()) {
-            INPUT_BASELINES.put(uuid, InputBaseline.capture(player));
-            if (manualRearmAt == null && readyAt == null) {
-                BeLoongCore.LOGGER.warn("[BeLoong] npc prologue: player '{}' did not report ready before waiting for input",
-                        player.getGameProfile().getName());
-            }
-            BeLoongCore.LOGGER.debug("[BeLoong] npc prologue: armed player-input wait for '{}'",
-                    player.getGameProfile().getName());
-            return;
-        }
-        if (!baseline.hasPlayerInput(player)) {
-            return;
-        }
-
-        INPUT_BASELINES.remove(uuid);
-        MANUAL_REARM_AT.remove(uuid);
-        if (!beginOpening(player, story, false)) {
-            FAILED_AUTOMATIC_OPENINGS.add(uuid);
         }
     }
 
-    private static boolean beginOpening(ServerPlayer player, NpcStory story, boolean retry) {
+    private static boolean beginOpening(ServerPlayer player, NpcStory story, Narration narration) {
         if (CgCompletionHandler.isPlaying(player)
                 || PendingStoryRevoke.current(player.server, player.getUUID(), ModEntities.MO.get()) != null) {
             // 仍在看指令触发的 CG 时，等播放结束后再开始序章。
@@ -374,7 +297,7 @@ public final class NpcPrologueHandler {
                     player.getGameProfile().getName(), story.cg().orElse("<missing>"), target != null);
             return false;
         }
-        Opening opening = new Opening(player, story, cutscene, target.pos(), retry);
+        Opening opening = new Opening(player, story, cutscene, target.pos(), narration);
         if (OPENINGS.putIfAbsent(player.getUUID(), opening) != null) {
             return false;
         }

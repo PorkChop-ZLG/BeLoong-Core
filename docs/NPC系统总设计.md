@@ -1,5 +1,7 @@
 # NPC 系统总设计
 
+> **下一版设计 · 2026-12-24，待实施**　[序章与通用教学设计](plans/2026-12-24-npc-prologue-tutorial-design.md) · [技术实施计划](plans/2026-12-24-npc-prologue-tutorial-plan.md) · [验收清单](plans/2026-12-24-npc-prologue-tutorial-acceptance.md)。本期目标为新档苏醒至演武场留驻，现行实现仍按下列修订查阅。
+
 > **现行状态**：序章、超时重开与自动注视以文末修订为准。开播前的输入规则见 rev 2，对话、剧情结算、CG 并发和移动见 rev 3，路线失败和地面路点高度见 rev 4。统一剧本见 rev 5，重载、交谈和恢复见 rev 6。序章演出与交谈行为见 rev 8。末的立绘接入见 rev 9，现行 1024 出图规格见 rev 10。[剧情时间与对话协议 6](plans/2026-12-23-npc-story-time-design.md)见 rev 11。
 
 > 状态：**现行实现**（基于 `5cf140e`「撤销 RandomLookAroundGoal —— 回到默认不转动」。

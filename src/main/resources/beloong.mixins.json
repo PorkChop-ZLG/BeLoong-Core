@@ -21,6 +21,7 @@
     "minecraft.StoryMoonMixin"
   ],
   "mixins": [
+    "dragonsurvival.ShieldRejectionMixin",
     "dragonsurvival.DragonDestructionHandlerMixin",
     "dragonsurvival.BlockBreakEffectMixin",
     "dragonsurvival.BlockConversionEffectMixin",

@@ -1,0 +1,301 @@
+package com.zonlong.beloong.npcstory;
+
+import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
+import by.dragonsurvivalteam.dragonsurvival.server.handlers.ServerFlightHandler;
+import com.viscriptshop.event.neoforge.ShopServerEvent;
+import com.viscriptshop.util.ViScriptShopServerUtil;
+import com.zonlong.beloong.cg.CgCompletionHandler;
+import com.zonlong.beloong.tutorial.TutorialDefinition;
+import com.zonlong.beloong.tutorial.TutorialPayload;
+import com.zonlong.beloong.tutorial.TutorialRuntime;
+import java.util.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+/** One foreground lesson per player. Keep irreversible receipts across stage and lease changes. */
+public final class StoryTutorial {
+    private static final String SELL_FLAG = "beloong_prologue_sell_shield";
+    private static final Map<UUID,TutorialPayload> shown = new HashMap<>();
+    private static final Map<UUID,UUID> shops = new HashMap<>();
+    private static final Map<UUID,Integer> sequences = new HashMap<>();
+    private static final Set<UUID> permitted = new HashSet<>();
+    private static final UUID EMPTY = new UUID(0,0);
+
+    private static final Map<UUID,UUID> storyOwners = new HashMap<>();
+
+    private record Active(TutorialRuntime.Session session, NpcScripts.Stage stage, CompoundTag state, TutorialDefinition def) {
+        UUID visit() { return session.visit(); }
+        CompoundTag receipts() { return session.receipts(); }
+        String type() { return def.goal().type(); }
+    }
+
+    private static Active current(ServerPlayer p) {
+        var session = TutorialRuntime.get(p);
+        UUID owned = storyOwners.get(p.getUUID());
+        if (session != null && !session.visit().equals(owned)) {
+            if (session.done()) {
+                TutorialRuntime.cancel(p,session.visit());
+            } else {
+                return new Active(session,null,session.state(),TutorialDefinition.get(session.lesson()));
+            }
+        }
+        if (p.isAlive() && !p.isSpectator() && StoryProgress.saved(p) != null) {
+            for (var entry : NpcScripts.lines().entrySet()) {
+                String key = entry.getKey();
+                var book = StoryProgress.book(p,key);
+                var stage = entry.getValue().at(book.getString("stage"));
+                if (stage == null || stage.tutorial == null || !StoryProgress.active(p,key,stage.id)) continue;
+                var lesson = TutorialDefinition.get(stage.tutorial);
+                if (lesson == null) continue;
+                UUID visit = book.getUUID("visit");
+                if (owned != null && session != null && (!visit.equals(owned) || book != session.state()
+                        || !stage.tutorial.equals(session.lesson()))) TutorialRuntime.cancel(p,owned);
+                session = TutorialRuntime.start(p,visit,stage.tutorial,book,facts(p));
+                if (session == null) return null;
+                storyOwners.put(p.getUUID(), visit);
+                return new Active(session,stage,book,lesson);
+            }
+        }
+        if (owned != null) {
+            TutorialRuntime.cancel(p,owned);
+            storyOwners.remove(p.getUUID());
+        }
+        return null;
+    }
+
+    static CompoundTag facts(ServerPlayer p) {
+        return StoryProgress.child(StoryProgress.data(p),"tutorial");
+    }
+
+    private static boolean bought(CompoundTag f) { return f.getBoolean("purchased"); }
+    private static boolean hasShield(ServerPlayer p) {
+        return p.getInventory().contains(stack -> stack.is(Items.SHIELD));
+    }
+
+    private static boolean reached(ServerPlayer p, Active a, CompoundTag f) {
+        return switch (a.type()) {
+            case "dragon" -> DragonStateProvider.isDragon(p) && (a.def.goal().items() == null
+                    || a.def.goal().items().contains(DragonStateProvider.getData(p).speciesKey().location().toString()));
+            case "dragon_flying" -> DragonStateProvider.isDragon(p) && ServerFlightHandler.isFlying(p);
+            case "dragon_gliding" -> DragonStateProvider.isDragon(p) && ServerFlightHandler.isGliding(p);
+            case "consume" -> f.getBoolean("ate");
+            case "purchase" -> bought(f);
+            case "sell" -> f.getBoolean("sold");
+            case "craft" -> f.getBoolean("crafted");
+            case "rejection" -> f.getBoolean("rejected");
+            case "waystone" -> a.state.getBoolean("event");
+            case "land" -> true;
+            default -> false;
+        };
+    }
+
+    private static void permission(ServerPlayer p, boolean enable) {
+        UUID id = p.getUUID();
+        if (enable && permitted.add(id)) {
+            if (!ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) ViScriptShopServerUtil.addStageFlag(p,SELL_FLAG);
+        } else if (!enable && permitted.remove(id)) {
+            ViScriptShopServerUtil.removeStageFlag(p,SELL_FLAG);
+        }
+    }
+
+    private static void display(ServerPlayer p, TutorialPayload next) {
+        var old = shown.get(p.getUUID());
+        if (next == null && old != null) {
+            shown.remove(p.getUUID());
+            PacketDistributor.sendToPlayer(p,new TutorialPayload(EMPTY,"",0,0,List.of()));
+        } else if (next != null && !next.equals(old)) {
+            shown.put(p.getUUID(),next);
+            PacketDistributor.sendToPlayer(p,next);
+        }
+    }
+
+    @SubscribeEvent
+    public void tick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer p)) return;
+        Active a = current(p);
+        if (a == null) {
+            permission(p,false);
+            shops.remove(p.getUUID());
+            display(p,null);
+            return;
+        }
+        CompoundTag f = a.receipts();
+        var state = a.state;
+        boolean achieved = reached(p,a,f);
+        boolean buy = a.type().equals("purchase"), sell = a.type().equals("sell");
+        boolean trade = buy || sell;
+        permission(p,a.stage != null && sell && !achieved);
+        String guide = a.def.guide();
+        if (a.type().equals("land")) {
+            if (p.onGround() || !ServerFlightHandler.isFlying(p) || state.getInt("landTicks") >= 80) guide = "";
+            else state.putInt("landTicks",state.getInt("landTicks")+1);
+        } else if (achieved) {
+            guide = "";
+        }
+        if (trade && achieved && a.visit().equals(shops.get(p.getUUID()))) {
+            guide = sell ? "sell_done" : "shop_done";
+        } else if (achieved) {
+            state.putBoolean("lessonDone",true);
+        }
+        if (sell && !achieved && !hasShield(p)) guide = "pickup_shield";
+        if (a.type().equals("rejection") && achieved && !f.getBoolean("sold"))
+            guide = hasShield(p) ? "talk_mo" : "pickup_shield";
+        if (a.type().equals("dragon_gliding")) {
+            if (state.getBoolean("lessonDone")) {
+                guide = "";
+                int[] stone = a.stage == null ? null : a.stage.waystone;
+                if (stone != null && !state.getBoolean("event")
+                        && p.distanceToSqr(stone[0]+.5,stone[1],stone[2]+.5) < 144) guide = "arena_stone";
+            }
+            else if (!ServerFlightHandler.isFlying(p)) guide = "flight";
+        }
+        if (a.def.timeout() > 0 && !achieved) {
+            int t = state.getInt("elapsed");
+            if (t < a.def.timeout()) state.putInt("elapsed",t+1);
+        }
+        if (a.session.hidden() || guide.isEmpty() || ScriptTalk.busy(p) || CgCompletionHandler.isPlaying(p)) display(p,null);
+        else display(p,new TutorialPayload(a.visit(),guide,f.getInt("qty0"),f.getInt("qty1"),a.def.steps()));
+    }
+
+    public static void window(ServerPlayer p, UUID visit, boolean open, int sequence) {
+        Active a = current(p);
+        if (a == null || !a.visit().equals(visit) || !Set.of("purchase","sell").contains(a.type())) return;
+        if (sequence <= sequences.getOrDefault(p.getUUID(),0)) return;
+        sequences.put(p.getUUID(), sequence);
+        if (open) shops.put(p.getUUID(),visit);
+        else shops.remove(p.getUUID(),visit);
+    }
+
+    private static int[] order(ShopServerEvent e, Active a) {
+        var goals = a.def.goal().trades();
+        int[] count = new int[goals.size()];
+        for (var entry : e.getGainSummary().getPurchaseEntries()) {
+            boolean found = false;
+            for (int i=0;i<goals.size();i++) {
+                var goal = goals.get(i);
+                if (!goal.category().equals(entry.getCategoryId()) || !goal.merchant().equals(entry.getMerchantId())) continue;
+                if (entry.getBuyCount() <= 0 || entry.getBuyCount() > Integer.MAX_VALUE-count[i]) return null;
+                count[i] += entry.getBuyCount();
+                found = true;
+            }
+            if (!found && a.def.mode().equals("strict")) return null;
+        }
+        return count;
+    }
+
+    @SubscribeEvent
+    public void before(ShopServerEvent.BuyPre e) {
+        var a = current(e.getPlayer());
+        if (a == null || e.getShopInfo() != ViScriptShopServerUtil.getShopInfo("beloong") || !"purchase".equals(a.type()) || !a.def.mode().equals("strict")) return;
+        var f = a.receipts();
+        if (bought(f)) return;
+        int[] counts = order(e,a);
+        if (counts != null) {
+            for (int i=0;i<counts.length;i++) {
+                if (counts[i] > a.def.goal().trades().get(i).count()-f.getInt("qty"+i)) {
+                    counts = null;
+                    break;
+                }
+            }
+        }
+        if (counts == null) {
+            e.setCanceled(true);
+            e.getPlayer().displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.tutorial.order_limit"),false);
+        }
+    }
+
+    @SubscribeEvent
+    public void success(ShopServerEvent.BuySuccess e) {
+        var p = e.getPlayer();
+        var a = current(p);
+        if (a == null || e.getShopInfo() != ViScriptShopServerUtil.getShopInfo("beloong") || !Set.of("purchase","sell").contains(a.type())) return;
+        var f = a.receipts();
+        if (reached(p,a,f)) return;
+        int[] counts = order(e,a);
+        if (counts == null) return;
+        if ("sell".equals(a.type())) {
+            if (counts[0] == 1) {
+                f.putBoolean("sold",true);
+                permission(p,false);
+            }
+        } else {
+            boolean all = true;
+            for (int i=0;i<counts.length;i++) {
+                String key = "qty"+i;
+                int actual = f.getInt(key)+counts[i];
+                f.putInt(key,actual);
+                all &= actual >= a.def.goal().trades().get(i).count();
+            }
+            if (all) f.putBoolean("purchased",true);
+        }
+    }
+
+    @SubscribeEvent
+    public void eat(LivingEntityUseItemEvent.Finish e) {
+        if (!(e.getEntity() instanceof ServerPlayer p)) return;
+        if (recordItem(p,"consume",e.getItem(),"ate")) return;
+        var food = TutorialDefinition.get("beloong:prologue/food");
+        if (StoryProgress.saved(p) != null && StoryProgress.read(p,"once/food") && food != null
+                && food.goal().items().contains(item(e.getItem())))
+            facts(p).putBoolean("ate",true);
+    }
+
+    private static boolean recordItem(ServerPlayer p, String type, ItemStack stack, String key) {
+        var a = current(p);
+        if (a == null || !type.equals(a.type()) || !a.def.goal().items().contains(item(stack))) return false;
+        if (a.stage == null) {
+            a.receipts().putBoolean(key,true);
+            return true;
+        }
+        return false;
+    }
+
+    private static String item(ItemStack stack) { return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(); }
+
+    @SubscribeEvent
+    public void craft(PlayerEvent.ItemCraftedEvent e) {
+        if (!(e.getEntity() instanceof ServerPlayer p) || recordItem(p,"craft",e.getCrafting(),"crafted") || !e.getCrafting().is(Items.SHIELD)) return;
+        if (StoryProgress.saved(p) != null && bought(facts(p))) facts(p).putBoolean("crafted",true);
+    }
+
+    public static void rejected(ServerPlayer p,ItemStack item) {
+        if (recordItem(p,"rejection",item,"rejected") || !item.is(Items.SHIELD) || StoryProgress.saved(p) == null) return;
+        if (facts(p).getBoolean("crafted"))
+            facts(p).putBoolean("rejected",true);
+    }
+
+    static String describe(ServerPlayer p, CompoundTag state, String lesson) {
+        var f = facts(p);
+        return " | lesson=" + lesson + " passed=" + state.getBoolean("lessonDone")
+                + " ticks=" + state.getInt("elapsed") + " activation=" + state.getBoolean("event")
+                + " purchases=" + f.getInt("qty0") + "/" + f.getInt("qty1")
+                + " ate=" + f.getBoolean("ate") + " crafted=" + f.getBoolean("crafted")
+                + " rejected=" + f.getBoolean("rejected") + " sold=" + f.getBoolean("sold");
+    }
+
+    static void cleanup(ServerPlayer p) {
+        TutorialRuntime.disconnect(p);
+        storyOwners.remove(p.getUUID());
+        permission(p,false);
+        shown.remove(p.getUUID());
+        sequences.remove(p.getUUID());
+        shops.remove(p.getUUID());
+    }
+    @SubscribeEvent public void exit(PlayerEvent.PlayerLoggedOutEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p) cleanup(p);
+    }
+    @SubscribeEvent public void enter(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer p && ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) {
+            permitted.add(p.getUUID());
+            permission(p,false);
+        }
+    }
+}

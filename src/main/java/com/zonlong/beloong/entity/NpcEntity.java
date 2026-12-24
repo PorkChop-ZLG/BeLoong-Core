@@ -36,6 +36,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.FlyingMoveControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
@@ -226,6 +227,15 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     protected String flyAnimationName() {
         return "fly";
     }
+
+    /** 未指定滑翔姿态的模型始终使用自身飞行动画。 */
+    @Nullable
+    protected GlideCycle glideCycle() {
+        return null;
+    }
+
+    protected record GlideCycle(String glide, String flap, int glideTicks, int flapTicks) {}
+    private int glideStartTick = -1;
 
     /**
      * 攻击动画名。默认 {@code "attack"}。
@@ -611,6 +621,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 空中没有"贴地"这个约束，窄了会让 NPC 在目标点附近来回蹭。
      */
     private static final double FLY_ARRIVE_DISTANCE = 1.5D;
+    private static final ResourceLocation ROUTE_FLIGHT_SPEED =
+            ResourceLocation.fromNamespaceAndPath("beloong", "npc_route_flight");
     private static final double FLY_HORIZONTAL_ACCELERATION_FACTOR = 4.2D;
 
     /**
@@ -1339,6 +1351,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * 与这里换对象是两件事、缺一不可 —— 详见该方法的 javadoc。
      */
     private void disableFlight() {
+        this.setRouteFlightMultiplier(1.0D);
         // 只清"输入字段 + 寻路"，**保留 moveTarget**：状态切换承诺的是"移动指令保留、按新模式重新执行"
         // （见 NpcState 的类注释）。若连目标一起清掉，飞行中下的 move 会在落地后凭空消失。
         this.stopOwnMotion();            // 清 xxa / yya / speed（含 zza），但不碰 moveTarget
@@ -1409,8 +1422,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         NpcRoute route = NpcRouteLoader.INSTANCE.get(this.routeName);
         if (route != null && route != resolvedRoute) {
             resolvedRoute = route;
+            String mode = "inherit".equals(route.movement()) ? "" : ":" + route.movement();
             UUID shape = UUID.nameUUIDFromBytes((route.dimension() + ":" + route.arrivalRadius()
-                    + ":" + route.waypoints()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    + ":" + route.waypoints() + mode).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (!shape.equals(routeShape) || routeIndex != route.size()) reachedRouteEnd = false;
             if (!reachedRouteEnd) routeIndex = Math.min(routeIndex, route.size() - 1);
             routeShape = shape;
@@ -1421,6 +1435,11 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     @Nullable
     public UUID routeVisit() {
         return routeVisit;
+    }
+
+    /** 提前完成沿途目标时保留当前路点，只有原归属仍匹配才移交。 */
+    public void transferRoute(UUID previous, UUID next) {
+        if (previous.equals(routeVisit) && !routeFinished()) routeVisit = next;
     }
 
     /** 读取前同步新的路线形状，缩短路线最多移到终点前，必须实际抵达。 */
@@ -1460,6 +1479,10 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             return;
         }
         this.stopRouteMove(this.moveRevision);
+        this.setRouteFlightMultiplier(1.0D);
+        if (this.resolvedRoute != null && this.resolvedRoute.airborne() && this.isFlying()) {
+            this.setState(NpcState.IDLE);
+        }
         ++this.routeRevision;
         this.routeName = id;
         this.routeVisit = visit;
@@ -1524,6 +1547,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
     /** 路线被抢占或挂起时，不能顺带清掉之后收到的单点移动。 */
     public void stopRouteMove(long revision) {
         if (revision == this.moveRevision && this.routeMove && this.moveResult == MoveResult.ACTIVE) {
+            if (this.isFlying() && !this.isPassenger()) this.setDeltaMovement(Vec3.ZERO);
             this.stopMoving();
         }
     }
@@ -1541,6 +1565,19 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
 
     public long routeRevision() {
         return this.routeRevision;
+    }
+
+    /** 只改本路线自己的临时属性。分身重载后由 Goal 按已保存的路点重新赋值。 */
+    public void setRouteFlightMultiplier(double multiplier) {
+        var speed = this.getAttribute(Attributes.FLYING_SPEED);
+        if (speed == null || this.level().isClientSide()) return;
+        var current = speed.getModifier(ROUTE_FLIGHT_SPEED);
+        if (multiplier == 1.0D) {
+            if (current != null) speed.removeModifier(ROUTE_FLIGHT_SPEED);
+        } else if (current == null || current.amount() != multiplier - 1.0D) {
+            speed.addOrUpdateTransientModifier(new AttributeModifier(ROUTE_FLIGHT_SPEED, multiplier - 1.0D,
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        }
     }
 
     /**
@@ -1949,6 +1986,13 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (this.moveTarget == null) {
             return;
         }
+        if (this.routeMove && this.isFlying()) {
+            NpcRoute route = this.route();
+            if (route != null && route.airborne()) {
+                this.tickFlightLeg(route);
+                return;
+            }
+        }
         if (this.navigation instanceof NpcGroundPathNavigation ground && !ground.canPlanMovement()) {
             return;
         }
@@ -2019,6 +2063,35 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         if (!this.issueNavigationTo(this.moveTarget, flying)) {
             this.navigation.stop();
         }
+    }
+
+    /**
+     * 已规划净空的航线直接控制下一步速度。FlyingMoveControl 在水平飞行中也会持续
+     * 给出向下输入，无法稳定通过灯笼下方的窄口。仍由原版 travel / move 做碰撞和触地。
+     * 单点飞行指令与旧式路线保持原有寻路。
+     */
+    private void tickFlightLeg(NpcRoute route) {
+        Vec3 delta = this.moveTarget.subtract(this.position());
+        if (delta.lengthSqr() < this.moveBestDistSqr - 1.0E-5D) {
+            this.moveBestDistSqr = delta.lengthSqr();
+            this.moveNoProgressCount = 0;
+            this.routeStalled = false;
+        } else if (++this.moveNoProgressCount >= ROUTE_STALL_REPATH_INTERVAL) {
+            this.routeStalled = true;
+        }
+        if (delta.horizontalDistanceSqr() > 0.01D) {
+            float yaw = (float) Math.toDegrees(Mth.atan2(-delta.x, delta.z));
+            this.setYRot(Mth.approachDegrees(this.getYRot(), yaw, FLY_MAX_TURN));
+        }
+        // 最后一小段持续向下探地。只有 Goal 在实际触地且位置吻合时才签发回执。
+        if (this.routeIndex == route.size() - 1 && delta.horizontalDistanceSqr() <= 0.04D
+                && Math.abs(delta.y) <= 0.5D) {
+            delta = new Vec3(delta.x, -0.1D, delta.z);
+        }
+        double speed = this.getAttributeValue(Attributes.FLYING_SPEED);
+        Vec3 step = delta.lengthSqr() <= speed * speed ? delta : delta.normalize().scale(speed);
+        this.setDeltaMovement(this.isChunkLoadedAt(this.getX() + step.x, this.getZ() + step.z)
+                ? step : Vec3.ZERO);
     }
 
     /**
@@ -2134,6 +2207,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         final RawAnimation idle = RawAnimation.begin().thenLoop(this.idleAnimationName());
         final RawAnimation walk = RawAnimation.begin().thenLoop(this.walkAnimationName());
         final RawAnimation run = RawAnimation.begin().thenLoop(this.runAnimationName());
+        final GlideCycle cycle = this.glideCycle();
+        final RawAnimation glide = cycle == null ? null : RawAnimation.begin().thenLoop(cycle.glide());
+        final RawAnimation flap = cycle == null ? null : RawAnimation.begin().thenLoop(cycle.flap());
         // 非待机状态各建一条。用 EnumMap 而不是"每个状态一个字段"：
         // 将来加状态时**这里一行都不用改**（见 NpcState 的类注释）。
         final EnumMap<NpcState, RawAnimation> posedAnimations = new EnumMap<>(NpcState.class);
@@ -2147,11 +2223,23 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
             NpcEntity npc = state.getAnimatable();
             RawAnimation emote = npc.activeEmoteAnimation(state.getController());
             if (emote != null) {
+                npc.glideStartTick = -1;
                 return state.setAndContinue(emote);
             }
 
             // 同一帧直接选回基础姿态，表情到期、停止或缺失时都不留空档。
             state.getController().transitionLength(npc.animationTransitionTicks());
+            if (cycle != null && npc.isFlying() && npc.level().isClientSide()
+                    && npc.getAttributeValue(Attributes.FLYING_SPEED) > npc.getAttributeBaseValue(Attributes.FLYING_SPEED)) {
+                if (npc.glideStartTick < 0) npc.glideStartTick = npc.tickCount;
+                int phase = (npc.tickCount - npc.glideStartTick) % (cycle.glideTicks() + cycle.flapTicks());
+                boolean beating = phase >= cycle.glideTicks();
+                if (EmoteAnimationLookup.find(npc, beating ? cycle.flap() : cycle.glide()) != null) {
+                    return state.setAndContinue(beating ? flap : glide);
+                }
+            } else {
+                npc.glideStartTick = -1;
+            }
             RawAnimation posed = posedAnimations.get(npc.state());
             if (posed != null) {
                 return state.setAndContinue(posed);

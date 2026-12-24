@@ -3,6 +3,7 @@ package com.zonlong.beloong;
 import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.npcstory.NpcScripts;
 import com.zonlong.beloong.npcstory.ScriptTalk;
+import com.zonlong.beloong.tutorial.TutorialPayload;
 import com.zonlong.beloong.npcstory.WaystoneObjective;
 import com.zonlong.beloong.npcstory.InteractionPayload;
 import com.zonlong.beloong.npcstory.StoryTime;
@@ -163,6 +164,7 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new LoongPalaceSpellBanHandler());    // 龙宫：禁铁魔法常规施法（放行 /cast 龙技能）
         NeoForge.EVENT_BUS.register(new LastDialogueNpc());             // 玩家退出时清掉"最近对话过的 NPC"映射
         NeoForge.EVENT_BUS.register(new ScriptTalk());
+        NeoForge.EVENT_BUS.register(new com.zonlong.beloong.npcstory.StoryTutorial());
         NeoForge.EVENT_BUS.register(new WaystoneObjective());
         NeoForge.EVENT_BUS.register(new NpcDialogueHandler());            // NPC 对话：服务端受理右键
         NeoForge.EVENT_BUS.register(new HellGateKeyWatcher());             // 地狱之门钥匙 tag 的加载期体检
@@ -210,7 +212,9 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("6");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("7");
+        dialogueRegistrar.playToClient(TutorialPayload.TYPE, TutorialPayload.CODEC, TutorialPayload::receive);
+        dialogueRegistrar.playToServer(TutorialPayload.Window.TYPE, TutorialPayload.Window.CODEC, TutorialPayload.Window::receive);
         dialogueRegistrar.playToClient(StoryTimePayload.TYPE, StoryTimePayload.CODEC, StoryTimePayload::receive);
         dialogueRegistrar.playToClient(InteractionPayload.TYPE, InteractionPayload.CODEC, InteractionPayload::receive);
         dialogueRegistrar.playToClient(InteractionPayload.Scene.TYPE, InteractionPayload.Scene.CODEC, InteractionPayload.Scene::receive);
@@ -237,12 +241,10 @@ public class BeLoongCore {
                 NpcEmoteDurationPayload.TYPE,
                 NpcEmoteDurationPayload.STREAM_CODEC,
                 NpcEmoteDurationPayload::handleServer);
-        // 客户端"我已真正进入游戏"（F1，2026-10-14）：序章的延迟改从收到它起算 ——
-        // 否则远程玩家的那几秒全耗在"加载地形"界面上，CG 会在他看见画面前就开播。
-        registrar.playToServer(
-                NpcClientReadyPayload.TYPE,
-                NpcClientReadyPayload.STREAM_CODEC,
-                NpcClientReadyPayload::handleServer);
+        dialogueRegistrar.playToClient(NpcClientReadyPayload.TYPE, NpcClientReadyPayload.STREAM_CODEC,
+                NpcClientReadyPayload::handleClient);
+        dialogueRegistrar.playToServer(NpcClientReadyPayload.Click.TYPE, NpcClientReadyPayload.Click.CODEC,
+                NpcClientReadyPayload.Click::receive);
         registrar.versioned("2").playToClient(NpcOpeningPreparePayload.TYPE, NpcOpeningPreparePayload.STREAM_CODEC,
                 NpcOpeningPreparePayload::handleClient);
         registrar.playToServer(NpcOpeningSignalPayload.TYPE, NpcOpeningSignalPayload.STREAM_CODEC,

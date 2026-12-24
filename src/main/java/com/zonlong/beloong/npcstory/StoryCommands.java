@@ -62,7 +62,9 @@ public final class StoryCommands {
                 + (npc == null ? "" : " | " + npc.blockPosition().toShortString()
                 + (npc.routeName() == null ? "" : " | " + npc.routeName() + " #" + npc.routeIndex()
                 + (npc.routeFinished() ? " arrived" : "")));
-        source.sendSuccess(() -> Component.literal(message),false);
+        var lesson = line.at(stage) == null ? null : line.at(stage).tutorial;
+        String progress = lesson == null ? "" : StoryTutorial.describe(p,state,lesson);
+        source.sendSuccess(() -> Component.literal(message+progress),false);
         return 1;
     }
 

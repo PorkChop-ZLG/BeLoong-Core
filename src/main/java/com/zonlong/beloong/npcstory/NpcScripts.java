@@ -42,14 +42,16 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         this.advancements = advancements;
     }
 
+    private Map<ResourceLocation, com.zonlong.beloong.tutorial.TutorialDefinition> lessons = Map.of();
+
     record Batch(Map<ResourceLocation, JsonElement> scripts, Map<ResourceLocation, JsonElement> routes,
-                 List<String> errors) {}
+                 Map<ResourceLocation,JsonElement> lessons, List<String> errors) {}
 
     @Override
     protected Batch prepare(ResourceManager resources, ProfilerFiller profiler) {
         List<String> errors = new ArrayList<>();
         return new Batch(scan(resources, "beloong/npc_script", errors),
-                scan(resources, "beloong/npc_route", errors), errors);
+                scan(resources, "beloong/npc_route", errors), scan(resources, "beloong/tutorial",errors), errors);
     }
 
     // 原版 scanDirectory 遇到语法错误会跳过文件，不能据此判断整批是否完整。
@@ -86,7 +88,9 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }
 
     static final class Stage {
-        String id, result, history, event, route, mirror;
+        String id, result, history, event, route, mirror, tutorial, cutscene, cutscene_actor;
+        boolean hold;
+        int delay;
         StoryTimeData.Environment environment;
         List<StoryTimeData.CgCue> cg_time_cues = List.of();
         boolean arrival;
@@ -99,6 +103,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Hint {
         String chatbox;
+        List<Action> enter = List.of();
         List<StoryTimeData.PageCue> time_cues = List.of();
         int delay, waypoint;
         double radius;
@@ -123,6 +128,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Choice {
         String text, next, result, story, stage, read, chatbox, icon = "talk";
+        boolean direct, automatic;
         Map<String,String> branches = Map.of();
         Condition when;
         List<Action> actions = List.of();
@@ -204,7 +210,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             if (a.actor != null) type(a.actor);
             switch (a.type) {
                 case "teleport" -> require(a.position != null && a.position.length == 3, "Expected xyz");
-                case "stop_route", "stop_emote", "look", "retry" -> {}
+                case "rations", "coins", "stop_route", "stop_emote", "look", "retry" -> {}
                 case "route" -> route(a.value);
                 case "effect" -> require(BuiltInRegistries.MOB_EFFECT.containsKey(id(a.value)) &&
                         a.duration > 0 && a.amplifier >= 0, "Invalid effect");
@@ -235,7 +241,14 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         for (Stage s : line.stages) {
             require(s.id.matches("[a-z0-9_.-]+") && !s.id.equals("done") && seen.add(s.id), "Invalid stage " + s.id);
             require(s.result != null || s.event != null || s.area != null || s.history != null ||
-                    s.dragon != null || s.arrival, "Missing objective " + s.id);
+                    s.dragon != null || s.arrival || s.hold || s.cutscene != null || s.tutorial != null
+                    || s.hints.stream().anyMatch(h -> h.required), "Missing objective " + s.id);
+            require(s.delay >= 0 && (!s.hold || s == line.stages.getLast()), "Invalid delay/hold " + s.id);
+            if (s.cutscene != null) {
+                require(CgRegistry.byName(s.cutscene).isPresent(), "Unknown cutscene " + s.cutscene);
+                type(s.cutscene_actor);
+            }
+            if (s.tutorial != null) require(lessons.containsKey(id(s.tutorial)), "Unknown tutorial " + s.tutorial);
             if (s.area != null) {
                 require(line.dimension != null && s.area.length == 6, "Area needs dimension and six coordinates");
                 for (int i = 0; i < 3; i++) require(s.area[i] <= s.area[i+3], "Inverted bounds");
@@ -259,6 +272,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                 require(!h.endings.isEmpty() && h.endings.stream().allMatch(e -> e.matches("[a-z0-9_.-]+")),
                         "Invalid scene endings");
                 id(h.chatbox);
+                actions(h.enter);
             }
             actions(s.enter);
             actions(s.finish);
@@ -302,6 +316,13 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             require(!node.pages.isEmpty() && node.pages.size() <= 64 && node.choices.size() <= 128,
                     "Invalid pages or choices");
             actions(node.enter);
+            Set<String> direct = new HashSet<>();
+            for (Choice c : node.choices) {
+                if (c.direct) require(node == role.nodes.get(role.root) && c.story != null &&
+                        direct.add(c.story + "/" + c.stage) && (c.next != null || !c.actions.isEmpty()), "Invalid direct entry");
+                if (c.automatic) require(node.choices.size() == 1 && (c.result != null || c.next != null) && !c.direct,
+                        "Automatic completion needs a unique result");
+            }
             for (Choice c : node.choices) {
                 require(c.text != null && (c.next == null || c.next.equals("$back") ||
                         role.nodes.containsKey(c.next)), "Unknown target " + c.next);
@@ -336,6 +357,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         try {
             require(batch.errors.isEmpty(), String.join(", ", batch.errors));
             candidate.clear();
+            lessons = com.zonlong.beloong.tutorial.TutorialDefinition.parse(batch.lessons);
             for (var entry : batch.routes.entrySet()) {
                 var route = NpcRoute.CODEC.parse(JsonOps.INSTANCE, entry.getValue()).getOrThrow(
                         error -> new IllegalArgumentException(entry.getKey() + ": " + error));
@@ -371,6 +393,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             BeLoongCore.LOGGER.error("[BeLoong] NPC scripts: rejected reload, keeping previous definitions", e);
             return;
         }
+        com.zonlong.beloong.tutorial.TutorialDefinition.publish(lessons);
         current = new Snapshot(Map.copyOf(candidate), Collections.unmodifiableMap(stories),
                 Map.copyOf(index), all.stream().mapToDouble(r -> r.range).max().orElse(0));
         BeLoongCore.LOGGER.info("[BeLoong] NPC scripts: loaded {} stories, {} roles and {} routes",

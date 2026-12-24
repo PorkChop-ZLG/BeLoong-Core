@@ -19,7 +19,7 @@ public record InteractionPayload(List<Target> targets) implements CustomPacketPa
                 ByteBufCodecs.STRING_UTF8, Target::name, ByteBufCodecs.STRING_UTF8, Target::icon,
                 ByteBufCodecs.VAR_INT, Target::flags, ByteBufCodecs.FLOAT, Target::range, Target::new);
     }
-    public static final int KEY = 1, RIGHT = 2, PROMPT = 4, EMPTY = 8;
+    public static final int KEY = 1, RIGHT = 2, PROMPT = 4, EMPTY = 8, COUNTER = 16;
     public static final Type<InteractionPayload> TYPE = new Type<>(ResourceLocation.parse("beloong:npc_targets"));
     public static final StreamCodec<ByteBuf, InteractionPayload> CODEC = Target.CODEC
             .apply(ByteBufCodecs.list()).map(InteractionPayload::new, InteractionPayload::targets);

@@ -162,7 +162,8 @@ public class NpcDialogueScreen extends Screen {
         // 显式写出 <Component>：translatable 返回 MutableComponent，与 getDisplayName /
         // translatable 的 Component 不同，不写见证会让 map/orElseGet 推断失败。
         Component name = payload.nameKey()
-                .<Component>map(Component::translatable)
+                .<Component>map(key -> "$player".equals(key) && minecraft.player != null
+                        ? minecraft.player.getDisplayName() : Component.translatable(key))
                 .orElseGet(() -> speaker != null
                         ? speaker.getDisplayName()
                         : Component.translatable(payload.fallbackNameKey()));
@@ -202,7 +203,19 @@ public class NpcDialogueScreen extends Screen {
         state = State.TYPING;
     }
 
+    /** 仅供当前客户端的角色表情读取，换页、提交或退出即失效。 */
+    public static int lineTicks(int actorId, String textKey) {
+        if (!(Minecraft.getInstance().screen instanceof NpcDialogueScreen screen)
+                || screen.entityId != actorId || screen.replySubmitted || screen.pageIndex >= screen.pages.size()
+                || !textKey.equals(screen.pages.get(screen.pageIndex).text())) return 0;
+        return screen.tickCount;
+    }
+
     private void nextPage() {
+        if (nextLine >= wrapped.size() && pageIndex + 1 == pages.size() && isNaturalEnd()) {
+            onReply(replies.getFirst());
+            return;
+        }
         if (nextLine < wrapped.size()) {
             firstLine = nextLine;
             layoutBody();
@@ -294,9 +307,13 @@ public class NpcDialogueScreen extends Screen {
      * 最后一页不要求玩家多点一下 —— 实机反馈：文字播完还要再点一次才出选项是多余的。
      * 因此底部的继续箭头只会出现在中间页。
      */
+    private boolean isNaturalEnd() {
+        return openId < 0 && replies.size() == 1 && "advance".equals(replies.getFirst().icon());
+    }
+
     private void advanceOrFinish() {
         waitTicks = 0;
-        if (nextLine < wrapped.size() || pageIndex + 1 < pages.size()) {
+        if (isNaturalEnd() || nextLine < wrapped.size() || pageIndex + 1 < pages.size()) {
             this.state = State.WAIT_CLICK;
         } else {
             showOptions();
@@ -384,7 +401,7 @@ public class NpcDialogueScreen extends Screen {
         replySubmitted = true;
         pending = reply.continues();
         waitTicks = 0;
-        history.add("› " + Component.translatable(reply.text()).getString());
+        if (!"advance".equals(reply.icon())) history.add("› " + Component.translatable(reply.text()).getString());
         if (!pending) minecraft.setScreen(null);
         PacketDistributor.sendToServer(new NpcDialogueReplyPayload(entityId,openId,Optional.of(reply.dataIndex())));
     }

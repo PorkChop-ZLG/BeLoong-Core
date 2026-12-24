@@ -186,6 +186,7 @@ final class StoryProgress {
             }
         }
         state.putBoolean("ready",true);
+        state.putLong("started",p.level().getGameTime());
     }
 
     static boolean arm(ServerPlayer p, Stage s) {
@@ -258,6 +259,13 @@ final class StoryProgress {
             finish(p,name,line,s,state,npc);
             return;
         }
+        if (s.hold) return;
+        if (s.delay > 0 && p.level().getGameTime()-state.getLong("started") < s.delay) return;
+        if (s.cutscene != null && !state.getBoolean("cgDone")) {
+            if (!StoryCutscene.done(p,s,state)) return;
+            state.putBoolean("cgDone",true);
+        }
+        if (s.waystone != null && !state.getBoolean("event")) WaystoneObjective.precheck(p,s,state);
         if (s.route != null) {
             UUID visit = state.getUUID("visit");
             if (!state.hasUUID("guide") || !npc.getUUID().equals(state.getUUID("guide"))
@@ -304,6 +312,10 @@ final class StoryProgress {
         int i = line.stages.indexOf(s) + 1;
         String next = i == line.stages.size() ? DONE : line.stages.get(i).id;
         move(p,name,line,next,false);
+        if (s.route != null && s.waystone != null && npc != null
+                && line.at(next) != null && line.at(next).route == null) {
+            npc.transferRoute(state.getUUID("visit"),book(p,name).getUUID("visit"));
+        }
         if (line.prologue && DONE.equals(next)) PendingStoryRevoke.setCompleted(p,type(line.actor),true);
         if (s.mirror != null) {
             var holder = p.server.getAdvancements().get(id(s.mirror));
@@ -312,6 +324,10 @@ final class StoryProgress {
     }
 
     private static boolean complete(ServerPlayer p, Stage s, CompoundTag state) {
+        if (s.hold || s.cutscene != null && !state.getBoolean("cgDone")) return false;
+        if (s.tutorial != null && !state.getBoolean("lessonDone")) return false;
+        for (int i=0; i<s.hints.size(); i++)
+            if (s.hints.get(i).required && !state.getBoolean("hint"+i)) return false;
         if (s.result != null && !state.getBoolean("answered")) return false;
         if (s.event != null && !state.getBoolean("event")) return false;
         if (s.arrival && !state.getBoolean("arrived")) return false;
@@ -331,6 +347,7 @@ final class StoryProgress {
         var state = book(p,name);
         var stage = line == null ? null : line.at(state.getString("stage"));
         if (stage == null) return false;
+        if (stage.tutorial != null && stage.result != null && !state.getBoolean("lessonDone")) return true;
         for (int i=0; i<stage.hints.size(); i++)
             if (stage.hints.get(i).required && !state.getBoolean("hint"+i)) return true;
         return false;
@@ -338,6 +355,8 @@ final class StoryProgress {
 
     private static void hints(ServerPlayer p, String name, Stage stage, CompoundTag state) {
         if (stage.hints.isEmpty() || ScriptTalk.busy(p) || p.containerMenu != p.inventoryMenu) return;
+        var lesson = com.zonlong.beloong.tutorial.TutorialDefinition.get(stage.tutorial);
+        if (lesson != null && state.getInt("elapsed") < lesson.timeout()) return;
         for (int i = 0; i < stage.hints.size(); i++) {
             Hint h = stage.hints.get(i);
             String key = "hint" + i;
@@ -345,18 +364,21 @@ final class StoryProgress {
             // 按顺序解锁，前一段读完才允许为下一段计时。
             if (h.arrival && !state.getBoolean("arrived") || state.getInt("waypoint") < h.waypoint) return;
             int[] pos = stage.waystone;
-            if (h.radius > 0 && p.distanceToSqr(pos[0]+.5,pos[1]+.5,pos[2]+.5) > h.radius*h.radius) return;
+            if (h.radius > 0 && p.distanceToSqr(pos[0]+.5,pos[1]+.5,pos[2]+.5) > h.radius*h.radius) continue;
             String timer = key + "At";
             long now = p.level().getGameTime();
             if (!state.contains(timer)) state.putLong(timer,now);
             if (now-state.getLong(timer) < h.delay) return;
             UUID visit = state.getUUID("visit");
             var line = lines().get(name);
+            if (!h.enter.isEmpty() && !runStage(p,actor(p,line.actor),state,key,h.enter)) return;
             ScenePlayback.start(p,name,h.chatbox,
                     () -> lines().get(name) == line && active(p,name,stage.id) && book(p,name) == state
                             && visit.equals(state.getUUID("visit")) && !complete(p,stage,state)
                             && (!h.arrival || state.getBoolean("arrived")) && state.getInt("waypoint") >= h.waypoint,
                     Set.copyOf(h.endings), result -> {
+                        if (h.radius > 0) for (int j=0;j<stage.hints.indexOf(h);j++)
+                            if (!stage.hints.get(j).required) state.putBoolean("hint"+j,true);
                         state.putBoolean(key,true);
                         state.putString(key+"Result",result);
                     },

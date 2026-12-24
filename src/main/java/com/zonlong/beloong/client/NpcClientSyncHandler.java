@@ -5,7 +5,6 @@ import com.finderfeed.fdlib.systems.cutscenes.CutsceneData;
 import com.finderfeed.fdlib.systems.cutscenes.CutsceneExecutor;
 import com.zonlong.beloong.cg.CgFinishedPayload;
 import com.zonlong.beloong.entity.NpcEntity;
-import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
 import com.zonlong.beloong.npcstory.NpcOpeningPreparePayload;
 import com.zonlong.beloong.npcstory.NpcOpeningSignalPayload;
 import net.minecraft.client.Minecraft;
@@ -19,15 +18,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
 
-/** 上报初次就绪、确认序章分身已加载并跟踪 FDLib 的演出。 */
+/** 确认序章分身已加载并跟踪 FDLib 的演出。 */
 public final class NpcClientSyncHandler {
-    private static final int READY_STREAK_TICKS = 20;
     private static final int OPENING_TIMEOUT_TICKS = 240;
     private static final int CG_START_TIMEOUT_TICKS = 200;
 
-    private static int readyStreak;
-    private static boolean readyReported;
-    private static ClientLevel lastReportedLevel;
     private static long clientTick;
     private static Opening opening;
     private static CgNotice waitingCg;
@@ -49,6 +44,7 @@ public final class NpcClientSyncHandler {
     }
 
     public static void onOpeningRelease(UUID openingId) {
+        OpeningNarration.release(openingId);
         if (opening != null && opening.payload.openingId().equals(openingId)) {
             opening = null;
         }
@@ -61,14 +57,14 @@ public final class NpcClientSyncHandler {
         }
     }
 
-    public static void onCgStarted(UUID sessionId, String cgName, int durationTicks) {
+    public static void onCgStarted(UUID sessionId, String cgName, int durationTicks, boolean storyTransition) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null || durationTicks <= 0) {
             return;
         }
         waitingCg = new CgNotice(sessionId, minecraft.level, minecraft.player, durationTicks,
                 CutsceneCameraHandler.getCutsceneExecutor(),
-                clientTick + CG_START_TIMEOUT_TICKS);
+                clientTick + CG_START_TIMEOUT_TICKS, storyTransition);
     }
 
     @SubscribeEvent
@@ -78,13 +74,8 @@ public final class NpcClientSyncHandler {
             this.clearConnection();
             return;
         }
-        if (minecraft.level != lastReportedLevel) {
-            lastReportedLevel = minecraft.level;
-            readyStreak = 0;
-            readyReported = false;
-        }
         ++clientTick;
-        this.reportClientReady(minecraft);
+        OpeningNarration.tickClient(minecraft);
 
         if (opening != null && (!isCurrentPlayer(minecraft, opening.level, opening.player)
                 || clientTick >= opening.expiresAt)) {
@@ -102,20 +93,6 @@ public final class NpcClientSyncHandler {
         this.clearConnection();
     }
 
-    private void reportClientReady(Minecraft minecraft) {
-        if (readyReported) {
-            return;
-        }
-        if (!isReadyForPrologue(minecraft)) {
-            readyStreak = 0;
-            return;
-        }
-        if (++readyStreak >= READY_STREAK_TICKS) {
-            readyReported = true;
-            PacketDistributor.sendToServer(NpcClientReadyPayload.INSTANCE);
-        }
-    }
-
     private static void updateCg(Minecraft minecraft) {
         if (waitingCg == null && playingCg == null) {
             return;
@@ -130,8 +107,10 @@ public final class NpcClientSyncHandler {
             if (CutsceneCameraHandler.isCutsceneActive()
                     && executor != null
                     && isChainedCutscene(playingCg.executor().getData(), executor.getData())) {
-                playingCg = new PlayingCg(playingCg.id(), playingCg.level(), playingCg.player(), executor);
+                playingCg = new PlayingCg(playingCg.id(), playingCg.level(), playingCg.player(), executor, playingCg.storyTransition());
             } else {
+                if (playingCg.storyTransition() && !CutsceneCameraHandler.isCutsceneActive())
+                    ScenePlayer.holdForScene(minecraft);
                 PacketDistributor.sendToServer(new CgFinishedPayload(playingCg.id()));
                 playingCg = null;
             }
@@ -151,17 +130,20 @@ public final class NpcClientSyncHandler {
         }
 
         UUID sessionId = waitingCg.id();
-        playingCg = new PlayingCg(sessionId, waitingCg.level(), waitingCg.player(), executor);
+        playingCg = new PlayingCg(sessionId, waitingCg.level(), waitingCg.player(), executor, waitingCg.storyTransition());
         waitingCg = null;
         if (opening != null && opening.payload.openingId().equals(sessionId)) {
             // FDLib 已开始接管输入和镜头。服务器若中止，仍能按 sessionId 停止这段演出。
             opening = null;
+            OpeningNarration.release(sessionId);
             PacketDistributor.sendToServer(new NpcOpeningSignalPayload(sessionId, true));
         }
     }
 
     private void clearConnection() {
+        OpeningNarration.disconnect();
         StoryTimeClient.clear();
+        TutorialBridge.clear();
         if (opening != null) {
             onOpeningRelease(opening.payload.openingId());
         }
@@ -170,9 +152,6 @@ public final class NpcClientSyncHandler {
         }
         waitingCg = null;
         playingCg = null;
-        readyStreak = 0;
-        readyReported = false;
-        lastReportedLevel = null;
         clientTick = 0;
     }
 
@@ -198,15 +177,6 @@ public final class NpcClientSyncHandler {
 
     private static boolean isLoadingLevel(Minecraft minecraft) {
         return minecraft.getOverlay() != null || minecraft.screen instanceof ReceivingLevelScreen;
-    }
-
-    /** 首次/切维就绪判据：不在加载态、无任何界面、窗口聚焦且玩家存活。 */
-    private static boolean isReadyForPrologue(Minecraft minecraft) {
-        return !isLoadingLevel(minecraft)
-                && minecraft.screen == null
-                && minecraft.isWindowActive()
-                && minecraft.player != null
-                && minecraft.player.isAlive();
     }
 
     private static final class Opening {
@@ -236,7 +206,7 @@ public final class NpcClientSyncHandler {
     }
 
     private record CgNotice(UUID id, ClientLevel level, LocalPlayer player, int durationTicks,
-                            CutsceneExecutor previousExecutor, long expiresAt) {}
+                            CutsceneExecutor previousExecutor, long expiresAt, boolean storyTransition) {}
 
-    private record PlayingCg(UUID id, ClientLevel level, LocalPlayer player, CutsceneExecutor executor) {}
+    private record PlayingCg(UUID id, ClientLevel level, LocalPlayer player, CutsceneExecutor executor, boolean storyTransition) {}
 }

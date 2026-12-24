@@ -104,8 +104,14 @@ public final class ScenePlayback {
         String result = s.script.ending(s.page);
         if (result == null) {
             try {
-                s.page = s.script.advance(s.page,packet.choice());
-                s.sequence++;
+                var next = s.script.advance(s.page,packet.choice());
+                if (next == SceneScript.FINISH) {
+                    if (s.endings.contains("finish")) finish(p,s,"finish");
+                    else fail(p,s);
+                } else {
+                    s.page = next;
+                    s.sequence++;
+                }
             } catch (IllegalArgumentException ex) {
                 fail(p,s);
             }
@@ -115,8 +121,18 @@ public final class ScenePlayback {
             fail(p,s);
             return;
         }
-        cancel(p,null);
-        s.finish.accept(result);
+        finish(p,s,result);
+    }
+
+    private static void finish(ServerPlayer p, Session s, String result) {
+        if (!active.remove(p.getUUID(),s)) return;
+        try {
+            s.finish.accept(result);
+            // 同一幕下一段如果已就绪，直接替换令牌。不要先下发关闭包造成客户端解锁一帧。
+            if (!s.owner.isEmpty()) StoryProgress.tick(p);
+        } finally {
+            if (!playing(p)) PacketDistributor.sendToPlayer(p,new Scene("",s.token));
+        }
     }
 
     private static void fail(ServerPlayer p, Session s) {

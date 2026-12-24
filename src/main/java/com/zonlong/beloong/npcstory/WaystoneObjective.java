@@ -16,6 +16,15 @@ public final class WaystoneObjective {
     private record Use(String line, UUID visit, String event, BlockPos base, long tick) {}
     private final Map<ServerPlayer, Use> uses = new WeakHashMap<>();
 
+    static void precheck(ServerPlayer p, NpcScripts.Stage stage, net.minecraft.nbt.CompoundTag state) {
+        int[] xyz = stage.waystone;
+        var base = new BlockPos(xyz[0],xyz[1],xyz[2]);
+        if (!p.serverLevel().hasChunkAt(base)) return;
+        if (WaystonesAPI.getWaystoneAt(p.serverLevel(),base)
+                .filter(stone -> WaystonesAPI.isWaystoneActivated(p,stone)).isPresent())
+            state.putBoolean("event",true);
+    }
+
     @SubscribeEvent
     public void clicking(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;

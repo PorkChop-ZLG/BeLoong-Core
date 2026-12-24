@@ -7,6 +7,9 @@ import com.zonlong.beloong.compat.chatbox.SceneScript;
 import com.zonlong.beloong.npcstory.InteractionPayload.Scene;
 import com.zonlong.beloong.npcstory.InteractionPayload.SceneStep;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -18,6 +21,33 @@ final class ScenePlayer {
     private static boolean originalHud;
     private static int syncing;
 
+    // 保留过场的末尾黑场。断线、切换玩家、缺少后继场景等情况下必须自行释放。
+    private static final class Handoff extends Screen {
+        private final Object level, player;
+        private int remaining = 60;
+
+        Handoff(Minecraft mc) {
+            super(Component.empty());
+            level = mc.level;
+            player = mc.player;
+        }
+        @Override public boolean isPauseScreen() { return false; }
+        @Override public boolean shouldCloseOnEsc() { return false; }
+        @Override public void tick() {
+            if (--remaining <= 0 || minecraft.level != level || minecraft.player != player
+                    || minecraft.player == null || !minecraft.player.isAlive()) {
+                if (minecraft.screen == this) minecraft.setScreen(null);
+            }
+        }
+        @Override public void render(GuiGraphics g, int x, int y, float partial) {
+            g.fill(0,0,width,height,0xff000000);
+        }
+    }
+
+    static void holdForScene(Minecraft mc) {
+        if (mc.screen == null && mc.getOverlay() == null) mc.setScreen(new Handoff(mc));
+    }
+
     static boolean showsActor(String themeId) {
         return screen != null && screen.owns(Minecraft.getInstance().screen) && screen.showsActor(themeId);
     }
@@ -27,13 +57,18 @@ final class ScenePlayer {
             if (pending != null && pending.token() == msg.token()) clear();
             return;
         }
-        clear();
-        pending = msg;
         var mc = Minecraft.getInstance();
+        boolean chain = screen != null && screen.owns(mc.screen) && mc.player == viewer && mc.level == world;
+        if (chain) {
+            StoryTimeClient.endPage(pending.token());
+            screen.release();
+        } else clear();
+        pending = msg;
         world = mc.level;
         viewer = mc.player;
         syncing = 0;
         NpcInteraction.dialogueOpened();
+        if (chain) open(mc, true);
     }
 
     static void onPage(SceneScript.Page page) {
@@ -90,16 +125,20 @@ final class ScenePlayer {
             else maintainScene(mc);
             return;
         }
-        if (mc.screen != null || mc.getOverlay() != null || ChatBoxRender.isRenderChatBox()) return;
+        if (mc.screen != null && !(mc.screen instanceof Handoff) || mc.getOverlay() != null || ChatBoxRender.isRenderChatBox()) return;
+        open(mc, false);
+    }
+
+    private static void open(Minecraft mc, boolean chain) {
         try {
             var id = ResourceLocation.parse(pending.chatbox());
             var data = ChatBoxUtil.dialoguesMap.get(id);
             if (data == null || data.theme == null || !ChatBoxUtil.themeMap.containsKey(ResourceLocation.parse(data.theme))) {
-                if (++syncing <= 100) return;
+                if (!chain && ++syncing <= 100) return;
                 throw new IllegalStateException("Missing dialogue or theme " + id);
             }
-            originalHud = mc.options.hideGui;
-            screen = new StorySceneScreen(new SceneScript(id,data));
+            if (!chain) originalHud = mc.options.hideGui;
+            screen = new StorySceneScreen(new SceneScript(id,data),mc.screen instanceof Handoff);
             maintainScene(mc);
             mc.setScreen(screen);
             screen.start();

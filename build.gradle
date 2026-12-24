@@ -133,7 +133,17 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
+// Unit tests use the same mapped classes and transitive libraries as the main source set.
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
     // Dragon Survival - 龙之生存
     implementation "curse.maven:dragons-survival-420799:10073669"
     // GeckoLib

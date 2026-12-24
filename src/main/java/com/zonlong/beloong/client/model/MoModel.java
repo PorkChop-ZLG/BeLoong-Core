@@ -1,8 +1,10 @@
 package com.zonlong.beloong.client.model;
 
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.client.NpcDialogueScreen;
 import com.zonlong.beloong.entity.MoEntity;
 import net.minecraft.resources.ResourceLocation;
+import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.model.GeoModel;
 
 /**
@@ -10,7 +12,7 @@ import software.bernie.geckolib.model.GeoModel;
  * <p>
  * 资产由**本地模型暂存目录** {@code docs/models/} 迁移而来（该目录专门存放模型源文件、不入库）：
  * <ul>
- *   <li>{@code geo/mo.geo.json} —— 449 KB，<b>266 骨骼 / 858 立方体 / 1 根根骨骼
+ *   <li>{@code geo/mo.geo.json} —— <b>267 骨骼 / 868 立方体 / 1 根根骨骼
  *       （{@code Root_Molang}，{@code Root} 是它的子骨）</b>，无重名骨骼、无悬空 parent，
  *       {@code texture_width/height} 声明 512×512（与贴图实测一致）。
  *       来源是 {@code docs/models/末2/}（2026-09-27 换用，逐字节拷贝），
@@ -140,6 +142,17 @@ public class MoModel extends GeoModel<MoEntity> {
 
     // 注：GeckoLib 4.9 里这三个单参版本标了 @Deprecated，但**仍是抽象方法**，必须实现；
     // 双参重载（带 renderer）默认转调它们 —— 与地黄龙模型、BWG 的 PumpkinWardenModel 写法一致。
+
+    @Override
+    public void setCustomAnimations(MoEntity mo, long instanceId, AnimationState<MoEntity> state) {
+        super.setCustomAnimations(mo, instanceId, state);
+        // 原模 Head_Face_1 双颊斜线复用嘴部浅红像素。逐实体重置共享骨骼，不覆盖待机动作。
+        var blush = getAnimationProcessor().getBone("blush");
+        if (blush == null) return;
+        int ticks = NpcDialogueScreen.lineTicks(mo.getId(), "beloong.prologue.n12.line02");
+        blush.setHidden(ticks == 0);
+        blush.setScaleY(ticks == 0 ? 1f : 0.75f * Math.min(ticks / 6f, 1f));
+    }
 
     @Override
     public ResourceLocation getModelResource(MoEntity animatable) {

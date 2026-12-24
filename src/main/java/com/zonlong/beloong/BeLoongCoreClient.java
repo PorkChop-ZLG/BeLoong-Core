@@ -65,7 +65,7 @@ public class BeLoongCoreClient {
     public BeLoongCoreClient(IEventBus modEventBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         NeoForge.EVENT_BUS.register(new LoongPalaceSkyTickHandler());
-        // NPC 剧情的两条客户端申报（F1 就绪信号 / F2 过场结束）—— 见该类的类注释。
+        com.zonlong.beloong.client.tutorial.TutorialOverlay.install();
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
         com.zonlong.beloong.npcstory.StoryTimePayload.bind(com.zonlong.beloong.client.StoryTimeClient::receive);
         modEventBus.addListener(NpcInteraction::register);

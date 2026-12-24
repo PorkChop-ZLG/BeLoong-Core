@@ -27,6 +27,7 @@ final class StorySceneScreen extends ChatBoxScreen {
     private static final String ACTOR_PREFIX = "actor_";
     private final SceneScript script;
     private final ChatBoxTheme theme;
+    private final boolean fadeFromBlack;
     private final HistoricalDialogueScreen log = new HistoricalDialogueScreen() {
         @Override public boolean isPauseScreen() { return false; }
         @Override public void onClose() { Minecraft.getInstance().setScreen(StorySceneScreen.this); }
@@ -39,8 +40,10 @@ final class StorySceneScreen extends ChatBoxScreen {
     private int sequence;
     private long entered, leaving, actorEntered;
     private boolean finished;
+    private int finalChoice = SceneScript.NEXT;
 
-    StorySceneScreen(SceneScript script) {
+    StorySceneScreen(SceneScript script, boolean fadeFromBlack) {
+        this.fadeFromBlack = fadeFromBlack;
         this.script = script;
         theme = ChatBoxUtil.themeMap.get(ResourceLocation.parse(script.data().theme));
         isEsc = isPause = isHistoricalSkip = false;
@@ -132,12 +135,14 @@ final class StorySceneScreen extends ChatBoxScreen {
 
     private void advance(int choice) {
         if (transitioning()) return;
-        if (script.ending(page) != null) {
+        var next = script.ending(page) != null ? SceneScript.FINISH : script.advance(page,choice);
+        if (next == SceneScript.FINISH) {
+            finalChoice = choice;
             leaving = Util.getMillis();
             fastForward = autoPlay = false;
             return;
         }
-        page = script.advance(page,choice);
+        page = next;
         ScenePlayer.send(choice);
         sequence++;
         showPage();
@@ -153,7 +158,7 @@ final class StorySceneScreen extends ChatBoxScreen {
         if (leaving != 0) {
             if (!finished && Util.getMillis()-leaving >= FADE_MS) {
                 finished = true;
-                ScenePlayer.send(SceneScript.NEXT);
+                ScenePlayer.send(finalChoice);
             }
         } else if (!transitioning()) {
             scoped(() -> { super.tick(); return true; },false);
@@ -180,6 +185,8 @@ final class StorySceneScreen extends ChatBoxScreen {
             long now = Util.getMillis();
             float f = Math.clamp((leaving == 0 ? now-entered : FADE_MS-(now-leaving))/(float)FADE_MS,0f,1f);
             float alpha = 100*f*f*(3-2*f);
+            if (fadeFromBlack && leaving == 0 && alpha < 100)
+                graphics.fill(0,0,width,height,Math.round(255*(1-alpha/100)) << 24);
             if (alpha < .1f) return true;
             float dy = 1.5f*(1-alpha/100);
             dialogBox.setOpacity(alpha);

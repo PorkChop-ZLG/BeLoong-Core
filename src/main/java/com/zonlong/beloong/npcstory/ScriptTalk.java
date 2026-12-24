@@ -70,7 +70,21 @@ public final class ScriptTalk {
         if (e instanceof NpcEntity npc && (!npc.isTalkableBy(p) || StoryProgress.expired(npc) ||
                 npc.owner() != null && StoryProgress.actor(p,role.entity) != npc)) return false;
         double range = role.range + margin;
-        return e.getBoundingBox().distanceToSqr(p.getEyePosition()) <= range*range && p.hasLineOfSight(e);
+        return e.getBoundingBox().distanceToSqr(p.getEyePosition()) <= range*range && (p.hasLineOfSight(e) || atCounter(p,role));
+    }
+
+    // 幼龙视线可能低于柜台。只对当前主线采购和收购的按键入口放宽，保留朝向与距离。
+    private static boolean atCounter(ServerPlayer p, Role role) {
+        if (!role.icon.equals("shop")) return false;
+        var block = p.blockPosition();
+        for (var choice : role.nodes.get(role.root).choices) {
+            if (!choice.direct || !matches(p,choice)) continue;
+            var area = lines().get(choice.story).at(choice.stage).area;
+            if (area != null && block.getX() >= area[0] && block.getX() <= area[3]
+                    && block.getY() >= area[1] && block.getY() <= area[4]
+                    && block.getZ() >= area[2] && block.getZ() <= area[5]) return true;
+        }
+        return false;
     }
 
     private static boolean matches(ServerPlayer p, Choice c) {
@@ -114,6 +128,7 @@ public final class ScriptTalk {
         Role r = role(e);
         if (r == null || !r.key && r.right.equals("off") || !available(p,e,r)) return null;
         int flags = (r.key ? KEY : 0) | (r.prompt ? PROMPT : 0);
+        if (atCounter(p,r)) flags |= COUNTER;
         if (!r.right.equals("off")) flags |= RIGHT;
         if (r.right.equals("empty_hand")) flags |= EMPTY;
         return new Target(e.getId(),e.getUUID(),r.name == null ? "" : r.name,r.icon,flags,(float)r.range);
@@ -124,9 +139,18 @@ public final class ScriptTalk {
         if (r == null || busy(p) || p.containerMenu != p.inventoryMenu) return false;
         if (right ? r.right.equals("off") || r.right.equals("empty_hand") && !p.getMainHandItem().isEmpty() : !r.key)
             return false;
-        if (right && (!p.canInteractWithEntity(e,0) || !p.level().getWorldBorder().isWithinBounds(e.blockPosition())))
+        if (right && (!p.hasLineOfSight(e) || !p.canInteractWithEntity(e,0) || !p.level().getWorldBorder().isWithinBounds(e.blockPosition())))
             return false;
         if (!available(p,e,r)) return false;
+        for (Choice c : r.nodes.get(r.root).choices) {
+            if (!c.direct || !matches(p,c)) continue;
+            var bindings = new LinkedHashMap<String,UUID>();
+            bindings.put(c.story,StoryProgress.book(p,c.story).getUUID("visit"));
+            var root = new Frame(r.root,bindings);
+            if (!run(p,e,r,root,c.actions,"direct/" + c.stage)) return false;
+            if (c.next == null) return true;
+            return show(p,e,r,new Frame(c.next,bindings),List.of());
+        }
         return show(p,e,r,new Frame(r.root),List.of());
     }
 
@@ -149,7 +173,7 @@ public final class ScriptTalk {
         for (int i=0; i<visible.size(); i++) {
             var c = visible.get(i);
             if (c.story != null) visits.put(c.story,StoryProgress.book(p,c.story).getUUID("visit"));
-            replies.add(new NpcDialogueOpenPayload.VisibleReply(c.text,i,c.icon,StoryProgress.read(p,c.read),c.next != null && c.chatbox == null));
+            replies.add(new NpcDialogueOpenPayload.VisibleReply(c.text,i,c.automatic ? "advance" : c.icon,StoryProgress.read(p,c.read),c.next != null && c.chatbox == null));
         }
         // 正号为兼容旧数据的单轮会话，负号为新剧本的段落。
         if (nextToken == Integer.MIN_VALUE) nextToken = 0;

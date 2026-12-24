@@ -10,7 +10,7 @@ import java.util.*;
 
 /**
  * 私有演出的双端翻页规则。复用 ChatBox 加载的原生剧本，服务端独立推导结局，
- * 不执行公共对话的命令、队长广播或历史回跳。只在 end_组的最后一页允许收尾。
+ * 不执行公共对话的命令、队长广播或历史回跳。允许无分支正文、end_ 组末页和显式 finish 选项收尾。
  */
 public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
     private static final Set<String> VISUAL_EVENTS = Set.of("SHOW","HIDE","REPLACE","PLAY_ANIMATION",
@@ -18,6 +18,8 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
     public static final int NEXT = -1, INTERRUPTED = -2, FAILED = -3;
     public record Page(String group, int index) {}
     public static final Page START = new Page("start",0);
+    // 虚拟终点只作为有效选择的结果，不从客户端接收组名或结局。
+    public static final Page FINISH = new Page("",-1);
 
     public static SceneScript server(ResourceLocation id, Set<String> endings) {
         var data = ChatBoxDialoguesLoader.parsedDialogues.get(id);
@@ -42,6 +44,7 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
     public String ending(Page page) {
         var d = at(page);
         if (d.options != null && !d.options.isEmpty() || page.index + 1 < data.dialogues.get(page.group).size()) return null;
+        if (page.group.equals("start")) return "finish";
         if (!page.group.matches("end_[a-z0-9_.-]+")) throw new IllegalArgumentException("Missing ending: " + page);
         return page.group.substring(4);
     }
@@ -56,6 +59,7 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
             throw new IllegalArgumentException("Invalid choice");
         String next = d.options.get(choice).next;
         if (next == null || next.isEmpty()) return new Page(page.group,page.index+1);
+        if ("finish".equals(next)) return FINISH;
         if ("this".equalsIgnoreCase(next)) return page;
         if (next.matches("-?[0-9]+")) return new Page(page.group,Integer.parseInt(next));
         return new Page(next,0);
@@ -95,6 +99,11 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
                     if (option.isLock) continue;
                 }
                 Page next = advance(page,i);
+                if (next == FINISH) {
+                    if (!endings.contains("finish")) throw new IllegalArgumentException("Disallowed finish option " + page);
+                    exits.add(page);
+                    continue;
+                }
                 parents.computeIfAbsent(next,k -> new ArrayList<>()).add(page);
                 todo.add(next);
             }

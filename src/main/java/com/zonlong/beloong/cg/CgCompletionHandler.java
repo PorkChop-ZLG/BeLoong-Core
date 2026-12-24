@@ -8,6 +8,11 @@ import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.entity.ai.NpcLookControl;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.util.Mth;
+import java.util.function.BooleanSupplier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -28,7 +33,42 @@ public final class CgCompletionHandler {
     /** 服务端已换算成绝对游戏时刻的表情串联任务项。 */
     record ScheduledEmote(long triggerAt, String animationName, int playbackMode) {}
 
+    /**
+     * 独立的表演对象绝不加入世界，客户端仍只有原来的锚点。只把表演对象的动作、朝向
+     * 差量发给当前观众，其他玩家继续看到公共 NPC，或各自的演出。退出时恢复跟踪。
+     */
+    private record Projection(ServerPlayer viewer, NpcEntity anchor, BooleanSupplier valid, Runnable completed) {
+        boolean available() {
+            return anchor.isAlive() && anchor.level() == viewer.level() && valid.getAsBoolean()
+                    && viewer.serverLevel().getChunkSource().chunkMap.getPlayersWatching(anchor).contains(viewer);
+        }
+
+        void sync(NpcEntity actor, boolean reset) {
+            if (!anchor.isAlive() || anchor.level() != viewer.level() || !viewer.connection.isAcceptingMessages()) return;
+            var dirty = actor.getEntityData().packDirty();
+            if (dirty != null) viewer.connection.send(new ClientboundSetEntityDataPacket(anchor.getId(),dirty));
+            if (reset) {
+                viewer.connection.send(new ClientboundMoveEntityPacket.Rot(anchor.getId(),
+                        (byte)Mth.floor(anchor.getYRot()*256/360), (byte)Mth.floor(anchor.getXRot()*256/360), anchor.onGround()));
+                viewer.connection.send(new ClientboundRotateHeadPacket(anchor,(byte)Mth.floor(anchor.getYHeadRot()*256/360)));
+            }
+        }
+    }
+
+    public static void playProjected(ServerPlayer viewer, NpcEntity anchor, CgAnimation cg,
+                                     BooleanSupplier valid, Runnable completed) {
+        if (isPlaying(viewer) || !(anchor.getType().create(viewer.serverLevel()) instanceof NpcEntity actor)) return;
+        actor.copyPosition(anchor);
+        actor.getEntityData().packDirty(); // 不把构造期属性覆盖到真实锚点。
+        if (cg.play(viewer,actor) <= 0) return;
+        var playback = BY_VIEWER.get(viewer.getUUID());
+        if (playback == null || playback.actor != actor) return;
+        playback.projection = new Projection(viewer,anchor,valid,completed);
+        playback.projection.sync(actor,false);
+    }
+
     private static final class Playback {
+        @Nullable private Projection projection;
         private final UUID id;
         private final UUID viewer;
         private final ServerLevel level;
@@ -313,7 +353,10 @@ public final class CgCompletionHandler {
     public static void settleFromClient(ServerPlayer viewer, UUID sessionId) {
         Playback playback = find(viewer, sessionId);
         if (playback != null && !playback.awaitingOpeningConfirmation) {
+            var projection = playback.projection;
+            boolean complete = projection != null && hasValidActors(playback,viewer);
             finish(playback, viewer, "client reported the cutscene finished", false);
+            if (complete) projection.completed.run();
         }
     }
 
@@ -325,6 +368,7 @@ public final class CgCompletionHandler {
 
     private static boolean hasValidActors(Playback playback, ServerPlayer viewer) {
         return viewer.isAlive() && viewer.serverLevel() == playback.level
+                && (playback.projection == null || playback.projection.available())
                 && (playback.actor == null || (playback.actor.isAlive() && playback.actor.level() == playback.level));
     }
 
@@ -362,6 +406,7 @@ public final class CgCompletionHandler {
                             || !NpcEmoteExpiryHandler.hasSchedule(actor, playback.emoteRevision))) {
                 actor.clearEmote();
             }
+            if (playback.projection != null) playback.projection.sync(actor,true);
         } else {
             playback.hidActor = false;
             playback.lockedFacing = false;
@@ -438,6 +483,8 @@ public final class CgCompletionHandler {
                 if (playback.emoteClearPending && now >= playback.emoteClearAt) {
                     clearManagedEmote(playback);
                 }
+                if (playback.projection != null && playback.actor.getEntityData().isDirty())
+                    playback.projection.sync(playback.actor,false);
             }
         }
     }

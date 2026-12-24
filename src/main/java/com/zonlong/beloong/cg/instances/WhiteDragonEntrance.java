@@ -11,6 +11,8 @@ import com.zonlong.beloong.cg.CgAnimation;
 import com.zonlong.beloong.cg.CgContext;
 import com.zonlong.beloong.entity.NpcEntity;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 
 import java.util.List;
 import java.util.function.DoubleFunction;
@@ -174,6 +176,12 @@ public final class WhiteDragonEntrance extends CgAnimation {
     }
 
     @Override
+    protected Vec3 projectionOrigin(ServerPlayer viewer, Entity target) {
+        // 柜台两端有灯和盆栽。剧情机位始终以柜台正北为基准，侧方走来的玩家不把镜头带入摆件。
+        return target.position().add(0,0,-1);
+    }
+
+    @Override
     protected CutsceneData build(CgContext ctx) {
         CutsceneData shot1 = buildShot1(ctx);
         CutsceneData shot2 = buildShot2(ctx);
@@ -190,6 +198,8 @@ public final class WhiteDragonEntrance extends CgAnimation {
 
     /** Shot 1 [0, 130)：低机位远景坐姿 → 摇臂升镜全身展翼伸懒腰（挂开场防闪纯黑）。 */
     private static CutsceneData buildShot1(CgContext ctx) {
+        // 柜台高至 y=114，开场视线须越过活板门和花盆。普通指令仍沿用低机位。
+        double sittingEye = ctx.target().isAddedToLevel() ? 1.15D : 1.64D;
         CutsceneData data = buildSegment(ctx, SHOT1_TICKS,
                 t -> {
                     double dist;
@@ -213,10 +223,10 @@ public final class WhiteDragonEntrance extends CgAnimation {
 
                     double eyeY;
                     if (t <= STRETCH_START_TICK) {
-                        eyeY = 1.15D;
+                        eyeY = sittingEye;
                     } else if (t < 118.0D) {
                         double p = (t - STRETCH_START_TICK) / (118.0D - STRETCH_START_TICK);
-                        eyeY = lerp(1.15D, 1.72D, FDEasings.easeInOut((float) p));
+                        eyeY = lerp(sittingEye, 1.72D, FDEasings.easeInOut((float) p));
                     } else {
                         eyeY = 1.72D;
                     }
