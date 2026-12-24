@@ -126,7 +126,18 @@ final class StorySceneScreen extends ChatBoxScreen {
         setAutoPlayTick(script.data().autoPlayTick).setStayTick(d.stayTick);
         playVoice(d.sound).playBgm(d.bgm);
         setEvents(d.renderEvents);
+        if (choicesOnly()) {
+            // The theme hides options until the native END event. Empty text never
+            // reaches the typewriter callback, so finish this page explicitly.
+            dialogBox.setAllOver(true);
+            return;
+        }
         log.addHistoricalInfo(script.id(),page.group(),page.index(),dialogBox.name,dialogBox.text);
+    }
+
+    private boolean choicesOnly() {
+        return page.equals(SceneScript.START) && !chatOptions.isEmpty()
+                && com.zhenshiz.chatbox.data.ChatBoxDialogues.getString(script.at(page).dialogBox.text).isBlank();
     }
 
     private boolean transitioning() {
@@ -189,7 +200,7 @@ final class StorySceneScreen extends ChatBoxScreen {
                 graphics.fill(0,0,width,height,Math.round(255*(1-alpha/100)) << 24);
             if (alpha < .1f) return true;
             float dy = 1.5f*(1-alpha/100);
-            dialogBox.setOpacity(alpha);
+            dialogBox.setOpacity(choicesOnly() ? 0 : alpha);
             dialogBox.y = theme.dialogBox.y == null ? dy : theme.dialogBox.y+dy;
             // 姓名与选项以基准线居中。图标的宽高都以屏高为基准。
             float halfLine = font.lineHeight * 50f / height;

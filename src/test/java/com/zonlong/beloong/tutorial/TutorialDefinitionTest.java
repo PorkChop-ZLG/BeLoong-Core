@@ -30,6 +30,40 @@ class TutorialDefinitionTest {
         assertThrows(IllegalArgumentException.class, () -> parse(GLIDE.replace("forward","forward\",\"three")));
     }
 
+    @Test void skillSnapshotsAndSlotBounds() {
+        String json = GLIDE.replace("{\"type\":\"dragon_gliding\"}", """
+                {"type":"ability_slot","slot":1,"ability":"dragonsurvival:iss_jade3"}
+                """);
+        var lesson = parse(json);
+        assertEquals(1, lesson.goal().slot());
+        for (int bad : new int[]{-1, 4}) {
+            assertThrows(IllegalArgumentException.class, () -> parse(json.replace(":1,",":"+bad+",")));
+        }
+        var packet = new TutorialPayload(UUID.randomUUID(), "sword_slot", 0, 0, lesson.steps(),
+                lesson.goal().ability(), lesson.goal().slot());
+        var buf = Unpooled.buffer();
+        try {
+            TutorialPayload.CODEC.encode(buf,packet);
+            assertEquals(packet,TutorialPayload.CODEC.decode(buf));
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test void treasureChecksAllAxes() {
+        String json = GLIDE.replace("{\"type\":\"dragon_gliding\"}", """
+                {"type":"treasure_rest","bounds":[25,64,228,38,68,241]}
+                """);
+        var g = parse(json).goal();
+        assertTrue(g.contains(31.5,65.5,235.25));
+        assertFalse(g.contains(-31,65,234));
+        assertFalse(g.contains(31,65,172));
+        assertFalse(g.contains(31,69,234));
+        assertThrows(IllegalArgumentException.class, () -> parse(json.replace("38,68", "24,68")));
+        assertThrows(IllegalArgumentException.class, () -> parse(json.replace("68,241", "68")));
+    }
+
     @Test void snapshotAndWindowRoundTrip() {
         var lesson = parse(GLIDE);
         var id = UUID.randomUUID();

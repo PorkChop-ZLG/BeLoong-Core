@@ -67,6 +67,19 @@ final class NpcActions {
                 if (!ScenePlayback.start(p,"",a.value,() -> true,java.util.Set.of("finish"),
                         result -> {},() -> {})) return Outcome.FAILED;
             }
+            case "give_item" -> {
+                var item = BuiltInRegistries.ITEM.get(id(a.value));
+                int remaining = a.count;
+                while (remaining > 0) {
+                    var stack = item.getDefaultInstance();
+                    int amount = Math.min(remaining, Math.max(1,stack.getMaxStackSize()));
+                    stack.setCount(amount);
+                    remaining -= amount;
+                    p.getInventory().add(stack);
+                    if (!stack.isEmpty()) p.drop(stack,false);
+                }
+                p.containerMenu.broadcastChanges();
+            }
             case "coins" -> {
                 com.viscriptshop.util.ViScriptShopServerUtil.addMoney(p,100);
                 p.displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.tutorial.paid"),false);

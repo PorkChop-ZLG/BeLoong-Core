@@ -26,6 +26,24 @@ public final class TutorialOverlay {
     private static long started, finished, flashed;
     private static int wood, iron;
     private static boolean inShop;
+    private static String ability = "";
+    private static int slot;
+    private static Boolean skillWindow;
+
+    public static void ability(String name, int index) {
+        ability = name;
+        slot = index;
+        skillWindow = null; // An initial closed window must be reported even if no UI ever opens.
+    }
+
+    private static boolean slotLesson() {
+        return id.equals("sword_slot") || id.equals("sword_close");
+    }
+
+    private static boolean castLesson() {
+        return id.equals("breath_cast") || id.equals("pig_drill") || id.equals("creeper_drill");
+    }
+
     private static Screen broken;
     private static int rejected = -1;
 
@@ -40,7 +58,8 @@ public final class TutorialOverlay {
     public static void update(String next, int first, int second) {
         if (!next.equals(id)) {
             long now = Util.getMillis();
-            if (next.isEmpty() && Minecraft.getInstance().screen == null && !id.endsWith("_done")) {
+            if (next.isEmpty() && Minecraft.getInstance().screen == null && !id.endsWith("_done")
+                    && !castLesson() && !slotLesson()) {
                 fading = id;
                 finished = now;
             } else fading = "";
@@ -56,6 +75,7 @@ public final class TutorialOverlay {
     @SubscribeEvent
     public void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         TutorialBridge.clear();
+        ability("", -1);
         fading = "";
         inShop = false;
         broken = null;
@@ -67,6 +87,13 @@ public final class TutorialOverlay {
     public void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
+        if (slotLesson()) {
+            boolean open = mc.screen != null;
+            if (skillWindow == null || skillWindow != open) {
+                skillWindow = open;
+                TutorialBridge.skillWindow(open);
+            }
+        }
         if (broken != mc.screen) broken = null;
         if (mc.screen == null) {
             rejected = -1;
@@ -100,7 +127,13 @@ public final class TutorialOverlay {
                 GuideRenderer.hud(event.getGuiGraphics(),fading,now-started,now-finished);
             return;
         }
-        if (id.endsWith("_done")) return;
+        if (id.endsWith("_done") || id.equals("sword_close")) return;
+        if (castLesson()) {
+            String action = AbilityScreenGuide.prompt(mc.player, ability, id.equals("creeper_drill"));
+            String heading = id.endsWith("_drill") ? id : "";
+            GuideRenderer.hud(event.getGuiGraphics(), action, now-started, -1, heading);
+            return;
+        }
         String prompt = id;
         if (id.equals("glide")) {
             if (ServerFlightHandler.isGliding(mc.player)) return;
@@ -114,7 +147,19 @@ public final class TutorialOverlay {
         Screen screen = event.getScreen();
         if (id.isEmpty() || screen != Minecraft.getInstance().screen) return;
         GuideFrame frame;
-        if (id.equals("craft_shield")) {
+        if (id.equals("sword_close")) {
+            frame = new GuideFrame("sword_close");
+        } else if (id.equals("sword_slot")) {
+            if (screen == broken) frame = new GuideFrame("sword_drag");
+            else {
+                try {
+                    frame = AbilityScreenGuide.locate(screen, ability, slot);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                    incompatible(screen, ex);
+                    frame = new GuideFrame("sword_drag");
+                }
+            }
+        } else if (id.equals("craft_shield")) {
             if (screen == broken) frame = fallback(screen);
             else {
                 try {

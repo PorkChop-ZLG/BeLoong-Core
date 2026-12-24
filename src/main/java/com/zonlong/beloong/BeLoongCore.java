@@ -4,6 +4,7 @@ import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.npcstory.NpcScripts;
 import com.zonlong.beloong.npcstory.ScriptTalk;
 import com.zonlong.beloong.tutorial.TutorialPayload;
+import com.zonlong.beloong.npcstory.ArenaMarkerPayload;
 import com.zonlong.beloong.npcstory.WaystoneObjective;
 import com.zonlong.beloong.npcstory.InteractionPayload;
 import com.zonlong.beloong.npcstory.StoryTime;
@@ -165,6 +166,7 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new LastDialogueNpc());             // 玩家退出时清掉"最近对话过的 NPC"映射
         NeoForge.EVENT_BUS.register(new ScriptTalk());
         NeoForge.EVENT_BUS.register(new com.zonlong.beloong.npcstory.StoryTutorial());
+        NeoForge.EVENT_BUS.register(new com.zonlong.beloong.npcstory.ArenaEncounter());
         NeoForge.EVENT_BUS.register(new WaystoneObjective());
         NeoForge.EVENT_BUS.register(new NpcDialogueHandler());            // NPC 对话：服务端受理右键
         NeoForge.EVENT_BUS.register(new HellGateKeyWatcher());             // 地狱之门钥匙 tag 的加载期体检
@@ -212,7 +214,8 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("7");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("8");
+        dialogueRegistrar.playToClient(ArenaMarkerPayload.TYPE, ArenaMarkerPayload.STREAM_CODEC, ArenaMarkerPayload::handleClient);
         dialogueRegistrar.playToClient(TutorialPayload.TYPE, TutorialPayload.CODEC, TutorialPayload::receive);
         dialogueRegistrar.playToServer(TutorialPayload.Window.TYPE, TutorialPayload.Window.CODEC, TutorialPayload.Window::receive);
         dialogueRegistrar.playToClient(StoryTimePayload.TYPE, StoryTimePayload.CODEC, StoryTimePayload::receive);

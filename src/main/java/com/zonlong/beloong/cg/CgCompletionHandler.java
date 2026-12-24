@@ -55,6 +55,16 @@ public final class CgCompletionHandler {
         }
     }
 
+    /** A private actor is already tracked by its owner. No public projection or advancement. */
+    public static void playOwned(ServerPlayer viewer, NpcEntity actor, CgAnimation cg,
+                                 BooleanSupplier valid, Runnable completed) {
+        if (!actor.isPrivate() || !valid.getAsBoolean() || cg.play(viewer,actor) <= 0) return;
+        var playback = BY_VIEWER.get(viewer.getUUID());
+        if (playback == null || playback.actor != actor) return;
+        playback.valid = valid;
+        playback.completed = completed;
+    }
+
     public static void playProjected(ServerPlayer viewer, NpcEntity anchor, CgAnimation cg,
                                      BooleanSupplier valid, Runnable completed) {
         if (isPlaying(viewer) || !(anchor.getType().create(viewer.serverLevel()) instanceof NpcEntity actor)) return;
@@ -69,6 +79,8 @@ public final class CgCompletionHandler {
 
     private static final class Playback {
         @Nullable private Projection projection;
+        @Nullable private BooleanSupplier valid;
+        @Nullable private Runnable completed;
         private final UUID id;
         private final UUID viewer;
         private final ServerLevel level;
@@ -354,9 +366,10 @@ public final class CgCompletionHandler {
         Playback playback = find(viewer, sessionId);
         if (playback != null && !playback.awaitingOpeningConfirmation) {
             var projection = playback.projection;
-            boolean complete = projection != null && hasValidActors(playback,viewer);
+            Runnable callback = projection == null ? playback.completed : projection.completed;
+            boolean complete = callback != null && hasValidActors(playback,viewer);
             finish(playback, viewer, "client reported the cutscene finished", false);
-            if (complete) projection.completed.run();
+            if (complete) callback.run();
         }
     }
 
@@ -368,6 +381,7 @@ public final class CgCompletionHandler {
 
     private static boolean hasValidActors(Playback playback, ServerPlayer viewer) {
         return viewer.isAlive() && viewer.serverLevel() == playback.level
+                && (playback.valid == null || playback.valid.getAsBoolean())
                 && (playback.projection == null || playback.projection.available())
                 && (playback.actor == null || (playback.actor.isAlive() && playback.actor.level() == playback.level));
     }

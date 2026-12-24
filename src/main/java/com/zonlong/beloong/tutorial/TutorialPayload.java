@@ -9,16 +9,24 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record TutorialPayload(UUID visit,String guide,int first,int second,java.util.List<TutorialDefinition.Step> steps) implements CustomPacketPayload {
+public record TutorialPayload(UUID visit,String guide,int first,int second,java.util.List<TutorialDefinition.Step> steps,String ability,int slot) implements CustomPacketPayload {
+    public TutorialPayload(UUID visit,String guide,int first,int second,java.util.List<TutorialDefinition.Step> steps) {
+        this(visit,guide,first,second,steps,"",-1);
+    }
     public static final Type<TutorialPayload> TYPE = new Type<>(ResourceLocation.parse("beloong:tutorial"));
     private static final StreamCodec<ByteBuf, TutorialDefinition.Step> STEP = StreamCodec.composite(
             ByteBufCodecs.STRING_UTF8,TutorialDefinition.Step::id, ByteBufCodecs.STRING_UTF8,TutorialDefinition.Step::target,
             ByteBufCodecs.STRING_UTF8,TutorialDefinition.Step::text, ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(2)),
             TutorialDefinition.Step::keys, TutorialDefinition.Step::new);
+    private record Skill(String ability,int slot) {}
+    private static final StreamCodec<ByteBuf,Skill> SKILL = StreamCodec.composite(
+            ByteBufCodecs.STRING_UTF8,Skill::ability,ByteBufCodecs.VAR_INT,Skill::slot,Skill::new);
     public static final StreamCodec<ByteBuf,TutorialPayload> CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC,TutorialPayload::visit,ByteBufCodecs.STRING_UTF8,TutorialPayload::guide,
             ByteBufCodecs.VAR_INT,TutorialPayload::first,ByteBufCodecs.VAR_INT,TutorialPayload::second,
-            STEP.apply(ByteBufCodecs.list(64)),TutorialPayload::steps,TutorialPayload::new);
+            STEP.apply(ByteBufCodecs.list(64)),TutorialPayload::steps,SKILL,
+            m -> new Skill(m.ability,m.slot),
+            (visit,guide,a,b,steps,skill) -> new TutorialPayload(visit,guide,a,b,steps,skill.ability,skill.slot));
     public Type<TutorialPayload> type() { return TYPE; }
     public static void receive(TutorialPayload msg,IPayloadContext ctx) {
         com.zonlong.beloong.client.TutorialBridge.receive(msg);

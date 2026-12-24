@@ -10,6 +10,7 @@ final class GuideFrame {
     final List<GuideBox> allowed = new ArrayList<>();
     boolean strict;
     boolean arrow;
+    boolean dragging;
     int shade = 0x30000000;
 
     GuideFrame(String message) { this.message = message; }

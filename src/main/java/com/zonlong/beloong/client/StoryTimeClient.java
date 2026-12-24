@@ -83,10 +83,8 @@ public final class StoryTimeClient {
         if (!mc.isPaused()) StoryTimeController.tick(world);
         if (cg == null && playing == null) return;
         if (!java.util.Objects.equals(playing,cg)) {
-            if (playing != null && state.session().equals("cg/" + playing)) {
-                local = NONE;
-                apply();
-            }
+            // Keep the final cue until the server settles the visit. Reapplying the old
+            // stage here flashes the preceding night before the wake packet arrives.
             playing = cg;
             elapsed = nextCue = 0;
         } else if (!mc.isPaused()) elapsed++;

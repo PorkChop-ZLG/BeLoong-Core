@@ -42,8 +42,9 @@ used = set()
 story = read(scripts / "prologue.json")["stories"]["beloong:prologue"]
 assert story["environment"]["time"]["value"] == "midnight"
 stages = {s["id"]: s for s in story["stages"]}
-assert len(stages) == len(story["stages"]) == 30
-assert list(stages)[-1] == "arena_hold" and stages["arena_hold"]["hold"]
+assert len(stages) == len(story["stages"]) == 46
+assert list(stages)[-1] == "morning_hold" and stages["morning_hold"]["hold"]
+assert stages["arena_hold"]["result"] == "try_breath"
 assert "farewell" not in stages
 assert [s["waystone"] for s in stages.values() if "waystone" in s] == [[0,78,-57], [0,64,150]]
 assert stages["newborn"]["delay"] == 20
@@ -70,7 +71,10 @@ for stage in stages.values():
         lookup("beloong.tutorial."+t["guide"])
         if t["guide"] == "craft_shield":
             assert t["timeout"] == 2400
-    for hint in stage.get("hints", []):
+    hints = list(stage.get("hints", []))
+    if "tutorial" in stage and t["goal"].get("retry_scene"):
+        hints.append({"chatbox":t["goal"]["retry_scene"]})
+    for hint in hints:
         scenes += 1
         scene = read(data / "chatbox/dialogues" / (hint["chatbox"].split(":")[1]+".json"))
         assert scene["hideGui"] and scene["isScreen"] and not any(scene[k] for k in ("isEsc","isPause","isHistoricalSkip"))
@@ -87,8 +91,11 @@ for stage in stages.values():
             seen.add(group)
             pages = groups[group]
             for index, page in enumerate(pages):
-                lookup(page["dialogBox"]["text"])
-                lookup(page["dialogBox"]["name"])
+                if page["dialogBox"]["text"]:
+                    lookup(page["dialogBox"]["text"])
+                    lookup(page["dialogBox"]["name"])
+                else:
+                    assert stage["id"] == "dusk" and index == 0 and len(page["options"]) == 2
                 for actor in page["portrait"]:
                     path = theme["portrait"][actor]["texture"].replace("beloong:", "assets/beloong/")
                     image = jar.read(path)
@@ -96,11 +103,12 @@ for stage in stages.values():
                         assert struct.unpack(">II",image[16:24]) == (1024,1024), path
                 assert not page.get("command")
                 if "options" in page:
-                    assert index == len(pages)-1
                     for option in page["options"]:
                         lookup(option["text"])
                         if option["next"] == "finish":
                             endings.add("finish")
+                        elif not option["next"]:
+                            assert index + 1 < len(pages)
                         else:
                             pending.append(option["next"])
             if "options" not in pages[-1]:

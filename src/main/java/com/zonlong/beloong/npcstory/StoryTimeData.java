@@ -143,6 +143,7 @@ public final class StoryTimeData {
 
     static void validate(Map<String, NpcScripts.Line> stories, ResourceManager resources) {
         Map<ResourceLocation, SceneScript> scripts = new HashMap<>();
+        Set<String> gifts = new HashSet<>();
         stories.forEach((name, line) -> {
             if (line.environment != null) checkTime(line.environment.time, name + ".environment.time", line);
             for (var stage : line.stages) {
@@ -160,10 +161,19 @@ public final class StoryTimeData {
                 }
                 for (int i = 0; i < stage.hints.size(); i++) {
                     var hint = stage.hints.get(i);
-                    if (hint.time_cues.isEmpty()) continue;
+                    if (hint.time_cues.isEmpty() && hint.page_actions.isEmpty()) continue;
                     String field = path + ".hints[" + i + "].time_cues";
                     var script = scripts.computeIfAbsent(NpcScripts.id(hint.chatbox), id -> load(resources, id, field));
+                    script.validate(Set.copyOf(hint.endings));
                     validatePages(hint, script, field);
+                    for (var payment : hint.page_actions) {
+                        var page = new SceneScript.Page(payment.group,payment.index);
+                        if (page.equals(SceneScript.START))
+                            throw new IllegalArgumentException("Gift requires a confirmed transition " + page);
+                        script.at(page);
+                        for (var action : payment.actions)
+                            if (!gifts.add(action.once)) throw new IllegalArgumentException("Duplicate gift key " + action.once);
+                    }
                 }
             }
         });
@@ -188,7 +198,7 @@ public final class StoryTimeData {
     }
 
     // ChatBox 的重载监听器可能尚未替换全局表。只对本批有节点的剧本读取同一资源栈的最终文件。
-    private static SceneScript load(ResourceManager resources, ResourceLocation id, String field) {
+    static SceneScript load(ResourceManager resources, ResourceLocation id, String field) {
         var file = FileToIdConverter.json("chatbox/dialogues").idToFile(id);
         try (var reader = resources.getResourceOrThrow(file).openAsReader()) {
             String json = JsonArrayMerge.process(reader.lines().collect(Collectors.joining("\n")));

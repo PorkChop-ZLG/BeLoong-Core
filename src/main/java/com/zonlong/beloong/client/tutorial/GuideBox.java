@@ -17,6 +17,18 @@ record GuideBox(int x, int y, int right, int bottom) {
     boolean contains(double mx, double my) { return x <= mx && mx < right && y <= my && my < bottom; }
 
     GuideBox expand(int n) { return new GuideBox(x - n, y - n, right + n, bottom + n); }
+    // Distance from the center to the first edge along a ray, in GUI pixels.
+    int edgeDistance(int dx, int dy) {
+        if (dx == 0 && dy == 0) return 0;
+        double ratio = Math.max(Math.abs((double)dx)/width(), Math.abs((double)dy)/height());
+        return (int)Math.ceil(Math.hypot(dx,dy)/(2*ratio));
+    }
+
+    GuideBox union(GuideBox other) {
+        return new GuideBox(Math.min(x, other.x), Math.min(y, other.y),
+                Math.max(right, other.right), Math.max(bottom, other.bottom));
+    }
+
     GuideBox clip(GuideBox other) {
         return new GuideBox(Math.max(x, other.x), Math.max(y, other.y),
                 Math.min(right, other.right), Math.min(bottom, other.bottom));

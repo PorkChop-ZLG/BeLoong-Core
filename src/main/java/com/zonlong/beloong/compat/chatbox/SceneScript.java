@@ -66,7 +66,7 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
     }
 
     // 从每个可达页面都应有一条离开路径，允许问答循环。与可锁定的公共剧本隔离。
-    private void validate(Set<String> endings) {
+    public void validate(Set<String> endings) {
         if (!Boolean.TRUE.equals(data.isScreen) || data.isEsc || data.isPause || data.isHistoricalSkip || !data.hideGui)
             throw new IllegalArgumentException("Invalid scene flags");
         var parents = new HashMap<Page,List<Page>>();
@@ -79,7 +79,9 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
             if (!seen.add(page)) continue;
             parents.computeIfAbsent(page,k -> new ArrayList<>());
             var d = at(page);
-            if (d.dialogBox == null || ChatBoxDialogues.getString(d.dialogBox.text).isBlank() || d.stayTick < 0
+            boolean openingChoice = page.equals(START) && d.options != null && d.options.size() >= 2
+                    && d.options.stream().anyMatch(o -> !o.isLock);
+            if (d.dialogBox == null || (!openingChoice && ChatBoxDialogues.getString(d.dialogBox.text).isBlank()) || d.stayTick < 0
                     || !d.command.isBlank() || d.video != null || d.renderEvents != null &&
                     d.renderEvents.stream().anyMatch(e -> !VISUAL_EVENTS.contains(e.type.toUpperCase(Locale.ROOT))
                             || !e.condition.isEmpty()))

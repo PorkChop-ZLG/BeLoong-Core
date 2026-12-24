@@ -1,6 +1,8 @@
 # NPC 系统总设计
 
-> **现行 rev 12 · 2026-12-24，待作者验收**　[序章与通用教学设计](plans/2026-12-24-npc-prologue-tutorial-design.md) · [技术实施计划](plans/2026-12-24-npc-prologue-tutorial-plan.md) · [验收清单](plans/2026-12-24-npc-prologue-tutorial-acceptance.md)。现行入口覆盖新档苏醒至演武场留驻，历史修订中冲突处以 rev 12 为准。
+> **现行 rev 13 · 2026-12-24**　[演武场与清晨](plans/2026-12-24-npc-prologue-arena-design.md) · [实施](plans/2026-12-24-npc-prologue-arena-plan.md) · [验收](plans/2026-12-24-npc-prologue-arena-acceptance.md)。新档从苏醒至清晨，N14–N17 待作者验收。冲突处以 rev 13 为准。
+
+> **历史 rev 12 · 2026-12-24，作者已验收**　[序章与通用教学设计](plans/2026-12-24-npc-prologue-tutorial-design.md) · [技术实施计划](plans/2026-12-24-npc-prologue-tutorial-plan.md) · [验收清单](plans/2026-12-24-npc-prologue-tutorial-acceptance.md)。覆盖新档苏醒至演武场留驻。
 
 > **现行状态**：序章、超时重开与自动注视以文末修订为准。开播前的输入规则见 rev 2，对话、剧情结算、CG 并发和移动见 rev 3，路线失败和地面路点高度见 rev 4。统一剧本见 rev 5，重载、交谈和恢复见 rev 6。序章演出与交谈行为见 rev 8。末的立绘接入见 rev 9，现行 1024 出图规格见 rev 10。[剧情时间与对话协议 6](plans/2026-12-23-npc-story-time-design.md)见 rev 11。
 
@@ -1566,3 +1568,12 @@ CG 却播在旧分身上。日志里 `has the start advancement but no double` �
 作者裁定以黑屏旁白点击进入序章，保留分身租约、重开、对账与客户端午夜。取代 rev 2 的操作猜测、rev 8 的旧开场分支与化龙后告别、rev 11 的协议号。当前协议 7，服务端与客户端同步更新。旧版本验收不覆盖本次改动。
 
 实例以 30 幕覆盖游戏实装剧本 N00–N13。核心提供直接交谈、自然翻页、连续主题、公共演员个人演出、目标教学、空中途经点与真实落地。教学由服务器按访问令牌派发，客户端解析当前按键及控件。新增教程定义和实例写法见[剧本使用与验收](NPC剧本使用与验收.md)。`arena_hold` 保持午夜及分身原有寿命，暂不授予完成进度。FTB 内容暂缓。
+
+## 修订 rev 13 · 2026-12-24 · 演武场与清晨
+
+作者选定先实现 N14–N17，取代 rev 12 的演武场留驻、全程午夜及无世界标记约束。上一轮 N00–N13 已由作者从新档走通，本轮保留原进度。新终点为 `morning_hold`，故事尚未完结，不能自动授予完成或跳过进度。客户端与服务端需同时升级，教学快照扩展为协议 8。
+
+1. `beloong:prologue` 共 46 幕。沿用个人进度、两座石碑、对账和分身租约。技能与战斗继续使用教学前台和真实 DS 数据。全部核心 NPC 空闲时不参与索敌，接到有效攻击命令后恢复。教学怪以本人已有进度为通过标准，临时实体只决定显示、约束和失败重试。
+2. 从化龙开始分幕覆盖视觉时间。白龙保留公共投影，睡眠使用真实幼龙与本人专属末，按 FDLib 自动结束。休息沿用 DS 规则，未新增跳过键、音乐或改服时逻辑。首次装配云龙剑只要放进第二主动槽并关闭面板，无需预先施法。
+3. 私人 ChatBox 允许首屏只列选项。服务端核对当前访问、页序与有效选择后，下一页可用 `page_actions` 触发一次性道具。新立绘为 `morning_gentle`，不替代开场的 `gentle`。本期保留旧世界无迁移、和平模式可能无法推进的边界。
+4. 升级必查 DS 的 `TabButton.tabButtonType`、`AbilityButton.ability/slot/isDragging`、原生技能栏及 `TreasureRestData`，ChatBox 选项 JUMP、FDLib 自动结束和时间交接。模板变动需复核 R7、R8、召唤点、财宝层与镜头。

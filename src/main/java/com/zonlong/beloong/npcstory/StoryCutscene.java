@@ -1,5 +1,7 @@
 package com.zonlong.beloong.npcstory;
 
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
+import com.zonlong.beloong.cg.instances.MoTreasureRest;
 import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.cg.CgRegistry;
 import com.zonlong.beloong.entity.NpcEntity;
@@ -10,9 +12,37 @@ import net.minecraft.server.level.ServerPlayer;
 final class StoryCutscene {
     private StoryCutscene() {}
 
+    private static void rest(ServerPlayer p, NpcScripts.Stage stage, CompoundTag state) {
+        var actor = StoryProgress.actor(p,stage.cutscene_actor);
+        if (actor == null || !actor.isPrivate() || !actor.isAlive()) return;
+        for (var entry : NpcScripts.lines().entrySet()) {
+            var name = entry.getKey();
+            var line = entry.getValue();
+            if (line.at(stage.id) != stage || StoryProgress.book(p,name) != state) continue;
+            if (!TreasureRestData.getData(p).isResting() || state.getBoolean("restStarted")) {
+                StoryProgress.move(p,name,line,"bed_rest",false);
+                return;
+            }
+            if (!p.serverLevel().getChunkSource().chunkMap.getPlayersWatching(actor).contains(p)) return;
+            var visit = state.getUUID("visit");
+            if (!MoTreasureRest.place(p,actor)) return;
+            state.putBoolean("restStarted",true);
+            CgCompletionHandler.playOwned(p,actor,CgRegistry.byName(stage.cutscene).orElseThrow(),
+                    () -> StoryProgress.book(p,name) == state && visit.equals(state.getUUID("visit"))
+                            && NpcScripts.lines().get(name) == line && StoryProgress.active(p,name,stage.id)
+                            && StoryProgress.actor(p,stage.cutscene_actor) == actor,
+                    () -> state.putBoolean("cgDone",true));
+            return;
+        }
+    }
+
     static boolean done(ServerPlayer p, NpcScripts.Stage stage, CompoundTag state) {
         if (state.getBoolean("cgDone")) return true;
         if (CgCompletionHandler.isPlaying(p) || ScriptTalk.busy(p) || p.containerMenu != p.inventoryMenu) return false;
+        if (MoTreasureRest.NAME.equals(stage.cutscene)) {
+            rest(p,stage,state);
+            return false;
+        }
         var pos = p.blockPosition();
         var a = stage.area;
         if (a != null && (pos.getX() < a[0] || pos.getY() < a[1] || pos.getZ() < a[2]

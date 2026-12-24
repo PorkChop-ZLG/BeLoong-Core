@@ -2182,6 +2182,14 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return this.attackCommandActive;
     }
 
+    /** 仅有效攻击命令期间允许被选敌。基类检查无敌标记，NPC 的伤害免疫与索敌分开处理。 */
+    @Override
+    public boolean canBeSeenAsEnemy() {
+        LivingEntity target = getTarget();
+        return attackCommandActive && target != null && target.isAlive()
+                && EntitySelector.NO_CREATIVE_OR_SPECTATOR.test(target) && canBeSeenByAnyone();
+    }
+
     // 注：原来还有一个供 NpcAttackGoal 调用的 clearAttackCommand()，已删除 ——
     // 它与 stopAttacking() 做的是同一件事，而后者才是"攻击轴的反面"这个对外语义的正名。
     // NpcAttackGoal 现在直接调 stopAttacking()。

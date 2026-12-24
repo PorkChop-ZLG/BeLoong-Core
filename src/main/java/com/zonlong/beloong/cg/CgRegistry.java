@@ -52,6 +52,7 @@ public final class CgRegistry {
         // ⚠️ 新增一条 CG 就在这里加一行。顺序 = 指令补全顺序。
         register(new MoEntrance());
         register(new WhiteDragonEntrance());
+        register(new com.zonlong.beloong.cg.instances.MoTreasureRest());
     }
 
     private CgRegistry() {

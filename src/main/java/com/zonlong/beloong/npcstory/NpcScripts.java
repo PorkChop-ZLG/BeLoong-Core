@@ -101,7 +101,14 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         List<Hint> hints = List.of();
     }
 
+    static final class PageActions {
+        String group;
+        int index;
+        List<Action> actions = List.of();
+    }
+
     static final class Hint {
+        List<PageActions> page_actions = List.of();
         String chatbox;
         List<Action> enter = List.of();
         List<StoryTimeData.PageCue> time_cues = List.of();
@@ -144,7 +151,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     static final class Action {
         String type, value, actor, once;
         double[] position;
-        int duration = 100, amplifier;
+        int duration = 100, amplifier, count;
         boolean particles;
     }
 
@@ -209,6 +216,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         for (Action a : list) {
             if (a.actor != null) type(a.actor);
             switch (a.type) {
+                case "give_item" -> require(a.once != null && !a.once.isBlank() && a.count > 0 && a.count <= 4096
+                        && BuiltInRegistries.ITEM.containsKey(id(a.value)) && !a.value.equals("minecraft:air"), "Invalid item gift " + a.value);
                 case "teleport" -> require(a.position != null && a.position.length == 3, "Expected xyz");
                 case "rations", "coins", "stop_route", "stop_emote", "look", "retry" -> {}
                 case "route" -> route(a.value);
@@ -273,6 +282,11 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                         "Invalid scene endings");
                 id(h.chatbox);
                 actions(h.enter);
+                for (var page : h.page_actions) {
+                    require(page.group != null && !page.group.isBlank() && page.index >= 0 && !page.actions.isEmpty()
+                            && page.actions.stream().allMatch(action -> "give_item".equals(action.type)), "Invalid page gift");
+                    actions(page.actions);
+                }
             }
             actions(s.enter);
             actions(s.finish);
@@ -371,6 +385,14 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                 all.addAll(book.roles);
             }
             stories.forEach((name,line) -> validate(name, line, stories));
+            for (var lesson : lessons.values()) {
+                var goal = lesson.goal();
+                if (goal.type().equals("arena_combat")) {
+                    type(goal.entity());
+                    advancement(goal.advancement(),false);
+                    StoryTimeData.load(resources,id(goal.retry_scene()),"retry_scene").validate(Set.of("finish"));
+                }
+            }
             StoryTimeData.validate(stories, resources);
             require(stories.values().stream().filter(l -> l.prologue).count() <= 1, "Duplicate prologue");
             for (Role role : all) {

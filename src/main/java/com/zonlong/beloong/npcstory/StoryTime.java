@@ -144,6 +144,10 @@ public final class StoryTime {
             String visit = selected.book != null && selected.book.hasUUID("visit")
                     ? selected.book.getUUID("visit").toString() : "preparing";
             source = selected.name + "/" + (stage == null ? StoryProgress.DONE : stage.id) + "#" + visit;
+            if (stage != null && selected.book != null && selected.book.getBoolean("cgDone")
+                    && stage == state.cgStage && !state.cgCues.isEmpty()) {
+                for (var cue : state.cgCues) base = cue.time().over(base);
+            }
             if (stage != null && selected.name.equals(ScenePlayback.owner(p))) {
                 cues = ScenePlayback.cues(p);
                 if (!cues.isEmpty()) session = "page/" + ScenePlayback.token(p);

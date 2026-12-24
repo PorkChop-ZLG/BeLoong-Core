@@ -2,25 +2,11 @@ package com.zonlong.beloong.item.effect;
 
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateHandler;
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
-import by.dragonsurvivalteam.dragonsurvival.network.magic.SyncDisableAbility;
-import by.dragonsurvivalteam.dragonsurvival.network.magic.SyncMagicData;
-import by.dragonsurvivalteam.dragonsurvival.registry.attachments.MagicData;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.DragonSpecies;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.DragonAbility;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.DragonAbilityInstance;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.ConditionUpgrade;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.DragonGrowthUpgrade;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.ExperienceLevelUpgrade;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.InputData;
-import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.upgrade.UpgradeType;
-import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.ability.DragonAbilityRefresh;
 import net.minecraft.advancements.CriteriaTriggers;
-import net.minecraft.core.Holder;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -31,6 +17,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
@@ -38,22 +25,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3f;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
 /**
  * 忘忧露 —— 供龙族无损更新当前物种技能列表的饮品。
@@ -61,11 +36,9 @@ import java.util.UUID;
  * 刻意不挂载 {@code FoodProperties}，以绕过 Dragon Survival 的龙类饮食拦截与中毒惩罚，
  * 使人类与任意龙物种在满饱食度下均可饮用；人类饮用后无效果，仅消耗并返还空玻璃瓶。
  */
-@EventBusSubscriber(modid = BeLoongCore.MODID)
 public class WorryFreeDewItem extends Item {
 
     private static final int DRINK_DURATION_TICKS = 32;
-    private static final Set<UUID> PENDING_MAGIC_SYNCS = new HashSet<>();
     /** 淡青碧翠仙露粒子色（#6BE8D6）。 */
     private static final DustParticleOptions DEW_DUST =
             new DustParticleOptions(new Vector3f(0.42F, 0.91F, 0.84F), 0.9F);
@@ -118,7 +91,9 @@ public class WorryFreeDewItem extends Item {
             if (!handler.isDragon()) {
                 hint(serverPlayer, "item.beloong.worry_free_dew.human_no_effect");
             } else {
-                refreshDragonAbilities(serverPlayer, handler);
+                var result = DragonAbilityRefresh.refresh(serverPlayer, handler);
+                if (result == null) hint(serverPlayer, "item.beloong.worry_free_dew.state_error");
+                else playFeedback(serverPlayer, result.added(), result.updated());
             }
         }
 
@@ -142,113 +117,6 @@ public class WorryFreeDewItem extends Item {
             }
         }
         return stack;
-    }
-
-    private static void refreshDragonAbilities(ServerPlayer player, DragonStateHandler handler) {
-        Holder<DragonSpecies> species = handler.species();
-        if (species == null) {
-            BeLoongCore.LOGGER.warn("[BeLoong] worry_free_dew: dragon player {} has null species holder",
-                    player.getGameProfile().getName());
-            hint(player, "item.beloong.worry_free_dew.state_error");
-            return;
-        }
-
-        MagicData magic = MagicData.getData(player);
-        CompoundTag previousMagicData = magic.serializeNBT(player.registryAccess());
-        if (magic.getAbilities().isEmpty()) {
-            magic.setCurrentSpecies(player, species.getKey());
-        }
-
-        magic.validateHotbar();
-
-        Map<ResourceKey<DragonAbility>, Integer> previousLevels = new HashMap<>();
-        for (DragonAbilityInstance existing : magic.getAbilities().values()) {
-            previousLevels.put(existing.key(), existing.level());
-        }
-
-        int addedCount = 0;
-        Set<ResourceKey<DragonAbility>> newlyAdded = new HashSet<>();
-        try {
-            for (Holder<DragonAbility> abilityHolder : species.value().abilities()) {
-                ResourceKey<DragonAbility> key = abilityHolder.getKey();
-                if (key != null && magic.getAbility(key) == null && magic.addAbility(player, abilityHolder)) {
-                    addedCount++;
-                    newlyAdded.add(key);
-                }
-            }
-        } catch (UnsupportedOperationException e) {
-            BeLoongCore.LOGGER.warn("[BeLoong] worry_free_dew: MagicData.currentSpecies is not populated for {}",
-                    player.getGameProfile().getName());
-            hint(player, "item.beloong.worry_free_dew.state_error");
-            return;
-        }
-
-        InputData growthInput = InputData.growth((int) handler.getGrowth());
-        InputData expLevels = InputData.experienceLevels(player.experienceLevel);
-        int updatedCount = 0;
-        for (DragonAbilityInstance instance : magic.getAbilities().values()) {
-            instance.setLevel(instance.level());
-            UpgradeType<?> upgrade = instance.value().upgrade().orElse(null);
-            if (upgrade instanceof DragonGrowthUpgrade) {
-                upgrade.attempt(player, instance, growthInput);
-            } else if (upgrade instanceof ConditionUpgrade) {
-                upgrade.attempt(player, instance, null);
-            } else if (upgrade instanceof ExperienceLevelUpgrade) {
-                upgrade.attempt(player, instance, expLevels);
-            }
-            if (instance.level() >= DragonAbilityInstance.MIN_LEVEL_FOR_CALCULATIONS
-                    && instance.cooldown() > DragonAbilityInstance.NO_COOLDOWN) {
-                instance.setCooldown(instance.cooldown());
-            }
-            Integer before = previousLevels.get(instance.key());
-            if (before != null && !newlyAdded.contains(instance.key()) && before != instance.level()) {
-                updatedCount++;
-            }
-        }
-
-        magic.validateHotbar();
-        CompoundTag updatedMagicData = magic.serializeNBT(player.registryAccess());
-        if (!previousMagicData.equals(updatedMagicData)) {
-            UUID playerId = player.getUUID();
-            if (magic.isCasting()) {
-                PENDING_MAGIC_SYNCS.add(playerId);
-            } else {
-                PENDING_MAGIC_SYNCS.remove(playerId);
-                syncMagicData(player, magic, updatedMagicData);
-            }
-        }
-
-        playFeedback(player, addedCount, updatedCount);
-    }
-
-    // 等 DS 的施法刻结束再序列化，让最终数据包含施法收尾写入的冷却。
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void flushPendingMagicSync(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !PENDING_MAGIC_SYNCS.contains(player.getUUID())) {
-            return;
-        }
-
-        MagicData magic = MagicData.getData(player);
-        if (!magic.isCasting()) {
-            PENDING_MAGIC_SYNCS.remove(player.getUUID());
-            syncMagicData(player, magic, magic.serializeNBT(player.registryAccess()));
-        }
-    }
-
-    @SubscribeEvent
-    public static void clearPendingMagicSync(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            PENDING_MAGIC_SYNCS.remove(player.getUUID());
-        }
-    }
-
-    private static void syncMagicData(ServerPlayer player, MagicData magic, CompoundTag data) {
-        PacketDistributor.sendToPlayer(player, new SyncMagicData(data));
-        for (DragonAbilityInstance instance : magic.getAbilities().values()) {
-            if (instance.isDisabled(false)) {
-                PacketDistributor.sendToPlayer(player, new SyncDisableAbility(instance.key(), true, false));
-            }
-        }
     }
 
     private static void playFeedback(ServerPlayer player, int addedCount, int updatedCount) {

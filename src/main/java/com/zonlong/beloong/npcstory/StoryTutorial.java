@@ -6,6 +6,10 @@ import com.viscriptshop.event.neoforge.ShopServerEvent;
 import com.viscriptshop.util.ViScriptShopServerUtil;
 import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.tutorial.TutorialDefinition;
+import com.zonlong.beloong.tutorial.ArenaMagic;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
+import by.dragonsurvivalteam.dragonsurvival.server.containers.DragonContainer;
+import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import com.zonlong.beloong.tutorial.TutorialPayload;
 import com.zonlong.beloong.tutorial.TutorialRuntime;
 import java.util.*;
@@ -93,8 +97,18 @@ public final class StoryTutorial {
             case "rejection" -> f.getBoolean("rejected");
             case "waystone" -> a.state.getBoolean("event");
             case "land" -> true;
+            case "ability_cast" -> ArenaMagic.cast(p,a.def.goal().ability(),a.def.goal().fallback_slot(),a.state);
+            case "ability_slot" -> a.state.getBoolean("abilityClosed")
+                    && ArenaMagic.equipped(p,a.def.goal().ability(),a.def.goal().slot());
+            case "arena_combat" -> ArenaEncounter.tick(p,a.session(),a.def.goal());
+            case "treasure_rest" -> onPile(p,a.def.goal()) && TreasureRestData.getData(p).isResting();
+            case "treasure_wake" -> !TreasureRestData.getData(p).isResting();
             default -> false;
         };
+    }
+
+    private static boolean onPile(ServerPlayer p, TutorialDefinition.Goal goal) {
+        return goal.contains(p.getX(),p.getY(),p.getZ()) && p.getBlockStateOn().getBlock() instanceof TreasureBlock;
     }
 
     private static void permission(ServerPlayer p, boolean enable) {
@@ -117,7 +131,7 @@ public final class StoryTutorial {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOW)
     public void tick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         Active a = current(p);
@@ -157,19 +171,30 @@ public final class StoryTutorial {
             }
             else if (!ServerFlightHandler.isFlying(p)) guide = "flight";
         }
+        if (!achieved && a.type().equals("ability_slot")
+                && ArenaMagic.equipped(p,a.def.goal().ability(),a.def.goal().slot())) guide = "sword_close";
+        if (!achieved && a.type().equals("treasure_rest") && onPile(p,a.def.goal())) guide = "bed_use";
         if (a.def.timeout() > 0 && !achieved) {
             int t = state.getInt("elapsed");
             if (t < a.def.timeout()) state.putInt("elapsed",t+1);
         }
         if (a.session.hidden() || guide.isEmpty() || ScriptTalk.busy(p) || CgCompletionHandler.isPlaying(p)) display(p,null);
-        else display(p,new TutorialPayload(a.visit(),guide,f.getInt("qty0"),f.getInt("qty1"),a.def.steps()));
+        else display(p,new TutorialPayload(a.visit(),guide,f.getInt("qty0"),f.getInt("qty1"),a.def.steps(),
+                Objects.toString(a.def.goal().ability(),""),Objects.requireNonNullElse(a.def.goal().slot(),-1)));
     }
 
     public static void window(ServerPlayer p, UUID visit, boolean open, int sequence) {
         Active a = current(p);
-        if (a == null || !a.visit().equals(visit) || !Set.of("purchase","sell").contains(a.type())) return;
+        if (a == null || !a.visit().equals(visit) || !Set.of("purchase","sell","ability_slot").contains(a.type())) return;
         if (sequence <= sequences.getOrDefault(p.getUUID(),0)) return;
         sequences.put(p.getUUID(), sequence);
+        if (a.type().equals("ability_slot")) {
+            // DS switches directly from its container screen to the non-container
+            // ability tab. Esc may leave the server menu open and block the next scene.
+            if (!open && p.containerMenu instanceof DragonContainer) p.closeContainer();
+            a.state.putBoolean("abilityClosed",!open);
+            return;
+        }
         if (open) shops.put(p.getUUID(),visit);
         else shops.remove(p.getUUID(),visit);
     }
@@ -282,6 +307,8 @@ public final class StoryTutorial {
     }
 
     static void cleanup(ServerPlayer p) {
+        var lesson = TutorialRuntime.get(p);
+        if (lesson != null) lesson.state().remove("abilityClosed");
         TutorialRuntime.disconnect(p);
         storyOwners.remove(p.getUUID());
         permission(p,false);

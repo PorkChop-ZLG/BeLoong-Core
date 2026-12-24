@@ -66,6 +66,7 @@ public class BeLoongCoreClient {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         NeoForge.EVENT_BUS.register(new LoongPalaceSkyTickHandler());
         com.zonlong.beloong.client.tutorial.TutorialOverlay.install();
+        NeoForge.EVENT_BUS.register(new com.zonlong.beloong.client.tutorial.ArenaTargetRenderer());
         NeoForge.EVENT_BUS.register(new NpcClientSyncHandler());
         com.zonlong.beloong.npcstory.StoryTimePayload.bind(com.zonlong.beloong.client.StoryTimeClient::receive);
         modEventBus.addListener(NpcInteraction::register);

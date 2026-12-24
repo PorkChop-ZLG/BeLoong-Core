@@ -29,6 +29,7 @@ public final class ScenePlayback {
         List<StoryTimePayload.Cue> cues = List.of();
         SceneScript.Page page = SceneScript.START;
         int sequence;
+        Consumer<SceneScript.Page> onPage;
 
         Session(SceneScript script, String owner, BooleanSupplier valid, Set<String> endings,
                 Consumer<String> finish, Runnable failure) {
@@ -65,11 +66,11 @@ public final class ScenePlayback {
 
     public static boolean start(ServerPlayer p, String owner, String dialogue, BooleanSupplier valid,
                                 Set<String> endings, Consumer<String> finish, Runnable failure) {
-        return start(p, owner, dialogue, valid, endings, finish, failure, List.of());
+        return start(p, owner, dialogue, valid, endings, finish, failure, List.of(),null);
     }
 
     static boolean start(ServerPlayer p, String owner, String dialogue, BooleanSupplier valid,
-                         Set<String> endings, Consumer<String> finish, Runnable failure, List<StoryTimeData.PageCue> cues) {
+                         Set<String> endings, Consumer<String> finish, Runnable failure, List<StoryTimeData.PageCue> cues, Consumer<SceneScript.Page> onPage) {
         if (ScriptTalk.busy(p)) return false;
         SceneScript script;
         try {
@@ -81,6 +82,7 @@ public final class ScenePlayback {
             return false;
         }
         var s = new Session(script,owner,valid,endings,finish,failure);
+        s.onPage = onPage;
         s.cues = cues.stream().map(c -> new StoryTimePayload.Cue(c.group,c.index,StoryTime.target(c.time))).toList();
         active.put(p.getUUID(),s);
         ScriptTalk.clearTargets(p);
@@ -111,6 +113,7 @@ public final class ScenePlayback {
                 } else {
                     s.page = next;
                     s.sequence++;
+                    if (s.onPage != null) s.onPage.accept(next);
                 }
             } catch (IllegalArgumentException ex) {
                 fail(p,s);

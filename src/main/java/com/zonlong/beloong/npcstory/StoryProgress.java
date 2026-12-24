@@ -382,7 +382,11 @@ final class StoryProgress {
                         state.putBoolean(key,true);
                         state.putString(key+"Result",result);
                     },
-                    () -> fail(p,state,"scene","Cannot play " + h.chatbox), h.time_cues);
+                    () -> fail(p,state,"scene","Cannot play " + h.chatbox), h.time_cues, page -> {
+                        for (var trigger : h.page_actions)
+                            if (trigger.group.equals(page.group()) && trigger.index == page.index())
+                                runStage(p,actor(p,line.actor),state,key+"/"+page.group()+"/"+page.index(),trigger.actions);
+                    });
             return;
         }
     }
