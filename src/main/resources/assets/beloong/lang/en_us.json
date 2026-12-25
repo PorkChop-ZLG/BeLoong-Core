@@ -1,5 +1,5 @@
 {
-  "beloong.storytime.status": "%1$s · %2$s | World time %3$s | Source %4$s | Sent target %5$s, moon %6$s, transition %7$s ticks | Client cue session %8$s",
+  "beloong.storytime.status": "%1$s · %2$s | World time %3$s | Source %4$s | Story time %5$s, moon %6$s, transition %7$s ticks | Client cue session %8$s",
   "beloong.storytime.invalid": "Use 0–23999, a preset or real for time, and 0–7, full or real for the moon phase.",
   "block.beloong.ender_dragon_trophy": "Ender Dragon Trophy",
   "block.beloong.ignis_trophy": "Ignis Trophy",

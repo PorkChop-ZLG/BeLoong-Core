@@ -16,15 +16,18 @@ def verify(instance, jar):
     stages = load(root / "npc_script/prologue.json")["stories"]["beloong:prologue"]["stages"]
     index = {row["id"]: row for row in stages}
     assert len(stages) == len(index) == 56
-    limits = [(0,18000,2), (0,19500,3), (0,21000,2), (0,22500,2), (0,23500,2),
-              (1,1500,4), (1,4000,4), (1,7000,7), (1,9500,3), (1,10500,5),
-              (1,11500,3), (1,12500,1), (1,13000,1), (1,14500,3), (2,1000,13)]
+    limits = [(0,18000,2), (0,20000,3), (0,21000,2), (0,23000,1), (0,23900,2),
+              (1,500,1), (1,1500,3), (1,2000,1), (1,3000,3), (1,4000,1),
+              (1,6000,1), (1,7000,2), (1,8000,2), (1,9000,3), (1,9500,1),
+              (1,10500,1), (1,11700,2), (1,12300,3), (1,12800,3), (1,13500,2),
+              (1,15000,3), (2,1500,2), (2,2500,1), (2,3500,2), (2,4500,2),
+              (2,5000,1), (2,5500,5)]
     targets = [(day, value) for day, value, count in limits for _ in range(count)]
     assert "environment" not in index["sleep_cg"]
     for row, target in zip((r for r in stages if r["id"] != "sleep_cg"), targets, strict=True):
         time = row["environment"]["time"]
         assert (time["day"], time["value"]) == target, row["id"]
-        assert time["rate"] == 2 and not time.get("transition"), row["id"]
+        assert time["rate"] == 4 and not time.get("transition"), row["id"]
 
     lessons = {f.stem: load(f) for f in (root / "tutorial/prologue").glob("*.json")}
     assert [s["id"] for s in stages if s.get("route_after_flight")] == ["arena"]
@@ -81,7 +84,7 @@ def verify(instance, jar):
                 assert line(14).splitlines() == ["母亲、龙宫、龙王、末","预言、龙血、化龙"]
                 assert lang[nodes["trial_ready"]["pages"][0]] == "我要召唤铁傀儡了，你准备好了吗？"
                 assert [lang[c["text"]].removeprefix("§e") for c in (yes,no)] == ["我准备好了","还没准备好"]
-    print("POLISH_PASS 56 stages, 2x clock, adaptive guides, talk, trial, 4 pages, packaged notification hooks")
+    print("POLISH_PASS 56 stages, 4x clock, adaptive guides, talk, trial, 4 pages, packaged notification hooks")
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import static com.zonlong.beloong.npcstory.NpcScripts.*;
 import static com.zonlong.beloong.npcstory.StoryTimePayload.*;
 
-/** 服务端按书签选择当前环境，客户端独立推进演出时间。双倍时间与完结留驻随书签保存。 */
+/** 服务端按书签选择当前环境，客户端独立推进演出时间。分组计时与完结留驻随书签保存。 */
 public final class StoryTime {
     private static final String HOLD = "timeHold";
     private static final Map<UUID, State> states = new HashMap<>();
@@ -156,7 +156,8 @@ public final class StoryTime {
         boolean moving = book != null && !natural && StoryTimeClock.moving(stage);
         if (moving) {
             StoryTimeClock.resume(book,stage.environment.time);
-            if (advance) StoryTimeClock.tick(book);
+            if (advance && (stage.environment.time.start == null || state.selection != null
+                    && state.selection.book == book)) StoryTimeClock.tick(book);
         }
         boolean done = book != null && book.getBoolean("cgDone");
         boolean page = stage != null && selected.name.equals(ScenePlayback.owner(p));
@@ -178,16 +179,17 @@ public final class StoryTime {
         state.owner = selected == null ? null : selected.name;
         if (selected != null) {
             base = natural ? LIVE : base(selected.line.environment,stage == null ? null : stage.environment);
-            // An explicit set/restore places the player at that stage's fixed endpoint.
-            if (moving && !book.getBoolean("restore")) {
-                base = new Target(base.value(),base.moon(),0,StoryTimeClock.read(book),stage.environment.time.limit());
+            // 只有旧格式在指令定位时固定到终点。分组从所在组的起点开始。
+            if (moving && (stage.environment.time.start != null || !book.getBoolean("restore"))) {
+                var time = stage.environment.time;
+                base = new Target(base.value(),base.moon(),0,StoryTimeClock.read(book),time.limit(),time.rate);
             } else if (!natural && book != null && stage != null && stage.environment == null
                     && !stage.cg_time_cues.isEmpty()) {
                 // 旧档可能直接停在共眠幕，尚无递交的入场锚点。
                 StoryTimeClock.restoreHold(selected.line,stage,book);
                 if (book.getBoolean("skyHold")) {
                     int entry = StoryTimeClock.read(book);
-                    base = new Target(entry % StoryTimeClock.DAY,base.moon(),0,entry,entry);
+                    base = new Target(entry % StoryTimeClock.DAY,base.moon(),0,entry,entry,0);
                 }
             }
             String visit = book != null && book.hasUUID("visit") ? book.getUUID("visit").toString() : "preparing";
@@ -242,7 +244,13 @@ public final class StoryTime {
             state.preview = preview;
             sync(p);
         }
-        return state.sent;
+        // 查询时读当前书签，不改动用于网络去重的入场包。
+        var msg = state.sent;
+        var base = msg.base();
+        if (base.rate() == 0) return msg;
+        var current = new Target(base.value(),base.moon(),0,StoryTimeClock.read(state.selection.book),
+                base.limit(),base.rate());
+        return new StoryTimePayload(msg.dimension(),msg.source(),current,msg.preview(),msg.session(),msg.cues());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

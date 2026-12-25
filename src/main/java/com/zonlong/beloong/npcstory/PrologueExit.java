@@ -2,10 +2,12 @@ package com.zonlong.beloong.npcstory;
 
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
 import by.dragonsurvivalteam.dragonsurvival.common.items.DragonSoulItem;
+import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.teleport.DimensionTeleport;
 import com.zonlong.beloong.teleport.TeleportTarget;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -59,10 +61,11 @@ public final class PrologueExit {
             // The dimension change can itself award advancements before the epilogue packet arrives.
             UUID visit=state.getUUID("visit");
             PacketDistributor.sendToPlayer(p,new FinalePayload.Transfer(visit,true));
+            var palace=p.serverLevel();
             boolean committed=false;
             try {
                 if (p.changeDimension(target)!=null && p.level().dimension()==Level.OVERWORLD)
-                    committed=commit(p,state,false);
+                    committed=commit(p,state,palace,false);
             } finally {
                 if (!committed) PacketDistributor.sendToPlayer(p,new FinalePayload.Transfer(visit,false));
             }
@@ -75,10 +78,11 @@ public final class PrologueExit {
         if (StoryProgress.saved(p)==null) return ()->{};
         var state=book(p,NAME);
         if (!active(p,NAME,state.getString("stage"))) return ()->{};
-        return ()->commit(p,state,true);
+        var palace=p.serverLevel();
+        return ()->commit(p,state,palace,true);
     }
 
-    private static boolean commit(ServerPlayer p,CompoundTag state,boolean skipped) {
+    private static boolean commit(ServerPlayer p,CompoundTag state,ServerLevel palace,boolean skipped) {
         var line=NpcScripts.lines().get(NAME);
         if (line==null || p.level().dimension()!=Level.OVERWORLD || book(p,NAME)!=state) return false;
         var type=NpcScripts.type(line.actor);
@@ -93,6 +97,10 @@ public final class PrologueExit {
         ScriptTalk.clearTargets(p);
         StoryTime.sync(p);
         if (!skipped) {
+            // 原区块已卸载时交给加载兜底，不强载龙宫。虚空跳关也只走兜底。
+            if (palace.getEntity(round.actor()) instanceof NpcEntity npc && npc.getType()==type
+                    && p.getUUID().equals(npc.owner()))
+                NpcStoryHandler.discardCompletedDouble(npc,"prologue_exit");
             var world=p.server.overworld();
             p.setRespawnPosition(Level.OVERWORLD,world.getSharedSpawnPos(),world.getSharedSpawnAngle(),true,false);
             PacketDistributor.sendToPlayer(p,new FinalePayload(visit,true));

@@ -48,7 +48,7 @@ public final class StoryTimeClient {
         Target target = local.equals(NONE) ? state.base() : local.over(state.base());
         if (!state.preview().equals(NONE)) target = state.preview().over(target);
         if (target.anchor() >= 0) {
-            StoryTimeController.clock(world,target.anchor(),target.limit(),target.moon());
+            StoryTimeController.clock(world,target.anchor(),target.limit(),target.moon(),target.rate());
         } else if (applied.anchor() >= 0 || target.value() != applied.value() || target.moon() != applied.moon()) {
             StoryTimeController.apply(world,target.value(),target.moon(),target.ticks());
         }

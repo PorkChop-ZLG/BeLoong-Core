@@ -13,10 +13,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -93,6 +95,7 @@ public class NpcStoryHandler {
 
     /** 巡检计数器（事件处理器是单例，只注册一次）。 */
     private int tickCounter;
+    private final List<WeakReference<NpcEntity>> loadedDoubles = new ArrayList<>();
 
     /** 已经做过"进度 id 自检"的那次加载代号；-1 = 还没做过（见 {@link #checkStoryIdsOnce}）。 */
     private int checkedReloadStamp = -1;
@@ -116,6 +119,7 @@ public class NpcStoryHandler {
         WARNED_LEGACY_PENDING.clear();
         REVOKING.clear();
         this.warnedUnknownActors.clear();
+        loadedDoubles.clear();
     }
 
     @SubscribeEvent
@@ -316,9 +320,32 @@ public class NpcStoryHandler {
         }
     }
 
+    // 加载事件早于 UUID 验证，此时不查世界、不删实体。等本刻结束再确认实际登记的实例。
+    @SubscribeEvent
+    public void onDoubleLoaded(EntityJoinLevelEvent event) {
+        if (event.loadedFromDisk() && !event.getLevel().isClientSide()
+                && event.getEntity() instanceof NpcEntity npc && npc.owner() != null)
+            loadedDoubles.add(new WeakReference<>(npc));
+    }
+
+    static void discardCompletedDouble(NpcEntity npc, String reason) {
+        UUID owner = npc.owner();
+        if (owner == null || npc.isRemoved() || !(npc.level() instanceof ServerLevel level)
+                || level.getEntity(npc.getUUID()) != npc || NpcPrologueHandler.isPreparing(npc)) return;
+        var story = NpcStoryLoader.INSTANCE.get(npc.getType());
+        if (story == null || story.keepAfterFinish()
+                || !story.requiredDimension().orElse(level.dimension().location()).equals(level.dimension().location())) return;
+        var round = PendingStoryRevoke.current(level.getServer(), owner, npc.getType());
+        if (round == null || !round.completed() || !round.actor().equals(npc.getUUID())) return;
+        npc.discard();
+        BeLoongCore.LOGGER.info("[BeLoong] npc story '{}': removed double '{}' of player '{}' (reason: {}, progress revoked: false)",
+                story.startAdvancement(), npc.getUUID(), owner, reason);
+    }
+
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
         if (!Config.NpcStory.enabled.get()) {
+            loadedDoubles.clear();
             return;
         }
         // ⚠️ 自检放在**这里**（enabled 闸门之后、巡检间隔之前，每 tick 一次 O(1) 判 stamp）：
@@ -328,6 +355,11 @@ public class NpcStoryHandler {
         //   ② 重载后 **1 tick 内**就会重算 storiesWithMissingIds —— 否则在下一轮巡检（≤100 tick）之前，
         //      刚被修好的剧情仍被当成缺失 ⇒ 玩家拿到起点却不生成分身（过去还会被 D21 误撤，该机制已删）。
         checkStoryIdsOnce(event.getServer());
+        while (!loadedDoubles.isEmpty()) {
+            var npc = loadedDoubles.removeLast().get();
+            if (npc != null && !storiesWithMissingIds.contains(npc.getType()))
+                discardCompletedDouble(npc,"finished_on_load");
+        }
         int interval = Math.max(1, Config.NpcStory.reconcileIntervalTicks.get());
         if (++this.tickCounter < interval) {
             return;

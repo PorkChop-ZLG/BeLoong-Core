@@ -54,9 +54,12 @@ final class StoryTimeCommand {
         boolean debug = !msg.preview().equals(NONE);
         var target = debug ? msg.preview().over(msg.base()) : msg.base();
         var source = (debug ? "preview > " : "") + msg.source().split("#",2)[0];
+        String time = target.value() == REAL ? "real" : Integer.toString(target.value());
+        String display = target.rate() == 0 ? time : Math.floorMod(target.anchor(),StoryTimeClock.DAY)
+                + " → " + time + " (×" + target.rate() + ")";
         c.getSource().sendSuccess(() -> Component.translatable("beloong.storytime.status",
                 p.getDisplayName(),msg.dimension().toString(),Math.floorMod(p.level().getDayTime(),24000),
-                source,target.value() == REAL ? "real" : target.value(),target.moon() == REAL ? "real" : target.moon(),
+                source,display,target.moon() == REAL ? "real" : target.moon(),
                 target.ticks(),msg.session().isEmpty() ? "-" : msg.session()),false);
         return 1;
     }

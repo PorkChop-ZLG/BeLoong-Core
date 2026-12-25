@@ -25,13 +25,16 @@ public final class StoryTimeController {
     private static int delta;
     private static int position = REAL;
     private static int limit;
+    private static int rate;
 
     private StoryTimeController() {}
 
-    /** 连续切幕沿用本机最后画出的日刻。登陆、换世界和结束预览使用服务端最新锚点。 */
-    public static void clock(ClientLevel level, int anchor, int ceiling, int moon) {
+    /** 新组直接校准，同组换幕延续画面。固定组可能与上一组共用上限，入场也须立即到位。 */
+    public static void clock(ClientLevel level, int anchor, int ceiling, int moon, int speed) {
         if (owner != level) reset();
-        if (position < 0) position = anchor;
+        if (position < 0 || speed != rate || speed == 0
+                || speed == 4 && (limit != ceiling || anchor == ceiling)) position = anchor;
+        rate = speed;
         limit = Math.max(position,ceiling);
         owner = level;
         phase = moon;
@@ -66,20 +69,20 @@ public final class StoryTimeController {
             if (owner != null) reset();
             return;
         }
-        if (position >= 0) position = StoryTimeClock.position(position,1,limit);
+        if (position >= 0) position = StoryTimeClock.position(position,1,limit,rate);
         else if (elapsed < duration) elapsed++;
     }
 
     public static void reset() {
         owner = null;
         phase = target = position = REAL;
-        duration = elapsed = start = delta = 0;
+        duration = elapsed = start = delta = rate = limit = 0;
     }
 
     private static int displayed(int real) {
         if (position >= 0) {
             float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
-            return Math.min(limit,position + (partial >= .5f ? 1 : 0)) % DAY;
+            return Math.min(limit,position + (int)(Math.clamp(partial,0f,1f) * rate)) % DAY;
         }
         if (elapsed >= duration) return target == REAL ? real : target;
         float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);

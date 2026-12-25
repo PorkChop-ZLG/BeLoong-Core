@@ -111,7 +111,8 @@ def verify(instance, jar, before):
     assert [s["id"] for s in stages[45:]] == (
         "morning_hold curse_talk curse_lesson trial_intro walk_trial golem_trial soul_gift "
         "soul_use soul_change alarm evacuation").split()
-    assert all(s["environment"]["time"]["value"] == 1000 for s in stages[45:])
+    assert [s["environment"]["time"]["value"] for s in stages[45:]] == [
+        2500, 3500, 3500, 4500, 4500, 5000, 5500, 5500, 5500, 5500, 5500]
     assert stages[47]["enter"] == [dict(type="command", value="experience add @s 30 levels", once="prologue_curse_levels")]
     assert stages[49]["arrival"] and stages[49]["route"] == "beloong:mo_route_9"
     assert not any(s.get("hold") for s in stages)

@@ -24,8 +24,12 @@ public final class StoryTimeData {
     }
 
     static final class Time {
-        Integer value, moon_phase, legacy_value;
+        Integer value, moon_phase, legacy_value, start;
         int rate, day;
+
+        int initial() {
+            return day * StoryTimeClock.DAY + start;
+        }
 
         int limit() {
             return day * StoryTimeClock.DAY + value;
@@ -85,16 +89,21 @@ public final class StoryTimeData {
             if (json.has("transition")) integer(json, "transition", 0, path);
             if (json.has("rate")) {
                 integer(json, "rate", 2, path);
+                int rate = json.get("rate").getAsInt();
+                if (json.has("start")) preset(json, "start", TIMES, 23999, path);
                 if (json.has("day")) integer(json, "day", 0, path);
                 if (json.has("legacy_value")) integer(json, "legacy_value", 0, path);
                 if (!json.has("value") || json.get("value").getAsInt() < 0
-                        || json.get("rate").getAsInt() != 2
+                        || (rate != 2 && rate != 4)
+                        || (rate == 4) != json.has("start")
+                        || json.has("start") && (json.has("legacy_value") || json.get("start").getAsInt() < 0
+                                || json.get("start").getAsInt() > json.get("value").getAsInt())
                         || json.has("day") && json.get("day").getAsInt() > StoryTimeClock.MAX_DAY
                         || json.has("legacy_value") && json.get("legacy_value").getAsInt() >= StoryTimeClock.DAY
                         || json.has("transition") && json.get("transition").getAsInt() != 0)
-                    throw new IllegalArgumentException(path + " requires a fixed daily limit, rate=2 and no transition");
-            } else if (json.has("day") || json.has("legacy_value")) {
-                throw new IllegalArgumentException(path + " day/legacy_value requires rate");
+                    throw new IllegalArgumentException(path + " requires rate=4 with 0 <= start <= value or legacy rate=2, no transition");
+            } else if (json.has("day") || json.has("legacy_value") || json.has("start")) {
+                throw new IllegalArgumentException(path + " day/start/legacy_value requires rate");
             }
             if (json.has("restore_ticks")) integer(json, "restore_ticks", 1, path);
             if (json.has("restore")) text(json, "restore", path);

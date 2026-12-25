@@ -108,13 +108,13 @@ def check_script(instance):
     night = stages["sleep_cg"]
     assert night["cutscene"] == "mo_treasure_rest" and night["cutscene_actor"] == "beloong:mo"
     assert "environment" not in night
-    assert stages["bed_rest"]["environment"]["time"]["value"] == 14500
+    assert stages["bed_rest"]["environment"]["time"]["value"] == 15000
     cues = night["cg_time_cues"]
     assert all(cue["cg"] == night["cutscene"] for cue in cues)
     assert [(c["tick"], c["time"]["value"], c["time"]["transition"]) for c in cues] == [
         (60, 18000, 52), (180, 22500, 80), (260, 1000, 40)]
-    for key in ("wake", "breakfast", "morning_hold"):
-        assert stages[key]["environment"]["time"]["value"] == 1000
+    for key, limit in (("wake", 1500), ("breakfast", 1500), ("morning_hold", 2500)):
+        assert stages[key]["environment"]["time"]["value"] == limit
     hint, = stages["breakfast"]["hints"]
     assert hint["chatbox"] == "beloong:prologue/breakfast" and hint["required"] and not hint.get("enter")
     payment, = hint["page_actions"]
