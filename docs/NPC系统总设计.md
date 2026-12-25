@@ -1,6 +1,6 @@
 # NPC 系统总设计
 
-> **现行 rev 13 · 2026-12-24**　[演武场与清晨](plans/2026-12-24-npc-prologue-arena-design.md) · [实施](plans/2026-12-24-npc-prologue-arena-plan.md) · [验收](plans/2026-12-24-npc-prologue-arena-acceptance.md)。新档从苏醒至清晨，N14–N17 待作者验收。冲突处以 rev 13 为准。
+> **现行 rev 14 · 2026-12-25**　[序章终幕](plans/2026-12-25-npc-prologue-finale-design.md) · [实施](plans/2026-12-25-npc-prologue-finale-plan.md) · [验收](plans/2026-12-25-npc-prologue-finale-acceptance.md)。N00–N17 已由作者验收，N18–N22 待作者新档验收。冲突处以 rev 14 为准。
 
 > **历史 rev 12 · 2026-12-24，作者已验收**　[序章与通用教学设计](plans/2026-12-24-npc-prologue-tutorial-design.md) · [技术实施计划](plans/2026-12-24-npc-prologue-tutorial-plan.md) · [验收清单](plans/2026-12-24-npc-prologue-tutorial-acceptance.md)。覆盖新档苏醒至演武场留驻。
 
@@ -1577,3 +1577,10 @@ CG 却播在旧分身上。日志里 `has the start advancement but no double` �
 2. 从化龙开始分幕覆盖视觉时间。白龙保留公共投影，睡眠使用真实幼龙与本人专属末，按 FDLib 自动结束。休息沿用 DS 规则，未新增跳过键、音乐或改服时逻辑。首次装配云龙剑只要放进第二主动槽并关闭面板，无需预先施法。
 3. 私人 ChatBox 允许首屏只列选项。服务端核对当前访问、页序与有效选择后，下一页可用 `page_actions` 触发一次性道具。新立绘为 `morning_gentle`，不替代开场的 `gentle`。本期保留旧世界无迁移、和平模式可能无法推进的边界。
 4. 升级必查 DS 的 `TabButton.tabButtonType`、`AbilityButton.ability/slot/isDragging`、原生技能栏及 `TreasureRestData`，ChatBox 选项 JUMP、FDLib 自动结束和时间交接。模板变动需复核 R7、R8、召唤点、财宝层与镜头。
+
+## 修订 rev 14 · 2026-12-25 · 序章离宫
+
+1. 核心 1.1.5 的对话协议为 9，双端一起更新。保留前 45 幕，第 46 幕 `morning_hold` 开始检查以太龙真实阶段，全线 56 幕。材料不足或超时的放假对白在本幕内播放一次，之后采用真实时间。青年及以上随时可以结束成长教学。
+2. 末的面对面交谈由 F 触发。额外 30 级与空龙魂分别在教学进入和交付第二句执行独立的一次性动作。凝神聚气读取原生等级、进度与面板关闭回执。R9 走南门。铁傀儡开战后计 2400 刻，末接手时隔离本轮伤害与击杀归属，实际落地后才能重试或交付。
+3. 以太龙魂收纳成功后转入惊变、号角和撤离。三行字幕由服务端核实当前访问，主世界落幕四行由客户端关闭。正常撤离和提前虚空救援只在到达主世界后结算本人当前轮次。两路均回收分身，仅正常撤离把个人强制重生点设为主世界默认方块和角度。FTB 只观察进度，不负责授予结局或发龙魂。
+4. 升级复查 DS 的阶段 ID、种族页诅咒控件、凝神聚气原生升级按钮与龙魂组件，另查末的飞行停距、近战目标、击杀归属、跨维加载顺序和模板默认出生点。详见本轮验收记录。

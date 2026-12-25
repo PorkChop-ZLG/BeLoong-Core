@@ -9,12 +9,12 @@ def verify(instance):
     root = instance / "kubejs/data/beloong"
     data = root / "beloong"
     story = load(data / "npc_script/prologue.json")["stories"]["beloong:prologue"]
-    stages = story["stages"]
+    stages = story["stages"][:46]
     assert [s["id"] for s in stages[29:]] == (
         "arena_hold breath_cast breath_scene walk_ring pig_drill sword_intro sword_slot iron_magic "
         "creeper_drill dusk walk_bed bed_talk bed_rest sleep_cg wake breakfast morning_hold"
     ).split()
-    assert [s["id"] for s in stages if s.get("hold")] == ["morning_hold"]
+    assert not any(s.get("hold") for s in stages)
     schedule = [(10, 18000), (1, 22500), (4, 1000), (11, 6000), (3, 9000),
                 (5, 10000), (4, 11500), (1, 13000), (4, 14500), (3, 1000)]
     actual = [s.get("environment", {}).get("time", {}).get("value", 18000) for s in stages]

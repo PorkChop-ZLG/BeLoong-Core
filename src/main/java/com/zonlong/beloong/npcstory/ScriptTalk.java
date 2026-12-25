@@ -89,6 +89,8 @@ public final class ScriptTalk {
 
     private static boolean matches(ServerPlayer p, Choice c) {
         if (c.story != null && (!StoryProgress.active(p,c.story,c.stage) || StoryProgress.awaitingScene(p,c.story))) return false;
+        if (c.story!=null && lines().get(c.story).at(c.stage).trial!=null
+                && !StoryProgress.book(p,c.story).getBoolean("trialRetry")) return false;
         if (c.result != null && StoryProgress.book(p,c.story).getBoolean("answered")) return false;
         var w = c.when;
         if (w == null) return true;

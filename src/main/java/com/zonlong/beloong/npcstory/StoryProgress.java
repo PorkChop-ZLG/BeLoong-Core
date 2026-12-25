@@ -140,6 +140,8 @@ final class StoryProgress {
 
     static void move(ServerPlayer p, String name, Line line, String next, boolean restore) {
         CompoundTag state = new CompoundTag();
+        if (!restore && !DONE.equals(next) && !line.stages.getFirst().id.equals(next)
+                && book(p,name).getBoolean("naturalTime")) state.putBoolean("naturalTime",true);
         state.putString("stage", next);
         state.putUUID("visit", UUID.randomUUID());
         if (line.actor != null) {
@@ -221,6 +223,10 @@ final class StoryProgress {
         var line = lines().get(name);
         var s = line.at(stage);
         if (s == null || !result.equals(s.result)) return;
+        if (s.trial != null) {
+            GolemTrial.retry(p,book(p,name));
+            return;
+        }
         book(p,name).putBoolean("answered",true);
         update(p,name,line);
     }
@@ -260,6 +266,12 @@ final class StoryProgress {
             return;
         }
         if (s.hold) return;
+        if (s.trial!=null) {
+            if (!GolemTrial.tick(p,npc,state,s.trial)) return;
+            state.putBoolean("answered",true);
+        }
+        if (s.soul_use && !PrologueExit.stored(p,state)) return;
+        if (s.narration && !PrologueExit.alarm(p,state)) return;
         if (s.delay > 0 && p.level().getGameTime()-state.getLong("started") < s.delay) return;
         if (s.cutscene != null && !state.getBoolean("cgDone")) {
             if (!StoryCutscene.done(p,s,state)) return;
@@ -309,6 +321,10 @@ final class StoryProgress {
         if (CgCompletionHandler.isPlaying(p) || !runStage(p,npc,state,"finish",s.finish)) return;
         // 指令可触发撤回、切幕等同步回调，不能用旧状态覆盖新轮次。
         if (book(p,name) != state || npc != null && expired(npc)) return;
+        if (s.evacuate) {
+            PrologueExit.leave(p,state);
+            return;
+        }
         int i = line.stages.indexOf(s) + 1;
         String next = i == line.stages.size() ? DONE : line.stages.get(i).id;
         move(p,name,line,next,false);
@@ -324,7 +340,7 @@ final class StoryProgress {
     }
 
     private static boolean complete(ServerPlayer p, Stage s, CompoundTag state) {
-        if (s.hold || s.cutscene != null && !state.getBoolean("cgDone")) return false;
+        if (s.hold || s.narration && !state.getBoolean("captionRead") || s.cutscene != null && !state.getBoolean("cgDone")) return false;
         if (s.tutorial != null && !state.getBoolean("lessonDone")) return false;
         for (int i=0; i<s.hints.size(); i++)
             if (s.hints.get(i).required && !state.getBoolean("hint"+i)) return false;
@@ -356,7 +372,8 @@ final class StoryProgress {
     private static void hints(ServerPlayer p, String name, Stage stage, CompoundTag state) {
         if (stage.hints.isEmpty() || ScriptTalk.busy(p) || p.containerMenu != p.inventoryMenu) return;
         var lesson = com.zonlong.beloong.tutorial.TutorialDefinition.get(stage.tutorial);
-        if (lesson != null && state.getInt("elapsed") < lesson.timeout()) return;
+        if (lesson != null && (state.getInt("elapsed") < lesson.timeout()
+                || "growth".equals(lesson.goal().type()) && StoryTutorial.grown(p))) return;
         for (int i = 0; i < stage.hints.size(); i++) {
             Hint h = stage.hints.get(i);
             String key = "hint" + i;

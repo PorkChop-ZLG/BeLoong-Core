@@ -79,7 +79,8 @@ public record SceneScript(ResourceLocation id, ChatBoxDialogues data) {
             if (!seen.add(page)) continue;
             parents.computeIfAbsent(page,k -> new ArrayList<>());
             var d = at(page);
-            boolean openingChoice = page.equals(START) && d.options != null && d.options.size() >= 2
+            boolean openingChoice = d.options != null && (page.equals(START) && d.options.size() >= 2
+                    || id.toString().equals("beloong:prologue/trial_intro") && d.options.size()==1)
                     && d.options.stream().anyMatch(o -> !o.isLock);
             if (d.dialogBox == null || (!openingChoice && ChatBoxDialogues.getString(d.dialogBox.text).isBlank()) || d.stayTick < 0
                     || !d.command.isBlank() || d.video != null || d.renderEvents != null &&

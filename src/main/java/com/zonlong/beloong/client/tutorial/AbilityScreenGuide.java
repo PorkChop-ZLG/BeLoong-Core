@@ -1,6 +1,8 @@
 package com.zonlong.beloong.client.tutorial;
 
 import by.dragonsurvivalteam.dragonsurvival.client.gui.screens.DragonAbilityScreen;
+import by.dragonsurvivalteam.dragonsurvival.client.gui.screens.DragonSpeciesScreen;
+import by.dragonsurvivalteam.dragonsurvival.client.gui.widgets.buttons.PenaltyButton;
 import by.dragonsurvivalteam.dragonsurvival.client.gui.widgets.buttons.AbilityButton;
 import by.dragonsurvivalteam.dragonsurvival.client.gui.widgets.buttons.TabButton;
 import by.dragonsurvivalteam.dragonsurvival.client.gui.widgets.buttons.generic.ClickHoverButton;
@@ -46,6 +48,62 @@ final class AbilityScreenGuide {
         if (!sword) return "breath_cast";
         if (cooling) return "sword_cooldown";
         return lowMana ? "sword_mana" : "sword_cast";
+    }
+
+    private static long viewed, previous;
+    private static boolean seen;
+    static void resetCurse() {
+        seen=false;
+        viewed=previous=0;
+    }
+
+    private static final class Upgrade {
+        static final Field BUTTON=Widgets.field(AbilityButton.class,"rightLevelButton");
+    }
+
+    static boolean cursePanel(Screen screen) {
+        return screen instanceof DragonSpeciesScreen || screen instanceof DragonAbilityScreen;
+    }
+
+    static GuideFrame curse(Screen screen,String ability,boolean maxed) throws IllegalAccessException {
+        boolean species=screen instanceof DragonSpeciesScreen;
+        boolean panel=screen instanceof DragonAbilityScreen;
+        GuideBox penalties=null, speciesTab=null, magicTab=null;
+        GuideFrame level=new GuideFrame("curse_level");
+        for (var child:screen.children()) {
+            if (!(child instanceof AbstractWidget w) || !w.visible || w.getWidth()<=0 || w.getHeight()<=0) continue;
+            var box=GuideBox.at(w.getX(),w.getY(),w.getWidth(),w.getHeight());
+            if (w instanceof PenaltyButton) penalties=penalties==null?box:penalties.union(box);
+            if (w instanceof TabButton) {
+                Object tab=Widgets.TAB.get(w);
+                if (tab==TabButton.TabButtonType.SPECIES_TAB) speciesTab=box;
+                if (tab==TabButton.TabButtonType.ABILITY_TAB) magicTab=box;
+            }
+            if (panel && w instanceof AbilityButton) {
+                var skill=(DragonAbilityInstance)Widgets.SKILL.get(w);
+                if (skill==null || !skill.key().location().toString().equals(ability)) continue;
+                if (Upgrade.BUTTON.get(w) instanceof AbstractWidget up && up.visible) {
+                    level.focus(GuideBox.at(up.getX(),up.getY(),up.getWidth(),up.getHeight()));
+                    level.arrow=true;
+                }
+                level.focus(box);
+            }
+        }
+        if (species && !seen) {
+            long now=net.minecraft.Util.getMillis();
+            if (previous!=0) viewed+=Math.clamp(now-previous,0L,100L);
+            previous=now;
+            seen=viewed>=3000;
+            if (!seen) return new GuideFrame("curse_read").focus(penalties);
+        }
+        if (maxed && seen) return new GuideFrame("curse_close");
+        if (panel && !maxed) {
+            if (level.targets.isEmpty()) level.message="curse_scroll";
+            return level;
+        }
+        if (speciesTab==null && magicTab==null) return new GuideFrame("curse_return");
+        return seen ? new GuideFrame("curse_magic").focus(magicTab)
+                : new GuideFrame("curse_species").focus(speciesTab);
     }
 
     static GuideFrame locate(Screen screen, String ability, int slot) throws IllegalAccessException {

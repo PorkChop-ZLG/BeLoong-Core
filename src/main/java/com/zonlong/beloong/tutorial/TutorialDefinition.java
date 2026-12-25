@@ -18,7 +18,7 @@ public record TutorialDefinition(String mode, Goal goal, List<Step> steps, Strin
     }
     public record Trade(String category,String merchant,int count) {}
     private static final Set<String> TYPES = Set.of("dragon_flying","dragon_gliding","dragon","consume","purchase",
-            "sell","craft","rejection","land","waystone","ability_cast","ability_slot","arena_combat","treasure_rest","treasure_wake");
+            "sell","craft","rejection","land","waystone","ability_cast","ability_slot","arena_combat","treasure_rest","treasure_wake","growth","curse");
     private static volatile Map<ResourceLocation,TutorialDefinition> entries = Map.of();
 
     public static Map<ResourceLocation,TutorialDefinition> parse(Map<ResourceLocation,JsonElement> files) {
@@ -48,6 +48,15 @@ public record TutorialDefinition(String mode, Goal goal, List<Step> steps, Strin
                 d.goal.items.forEach(ResourceLocation::parse);
             }
             var g = d.goal;
+            if ("growth".equals(g.type)) {
+                if (g.items == null || g.items.size()!=2 || d.timeout<=0 || g.items.getFirst().equals(g.items.getLast()))
+                    throw new IllegalArgumentException("Growth requires two distinct items and a timeout");
+                g.items.forEach(ResourceLocation::parse);
+            }
+            if ("curse".equals(g.type)) {
+                ResourceLocation.parse(g.ability);
+                ResourceLocation.parse(g.advancement);
+            }
             if (Set.of("ability_cast","ability_slot","arena_combat").contains(g.type)) {
                 if (g.ability == null || ResourceLocation.tryParse(g.ability)==null)
                     throw new IllegalArgumentException("Missing ability " + id);

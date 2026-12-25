@@ -26,19 +26,18 @@ public final class OpeningNarration extends Screen {
         }
     }
     private record Timeline(String prompt, int promptAt, List<Caption> captions) {
-        private static final ResourceLocation FILE = ResourceLocation.parse("beloong:opening/narration.json");
         private static final Timeline DEFAULT = new Timeline("beloong.opening.continue",10500,List.of(
                 new Caption("beloong.opening.cry",600,200,2800,420,0,1.3f),
                 new Caption("beloong.opening.dream",3200,800,0,0,-1,1),
                 new Caption("beloong.opening.nightmare",3200,800,0,0,0,1),
                 new Caption("beloong.opening.echo",7000,1050,0,0,2,1)));
 
-        static Timeline load() {
-            var resource = Minecraft.getInstance().getResourceManager().getResource(FILE);
+        static Timeline load(ResourceLocation file) {
+            var resource = Minecraft.getInstance().getResourceManager().getResource(file);
             if (resource.isEmpty()) return DEFAULT;
             try (var reader = resource.orElseThrow().openAsReader()) {
                 var value = new Gson().fromJson(reader, Timeline.class);
-                if (value.promptAt < 1 || value.promptAt > 120000 || !I18n.exists(value.prompt)
+                if (value.promptAt < 1 || value.promptAt > 120000 || !value.prompt.isEmpty() && !I18n.exists(value.prompt)
                         || value.captions.isEmpty() || value.captions.size() > 32)
                     throw new IllegalArgumentException("Invalid prompt or caption count");
                 for (Caption c : value.captions) {
@@ -49,7 +48,7 @@ public final class OpeningNarration extends Screen {
                 }
                 return value;
             } catch (IOException | RuntimeException ex) {
-                BeLoongCore.LOGGER.warn("[BeLoong] opening: invalid {}, using default narration", FILE, ex);
+                BeLoongCore.LOGGER.warn("[BeLoong] opening: invalid {}, using default narration", file, ex);
                 return DEFAULT;
             }
         }
@@ -63,11 +62,24 @@ public final class OpeningNarration extends Screen {
     private long last, elapsed, confirmed;
     private boolean released;
 
-    private OpeningNarration(UUID token) {
+    private final String part;
+
+    private OpeningNarration(UUID token) { this(token,"narration"); }
+
+    private OpeningNarration(UUID token,String part) {
         super(Component.translatable("beloong.opening.continue"));
         this.token = token;
-        timeline = token == null ? Timeline.DEFAULT : Timeline.load();
+        this.part=part;
+        timeline = token == null ? Timeline.DEFAULT : Timeline.load(ResourceLocation.parse("beloong:opening/"+part+".json"));
         this.world = Minecraft.getInstance().level;
+    }
+
+    public static void finale(UUID id,boolean ending) {
+        var mc=Minecraft.getInstance();
+        if (active!=null && id.equals(active.token)) return;
+        release();
+        decidedWorld=mc.level;
+        active=new OpeningNarration(id,ending?"epilogue":"alarm");
     }
 
     public static void prepare(UUID id) {
@@ -123,10 +135,16 @@ public final class OpeningNarration extends Screen {
     @Override public boolean mouseClicked(double x,double y,int button) {
         if (button != 0 || token == null || confirmed != 0 || !released || !minecraft.isWindowActive()) return true;
         released = false;
-        if (elapsed < timeline.promptAt) elapsed = timeline.promptAt;
+        if (elapsed < timeline.promptAt) {
+            if (part.equals("narration")) elapsed = timeline.promptAt;
+        }
         else {
             confirmed = Util.getMillis();
-            PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
+            if (part.equals("epilogue")) release();
+            else if (part.equals("alarm")) {
+                PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
+                release();
+            } else PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
         }
         return true;
     }
@@ -162,7 +180,7 @@ public final class OpeningNarration extends Screen {
         for (Caption c : timeline.captions) {
             line(g,c.key,height/2 - (int)(font.lineHeight*c.scale/2) + gap*c.row,c.opacity(elapsed)*alpha,c.scale);
         }
-        if (elapsed >= timeline.promptAt && confirmed == 0)
+        if (!timeline.prompt.isEmpty() && elapsed >= timeline.promptAt && confirmed == 0)
             line(g,timeline.prompt,(int)(height*.84),.74+.19*Math.sin(now/550.0),.9f);
     }
 }

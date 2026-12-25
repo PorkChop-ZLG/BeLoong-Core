@@ -36,7 +36,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Server-only. A kill advancement belongs to the player. A practice mob belongs to one attempt. */
 public final class ArenaEncounter {
-    private static final String TARGET = "beloong.arena_target";
+    static final String TARGET = "beloong.arena_target";
     private static final String RETRY = "arenaRetry";
     private static final Map<UUID, Encounter> active = new HashMap<>();
     private static final Map<UUID, Encounter> targets = new HashMap<>();
@@ -182,7 +182,7 @@ public final class ArenaEncounter {
         var next = event.getNewAboutToBeSetTarget();
         if (next == null) return;
         var attacker = owner(event.getEntity());
-        if ((next instanceof NpcEntity npc && !npc.canBeSeenAsEnemy())
+        if (GolemTrial.forbidden(event.getEntity(),next) || (next instanceof NpcEntity npc && !npc.canBeSeenAsEnemy())
                 || (attacker != null && next != attacker.player) || owner(next) != null) {
             event.setCanceled(true);
         }
@@ -190,6 +190,7 @@ public final class ArenaEncounter {
 
     @SubscribeEvent
     public void hurt(LivingIncomingDamageEvent event) {
+        if (GolemTrial.immune(event.getEntity(),event.getSource().getEntity())) event.setCanceled(true);
         var victim = owner(event.getEntity());
         if (victim != null && event.getSource().getEntity() instanceof ServerPlayer p && p != victim.player)
             event.setCanceled(true);
@@ -207,7 +208,10 @@ public final class ArenaEncounter {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void limitBlast(LivingDamageEvent.Pre event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !event.getSource().is(DamageTypeTags.IS_EXPLOSION)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (GolemTrial.protectedHit(player,event.getSource().getEntity(),event.getSource().is(DamageTypeTags.IS_FALL)))
+            event.setNewDamage(ArenaRules.nonlethalDamage(event.getNewDamage(),player.getHealth(),player.getAbsorptionAmount()));
+        if (!event.getSource().is(DamageTypeTags.IS_EXPLOSION)) return;
         var encounter = owner(event.getSource().getDirectEntity());
         if (encounter != null && encounter.player == player && encounter.goal.nonlethal_explosion()) {
             event.setNewDamage(ArenaRules.nonlethalDamage(event.getNewDamage(),player.getHealth(),player.getAbsorptionAmount()));
@@ -232,6 +236,7 @@ public final class ArenaEncounter {
 
     @SubscribeEvent
     public void afterTick(ServerTickEvent.Post event) {
+        GolemTrial.sweep();
         active.values().removeIf(encounter -> {
             if (encounter.valid()) return false;
             encounter.removeTarget();
@@ -242,6 +247,7 @@ public final class ArenaEncounter {
     @SubscribeEvent
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            GolemTrial.cancel(player);
             var encounter = active.remove(player.getUUID());
             if (encounter != null) encounter.removeTarget();
         }
@@ -249,6 +255,7 @@ public final class ArenaEncounter {
 
     @SubscribeEvent
     public void stop(ServerStoppedEvent event) {
+        GolemTrial.clear();
         active.clear();
         targets.clear();
     }

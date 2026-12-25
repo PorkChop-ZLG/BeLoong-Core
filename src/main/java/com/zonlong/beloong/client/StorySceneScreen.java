@@ -38,7 +38,7 @@ final class StorySceneScreen extends ChatBoxScreen {
     };
     private SceneScript.Page page = SceneScript.START;
     private int sequence;
-    private long entered, leaving, actorEntered;
+    private long entered, leaving, actorEntered, interruptAt;
     private boolean finished;
     private int finalChoice = SceneScript.NEXT;
 
@@ -136,7 +136,7 @@ final class StorySceneScreen extends ChatBoxScreen {
     }
 
     private boolean choicesOnly() {
-        return page.equals(SceneScript.START) && !chatOptions.isEmpty()
+        return !chatOptions.isEmpty()
                 && com.zhenshiz.chatbox.data.ChatBoxDialogues.getString(script.at(page).dialogBox.text).isBlank();
     }
 
@@ -145,7 +145,7 @@ final class StorySceneScreen extends ChatBoxScreen {
     }
 
     private void advance(int choice) {
-        if (transitioning()) return;
+        if (transitioning() || interruptedPage() && interruptAt==0) return;
         var next = script.ending(page) != null ? SceneScript.FINISH : script.advance(page,choice);
         if (next == SceneScript.FINISH) {
             finalChoice = choice;
@@ -159,10 +159,14 @@ final class StorySceneScreen extends ChatBoxScreen {
         showPage();
     }
 
+    private boolean interruptedPage() {
+        return script.id().toString().equals("beloong:prologue/soul_change") && script.ending(page)!=null;
+    }
+
     @Override public void dialogBoxClick() {
         if (transitioning() || tick < stayTick) return;
         if (!dialogBox.isAllOver) super.dialogBoxClick();
-        else if (shouldGotoNext()) advance(SceneScript.NEXT);
+        else if (!interruptedPage() && shouldGotoNext()) advance(SceneScript.NEXT);
     }
 
     @Override public void tick() {
@@ -173,6 +177,10 @@ final class StorySceneScreen extends ChatBoxScreen {
             }
         } else if (!transitioning()) {
             scoped(() -> { super.tick(); return true; },false);
+            if (leaving==0 && interruptedPage() && dialogBox.isAllOver) {
+                if (interruptAt==0) interruptAt=Util.getMillis()+500;
+                if (Util.getMillis()>=interruptAt) advance(SceneScript.NEXT);
+            }
         }
     }
 
@@ -196,6 +204,8 @@ final class StorySceneScreen extends ChatBoxScreen {
             long now = Util.getMillis();
             float f = Math.clamp((leaving == 0 ? now-entered : FADE_MS-(now-leaving))/(float)FADE_MS,0f,1f);
             float alpha = 100*f*f*(3-2*f);
+            if (leaving!=0 && (interruptedPage() || script.id().toString().equals("beloong:prologue/evacuation")))
+                graphics.fill(0,0,width,height,0xff000000);
             if (fadeFromBlack && leaving == 0 && alpha < 100)
                 graphics.fill(0,0,width,height,Math.round(255*(1-alpha/100)) << 24);
             if (alpha < .1f) return true;

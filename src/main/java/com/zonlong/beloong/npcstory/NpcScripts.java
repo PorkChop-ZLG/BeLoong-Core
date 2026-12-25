@@ -89,7 +89,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Stage {
         String id, result, history, event, route, mirror, tutorial, cutscene, cutscene_actor;
-        boolean hold;
+        boolean hold, soul_use, narration, evacuate;
+        Trial trial;
         int delay;
         StoryTimeData.Environment environment;
         List<StoryTimeData.CgCue> cg_time_cues = List.of();
@@ -99,6 +100,12 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         double[] area;
         List<Action> enter = List.of(), finish = List.of();
         List<Hint> hints = List.of();
+    }
+
+    static final class Trial {
+        String entity, advancement;
+        double[] spawn, bounds, watch, landing;
+        int ticks;
     }
 
     static final class PageActions {
@@ -249,7 +256,24 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         seen.clear();
         for (Stage s : line.stages) {
             require(s.id.matches("[a-z0-9_.-]+") && !s.id.equals("done") && seen.add(s.id), "Invalid stage " + s.id);
-            require(s.result != null || s.event != null || s.area != null || s.history != null ||
+            int special = (s.trial!=null?1:0)+(s.narration?1:0)+(s.evacuate?1:0)+(s.soul_use?1:0);
+            require(special==0 || special==1 && line.prologue && PrologueExit.NAME.equals(name) && !s.hold, "Invalid prologue objective "+s.id);
+            if (s.evacuate) require(s==line.stages.getLast() && s.hints.stream().anyMatch(h->h.required
+                    && "beloong:prologue/evacuation".equals(h.chatbox)), "Missing evacuation scene");
+            if (s.narration) require("alarm".equals(s.id), "Invalid alarm stage");
+            if (s.soul_use) require("soul_use".equals(s.id), "Invalid soul stage");
+            if (s.trial!=null) {
+                Trial t=s.trial;
+                require("retry_trial".equals(s.result) && t.ticks>0 && "minecraft:iron_golem".equals(t.entity), "Invalid trial");
+                type(t.entity);
+                advancement(t.advancement,false);
+                require(t.bounds!=null && t.bounds.length==6 && Arrays.stream(t.bounds).allMatch(Double::isFinite), "Invalid trial bounds");
+                for (double[] point : new double[][]{t.spawn,t.watch,t.landing}) {
+                    require(point!=null && point.length==3, "Invalid trial point");
+                    for(int k=0;k<3;k++) require(point[k]>=t.bounds[k] && point[k]<=t.bounds[k+3], "Trial point outside arena");
+                }
+            }
+            require(s.narration || s.soul_use || s.result != null || s.event != null || s.area != null || s.history != null ||
                     s.dragon != null || s.arrival || s.hold || s.cutscene != null || s.tutorial != null
                     || s.hints.stream().anyMatch(h -> h.required), "Missing objective " + s.id);
             require(s.delay >= 0 && (!s.hold || s == line.stages.getLast()), "Invalid delay/hold " + s.id);
@@ -387,6 +411,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             stories.forEach((name,line) -> validate(name, line, stories));
             for (var lesson : lessons.values()) {
                 var goal = lesson.goal();
+                if ("curse".equals(goal.type())) advancement(goal.advancement(),false);
                 if (goal.type().equals("arena_combat")) {
                     type(goal.entity());
                     advancement(goal.advancement(),false);

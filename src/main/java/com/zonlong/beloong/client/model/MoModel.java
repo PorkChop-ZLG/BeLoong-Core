@@ -149,9 +149,27 @@ public class MoModel extends GeoModel<MoEntity> {
         // 原模 Head_Face_1 双颊斜线复用嘴部浅红像素。逐实体重置共享骨骼，不覆盖待机动作。
         var blush = getAnimationProcessor().getBone("blush");
         if (blush == null) return;
-        int ticks = NpcDialogueScreen.lineTicks(mo.getId(), "beloong.prologue.n12.line02");
+        int id = mo.getId();
+        int ticks = Math.max(NpcDialogueScreen.lineTicks(id, "beloong.prologue.n12.line02"),
+                NpcDialogueScreen.lineTicks(id, "beloong.prologue.n19.line02"));
         blush.setHidden(ticks == 0);
         blush.setScaleY(ticks == 0 ? 1f : 0.75f * Math.min(ticks / 6f, 1f));
+        // 只在交谈待机时调整眉骨。傲然扬眉，谈到诅咒时眉尾下垂。
+        if (mo.state() != com.zonlong.beloong.entity.NpcState.IDLE || !mo.emote().isEmpty()) return;
+        int proud = NpcDialogueScreen.lineTicks(id, "beloong.prologue.n19.line04");
+        int sad = Math.max(NpcDialogueScreen.lineTicks(id, "beloong.prologue.n19.line11"),
+                Math.max(NpcDialogueScreen.lineTicks(id, "beloong.prologue.n19.line12"),
+                        NpcDialogueScreen.lineTicks(id, "beloong.prologue.n19.line13")));
+        float lift = .18f * Math.min(proud / 6f, 1f);
+        float tilt = .15f * Math.min(sad / 6f, 1f);
+        var left = getAnimationProcessor().getBone("LeftEye_UP_brow");
+        var right = getAnimationProcessor().getBone("RightEye_UP_brow");
+        if (left != null && right != null) {
+            left.setPosY(lift);
+            right.setPosY(lift);
+            left.setRotZ(tilt);
+            right.setRotZ(-tilt);
+        }
     }
 
     @Override

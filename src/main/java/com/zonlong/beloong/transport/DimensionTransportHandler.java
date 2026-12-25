@@ -101,7 +101,8 @@ public class DimensionTransportHandler {
             return;
         }
 
-        player.changeDimension(transition);
+        var rescue = com.zonlong.beloong.npcstory.PrologueExit.beforeRescue(player);
+        if (player.changeDimension(transition)!=null) rescue.run();
         TICK_COUNTERS.remove(player.getUUID());
 
         LOGGER.debug("[BeLoongCore] {} fell out of {} and was returned to the overworld spawn ({}, {}, {})",

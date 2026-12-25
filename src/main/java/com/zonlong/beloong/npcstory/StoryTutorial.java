@@ -86,6 +86,8 @@ public final class StoryTutorial {
 
     private static boolean reached(ServerPlayer p, Active a, CompoundTag f) {
         return switch (a.type()) {
+            case "growth" -> grown(p) && !ScenePlayback.playing(p);
+            case "curse" -> a.state.getBoolean("abilityClosed") && curseComplete(p,a);
             case "dragon" -> DragonStateProvider.isDragon(p) && (a.def.goal().items() == null
                     || a.def.goal().items().contains(DragonStateProvider.getData(p).speciesKey().location().toString()));
             case "dragon_flying" -> DragonStateProvider.isDragon(p) && ServerFlightHandler.isFlying(p);
@@ -105,6 +107,36 @@ public final class StoryTutorial {
             case "treasure_wake" -> !TreasureRestData.getData(p).isResting();
             default -> false;
         };
+    }
+
+    private static boolean curseComplete(ServerPlayer p, Active a) {
+        var goal = a.def.goal();
+        return StoryProgress.earned(p,goal.advancement()) && ArenaMagic.level(p,goal.ability()) >= 8;
+    }
+
+    static boolean grown(ServerPlayer p) {
+        if (!DragonStateProvider.isDragon(p)) return false;
+        var data = DragonStateProvider.getData(p);
+        return FinaleRules.grown(data.speciesKey().location().toString(), data.stageKey().location().toString());
+    }
+
+    private static String growthGuide(ServerPlayer p, Active a) {
+        if (a.state.getBoolean("hint0")) {
+            a.state.putBoolean("naturalTime",true);
+            return "growth_rest";
+        }
+        var items = a.def.goal().items();
+        boolean bone = has(p,items.get(0)), heart = has(p,items.get(1));
+        if (!bone && !heart) {
+            // Allow a full-inventory breakfast dropped at the player's feet to be picked up.
+            if (a.state.getInt("elapsed")>=100) a.state.putInt("elapsed",a.def.timeout());
+            return "growth_pickup";
+        }
+        return !bone || item(p.getMainHandItem()).equals(items.get(1)) ? "growth_heart" : "growth";
+    }
+
+    private static boolean has(ServerPlayer p,String id) {
+        return p.getInventory().contains(stack -> !stack.isEmpty() && id.equals(item(stack)));
     }
 
     private static boolean onPile(ServerPlayer p, TutorialDefinition.Goal goal) {
@@ -174,7 +206,10 @@ public final class StoryTutorial {
         if (!achieved && a.type().equals("ability_slot")
                 && ArenaMagic.equipped(p,a.def.goal().ability(),a.def.goal().slot())) guide = "sword_close";
         if (!achieved && a.type().equals("treasure_rest") && onPile(p,a.def.goal())) guide = "bed_use";
-        if (a.def.timeout() > 0 && !achieved) {
+        if (!achieved && a.type().equals("growth")) guide = growthGuide(p,a);
+        if (!achieved && a.type().equals("curse") && a.state.getBoolean("abilityOpened")
+                && curseComplete(p,a)) guide = "curse_close";
+        if (a.def.timeout() > 0 && !achieved && !ScriptTalk.busy(p)) {
             int t = state.getInt("elapsed");
             if (t < a.def.timeout()) state.putInt("elapsed",t+1);
         }
@@ -185,10 +220,12 @@ public final class StoryTutorial {
 
     public static void window(ServerPlayer p, UUID visit, boolean open, int sequence) {
         Active a = current(p);
-        if (a == null || !a.visit().equals(visit) || !Set.of("purchase","sell","ability_slot").contains(a.type())) return;
+        if (a == null || !a.visit().equals(visit) || !Set.of("purchase","sell","ability_slot","curse").contains(a.type())) return;
         if (sequence <= sequences.getOrDefault(p.getUUID(),0)) return;
         sequences.put(p.getUUID(), sequence);
-        if (a.type().equals("ability_slot")) {
+        if (a.type().equals("ability_slot") || a.type().equals("curse")) {
+            if (open) a.state.putBoolean("abilityOpened",true);
+            if (a.type().equals("curse") && !a.state.getBoolean("abilityOpened")) return;
             // DS switches directly from its container screen to the non-container
             // ability tab. Esc may leave the server menu open and block the next scene.
             if (!open && p.containerMenu instanceof DragonContainer) p.closeContainer();
@@ -265,6 +302,7 @@ public final class StoryTutorial {
 
     @SubscribeEvent
     public void eat(LivingEntityUseItemEvent.Finish e) {
+        if (e.getEntity() instanceof ServerPlayer player) PrologueExit.onUse(player,e.getResultStack());
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
         if (recordItem(p,"consume",e.getItem(),"ate")) return;
         var food = TutorialDefinition.get("beloong:prologue/food");
@@ -304,6 +342,11 @@ public final class StoryTutorial {
                 + " purchases=" + f.getInt("qty0") + "/" + f.getInt("qty1")
                 + " ate=" + f.getBoolean("ate") + " crafted=" + f.getBoolean("crafted")
                 + " rejected=" + f.getBoolean("rejected") + " sold=" + f.getBoolean("sold");
+    }
+
+    static void finish(ServerPlayer p) {
+        display(p,null);
+        cleanup(p);
     }
 
     static void cleanup(ServerPlayer p) {

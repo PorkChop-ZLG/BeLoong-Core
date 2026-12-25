@@ -140,7 +140,8 @@ public final class StoryTime {
         state.owner = selected == null ? null : selected.name;
         if (selected != null) {
             var stage = selected.stage;
-            base = base(selected.line.environment,stage == null ? null : stage.environment);
+            base = selected.book!=null && selected.book.getBoolean("naturalTime")
+                    ? LIVE : base(selected.line.environment,stage == null ? null : stage.environment);
             String visit = selected.book != null && selected.book.hasUUID("visit")
                     ? selected.book.getUUID("visit").toString() : "preparing";
             source = selected.name + "/" + (stage == null ? StoryProgress.DONE : stage.id) + "#" + visit;

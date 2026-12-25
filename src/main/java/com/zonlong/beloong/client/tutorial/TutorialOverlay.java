@@ -37,7 +37,7 @@ public final class TutorialOverlay {
     }
 
     private static boolean slotLesson() {
-        return id.equals("sword_slot") || id.equals("sword_close");
+        return id.equals("sword_slot") || id.equals("sword_close") || id.startsWith("curse_");
     }
 
     private static boolean castLesson() {
@@ -63,6 +63,7 @@ public final class TutorialOverlay {
                 fading = id;
                 finished = now;
             } else fading = "";
+            if (next.equals("curse_lesson") && !id.startsWith("curse_")) AbilityScreenGuide.resetCurse();
             id = next;
             started = now;
             broken = null;
@@ -89,7 +90,9 @@ public final class TutorialOverlay {
         if (mc.player == null || mc.level == null) return;
         if (slotLesson()) {
             boolean open = mc.screen != null;
-            if (skillWindow == null || skillWindow != open) {
+            // An unrelated menu must neither satisfy the visit nor report an early close.
+            boolean report = !id.startsWith("curse_") || !open || AbilityScreenGuide.cursePanel(mc.screen);
+            if (report && (skillWindow == null || skillWindow != open)) {
                 skillWindow = open;
                 TutorialBridge.skillWindow(open);
             }
@@ -147,7 +150,14 @@ public final class TutorialOverlay {
         Screen screen = event.getScreen();
         if (id.isEmpty() || screen != Minecraft.getInstance().screen) return;
         GuideFrame frame;
-        if (id.equals("sword_close")) {
+        if (id.startsWith("curse_")) {
+            try {
+                frame=AbilityScreenGuide.curse(screen,ability,id.equals("curse_close"));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                incompatible(screen,ex);
+                frame=new GuideFrame("curse_return");
+            }
+        } else if (id.equals("sword_close")) {
             frame = new GuideFrame("sword_close");
         } else if (id.equals("sword_slot")) {
             if (screen == broken) frame = new GuideFrame("sword_drag");

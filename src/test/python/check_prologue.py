@@ -42,8 +42,9 @@ used = set()
 story = read(scripts / "prologue.json")["stories"]["beloong:prologue"]
 assert story["environment"]["time"]["value"] == "midnight"
 stages = {s["id"]: s for s in story["stages"]}
-assert len(stages) == len(story["stages"]) == 46
-assert list(stages)[-1] == "morning_hold" and stages["morning_hold"]["hold"]
+assert len(stages) == len(story["stages"]) == 56
+assert list(stages)[45] == "morning_hold" and not any(s.get("hold") for s in stages.values())
+assert list(stages)[-1] == "evacuation" and stages["evacuation"]["evacuate"]
 assert stages["arena_hold"]["result"] == "try_breath"
 assert "farewell" not in stages
 assert [s["waystone"] for s in stages.values() if "waystone" in s] == [[0,78,-57], [0,64,150]]
@@ -95,7 +96,8 @@ for stage in stages.values():
                     lookup(page["dialogBox"]["text"])
                     lookup(page["dialogBox"]["name"])
                 else:
-                    assert stage["id"] == "dusk" and index == 0 and len(page["options"]) == 2
+                    assert (stage["id"] == "dusk" and index == 0 and len(page["options"]) == 2
+                            or stage["id"] == "trial_intro" and index in (6, 7) and len(page["options"]) == 1)
                 for actor in page["portrait"]:
                     path = theme["portrait"][actor]["texture"].replace("beloong:", "assets/beloong/")
                     image = jar.read(path)
@@ -120,7 +122,7 @@ for script in scripts.glob("*.json"):
     for role in read(script).get("roles", []):
         nodes = role["nodes"]
         for root in nodes["start"]["choices"]:
-            if not root.get("direct"):
+            if not root.get("direct") or root.get("story") != "beloong:prologue":
                 continue
             stage = stages[root["stage"]]
             if "next" not in root:
@@ -146,5 +148,9 @@ for script in scripts.glob("*.json"):
 assert results == {key for key,s in stages.items() if "result" in s}
 for key in used:
     assert re.findall(r"§.|%[0-9$]*s",langs[0][key]) == re.findall(r"§.|%[0-9$]*s",langs[1][key]),key
+for part in ("alarm","epilogue"):
+    path = args.instance / f"kubejs/assets/beloong/opening/{part}.json"
+    for caption in read(path)["captions"]:
+        lookup(caption["key"])
 assert not {k for k in langs[0] if k.startswith("beloong.prologue.n")} - used
 print(f"PROLOGUE_PASS {len(stages)} stages, {scenes} scenes, {len(results)} talk outcomes, {len(used)} bilingual keys")

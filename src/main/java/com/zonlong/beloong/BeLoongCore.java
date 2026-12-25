@@ -214,7 +214,8 @@ public class BeLoongCore {
                 TreasureSyncPayload.STREAM_CODEC,
                 TreasureSyncPayload::handleClient);
         // 对话打开与回复共享一个协议版本。客户端与服务端需要一起更新。
-        PayloadRegistrar dialogueRegistrar = registrar.versioned("8");
+        PayloadRegistrar dialogueRegistrar = registrar.versioned("9");
+        com.zonlong.beloong.npcstory.FinalePayload.register(dialogueRegistrar);
         dialogueRegistrar.playToClient(ArenaMarkerPayload.TYPE, ArenaMarkerPayload.STREAM_CODEC, ArenaMarkerPayload::handleClient);
         dialogueRegistrar.playToClient(TutorialPayload.TYPE, TutorialPayload.CODEC, TutorialPayload::receive);
         dialogueRegistrar.playToServer(TutorialPayload.Window.TYPE, TutorialPayload.Window.CODEC, TutorialPayload.Window::receive);

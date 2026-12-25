@@ -19,6 +19,11 @@ public final class ArenaMagic {
         return ResourceKey.create(DragonAbility.REGISTRY, ResourceLocation.parse(id));
     }
 
+    public static int level(ServerPlayer player, String ability) {
+        var instance = MagicData.getData(player).getAbility(key(ability));
+        return instance == null ? 0 : instance.level();
+    }
+
     public static boolean cast(ServerPlayer player, String ability, int fallbackSlot, CompoundTag state) {
         if (state.getBoolean("lessonDone")) return true;
         var dragon = DragonStateProvider.getData(player);
