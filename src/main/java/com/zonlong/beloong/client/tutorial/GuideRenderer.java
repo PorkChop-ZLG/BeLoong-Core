@@ -38,6 +38,7 @@ final class GuideRenderer {
         Font font = mc.font;
         KeyMapping first = switch (id) {
             case "flight", "land" -> mapping(FLIGHT);
+            case "takeoff" -> mc.options.keyJump;
             case "glide" -> mc.options.keySprint;
             case "talk_mo", "talk_white", "shop_buy", "shop_sell" -> mapping(TALK);
             case "food", "arena_stone" -> mc.options.keyUse;
@@ -57,7 +58,8 @@ final class GuideRenderer {
             if (!segments[i].isEmpty()) pieces.add(new Piece(segments[i],font.width(segments[i]),false,false));
             if (i+1 == segments.length) break;
             KeyMapping key = i == 0 ? first : second;
-            String label = key == null || key.isUnbound() ? message("unbound").getString() : key.getTranslatedKeyMessage().getString();
+            String label = id.equals("shop_done") || id.equals("sell_done") ? "Esc"
+                    : key == null || key.isUnbound() ? message("unbound").getString() : key.getTranslatedKeyMessage().getString();
             if (font.width(label) > max-12) label = font.plainSubstrByWidth(label,max-21)+"…";
             pieces.add(new Piece(label,font.width(label)+12,true,key != null && key.isDown()));
         }
@@ -99,6 +101,10 @@ final class GuideRenderer {
     static void screen(GuiGraphics g, GuideFrame frame, int mx, int my, long time, boolean flash, boolean purchase,
                        int wood, int iron) {
         var font = Minecraft.getInstance().font;
+        if (frame.message.equals("shop_done") || frame.message.equals("sell_done")) {
+            hud(g,frame.message,200,-1);
+            return;
+        }
         GuideBox canvas = GuideBox.at(0,0,g.guiWidth(),g.guiHeight());
         var holes = frame.targets.stream().map(r -> r.clip(canvas)).filter(r -> !r.empty()).toList();
         int shade = frame.strict ? 0x78000000 : frame.shade;

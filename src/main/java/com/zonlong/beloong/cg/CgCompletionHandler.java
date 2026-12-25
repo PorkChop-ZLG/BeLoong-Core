@@ -38,9 +38,10 @@ public final class CgCompletionHandler {
      * 差量发给当前观众，其他玩家继续看到公共 NPC，或各自的演出。退出时恢复跟踪。
      */
     private record Projection(ServerPlayer viewer, NpcEntity anchor, BooleanSupplier valid, Runnable completed) {
-        boolean available() {
-            return anchor.isAlive() && anchor.level() == viewer.level() && valid.getAsBoolean()
-                    && viewer.serverLevel().getChunkSource().chunkMap.getPlayersWatching(anchor).contains(viewer);
+        boolean available(@Nullable ProjectionWatchers<NpcEntity, ServerPlayer> watchers) {
+            if (!anchor.isAlive() || anchor.level() != viewer.level() || !valid.getAsBoolean()) return false;
+            return watchers == null ? viewer.serverLevel().getChunkSource().chunkMap.getPlayersWatching(anchor).contains(viewer)
+                    : watchers.contains(anchor,viewer);
         }
 
         void sync(NpcEntity actor, boolean reset) {
@@ -380,9 +381,14 @@ public final class CgCompletionHandler {
     }
 
     private static boolean hasValidActors(Playback playback, ServerPlayer viewer) {
+        return hasValidActors(playback,viewer,null);
+    }
+
+    private static boolean hasValidActors(Playback playback, ServerPlayer viewer,
+                                          @Nullable ProjectionWatchers<NpcEntity, ServerPlayer> watchers) {
         return viewer.isAlive() && viewer.serverLevel() == playback.level
                 && (playback.valid == null || playback.valid.getAsBoolean())
-                && (playback.projection == null || playback.projection.available())
+                && (playback.projection == null || playback.projection.available(watchers))
                 && (playback.actor == null || (playback.actor.isAlive() && playback.actor.level() == playback.level));
     }
 
@@ -470,14 +476,19 @@ public final class CgCompletionHandler {
         if (BY_VIEWER.isEmpty()) {
             return;
         }
+        // 单会话、私有演员及会话完成校验不缓存。快照仅在当前遍历中共享，绝不跨刻持有实体。
+        ProjectionWatchers<NpcEntity,ServerPlayer> watchers = null;
         for (Playback playback : List.copyOf(BY_VIEWER.values())) {
             if (BY_VIEWER.get(playback.viewer) != playback) {
                 continue;
             }
             ServerPlayer viewer = event.getServer().getPlayerList().getPlayer(playback.viewer);
+            if (watchers == null && playback.projection != null && BY_VIEWER.size() > 1)
+                watchers = new ProjectionWatchers<>(anchor ->
+                        ((ServerLevel)anchor.level()).getChunkSource().chunkMap.getPlayersWatching(anchor));
             if (viewer == null) {
                 release(playback, true);
-            } else if (!hasValidActors(playback, viewer)) {
+            } else if (!hasValidActors(playback, viewer,watchers)) {
                 finish(playback, viewer, "the cutscene was interrupted", true);
             } else if (playback.level.getGameTime() >= playback.deadline) {
                 finish(playback, viewer, "cutscene completion timed out", true);

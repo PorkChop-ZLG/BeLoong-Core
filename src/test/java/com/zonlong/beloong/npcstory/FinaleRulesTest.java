@@ -9,16 +9,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FinaleRulesTest {
-    private static final String AETHER = "dragonsurvival:aether_dragon";
-
-    @Test void anyStageFromYoungOnwardsSkipsTheMaterialCheck() {
-        for (String age : new String[]{"young","adult","ancient","archean","progenitor"})
-            assertTrue(FinaleRules.grown(AETHER,"dragonsurvival:aether_" + age), age);
-        assertFalse(FinaleRules.grown(AETHER,"dragonsurvival:aether_newborn"));
-        assertFalse(FinaleRules.grown(AETHER,"another:aether_young"));
-        assertFalse(FinaleRules.grown("other:dragon","dragonsurvival:aether_young"));
-    }
-
     @Test void foldWingsAtTheActualStoppingPointButNotAtWatchHeight() {
         // Reproduced on the template: the waypoint is one block above the ground.
         assertTrue(FinaleRules.canLand(-.40755,2.24458,.17929));
@@ -36,13 +26,13 @@ class FinaleRulesTest {
         TutorialDefinition.parse(Map.of(ResourceLocation.parse("beloong:test"),file));
     }
 
-    @Test void growthHasTwoDistinctMaterialsAndFiniteTimeout() {
+    @Test void growthRequiresOnlyAnAdvancementAndFiniteTimeout() {
         String goal = """
-            {"type":"growth","items":["test:bone","test:heart"]}
+            {"type":"growth","advancement":"beloong:beloong/young_dragon"}
             """;
         assertDoesNotThrow(() -> parse(goal,3600));
         assertThrows(IllegalArgumentException.class, () -> parse(goal,0));
-        assertThrows(IllegalArgumentException.class, () -> parse(goal.replace("heart","bone"),60));
+        assertThrows(IllegalArgumentException.class, () -> parse(goal.replace("advancement","missing"),60));
     }
 
     @Test void curseReferencesAreResourceIds() {

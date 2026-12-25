@@ -49,9 +49,8 @@ public record TutorialDefinition(String mode, Goal goal, List<Step> steps, Strin
             }
             var g = d.goal;
             if ("growth".equals(g.type)) {
-                if (g.items == null || g.items.size()!=2 || d.timeout<=0 || g.items.getFirst().equals(g.items.getLast()))
-                    throw new IllegalArgumentException("Growth requires two distinct items and a timeout");
-                g.items.forEach(ResourceLocation::parse);
+                if (g.items != null || g.advancement == null || ResourceLocation.tryParse(g.advancement)==null || d.timeout<=0)
+                    throw new IllegalArgumentException("Growth requires an advancement and a positive timeout: " + id);
             }
             if ("curse".equals(g.type)) {
                 ResourceLocation.parse(g.ability);

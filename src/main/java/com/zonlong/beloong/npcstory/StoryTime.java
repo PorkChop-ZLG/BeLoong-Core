@@ -17,7 +17,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import static com.zonlong.beloong.npcstory.NpcScripts.*;
 import static com.zonlong.beloong.npcstory.StoryTimePayload.*;
 
-/** 服务端按书签选择当前环境，客户端独立推进演出时间。仅完结留驻需要随书签保存。 */
+/** 服务端按书签选择当前环境，客户端独立推进演出时间。双倍时间与完结留驻随书签保存。 */
 public final class StoryTime {
     private static final String HOLD = "timeHold";
     private static final Map<UUID, State> states = new HashMap<>();
@@ -30,6 +30,10 @@ public final class StoryTime {
         String owner;
         int restoreTicks;
         boolean warned;
+        Selection selection;
+        boolean natural, done;
+        int pageToken;
+        UUID sessionId;
         Stage cgStage;
         UUID cgId;
         List<Cue> cgCues = List.of();
@@ -108,7 +112,9 @@ public final class StoryTime {
                 state.warned = true;
             }
             if (best == null || priority > best.priority || priority == best.priority && name.compareTo(best.name) < 0)
-                best = new Selection(name,line,stage,book,priority);
+                best = state.selection != null && line == state.selection.line && stage == state.selection.stage
+                        && book == state.selection.book && priority == state.selection.priority
+                        ? state.selection : new Selection(name,line,stage,book,priority);
         }
         return best;
     }
@@ -118,7 +124,15 @@ public final class StoryTime {
         return stage == null ? base : target(stage.time).over(base);
     }
 
+    static void carry(CompoundTag old, CompoundTag next, Stage stage) {
+        StoryTimeClock.carry(old,next,stage);
+    }
+
     public static void sync(ServerPlayer p) {
+        sync(p,false);
+    }
+
+    private static void sync(ServerPlayer p, boolean advance) {
         var state = states.computeIfAbsent(p.getUUID(), k -> new State());
         var dimension = p.level().dimension().location();
         if (!dimension.equals(state.dimension) || state.definitions != lines()) {
@@ -129,39 +143,72 @@ public final class StoryTime {
             state.dimension = dimension;
             state.definitions = lines();
             state.sent = null;
+            state.cgStage = null;
+            state.cgCues = List.of();
             state.warned = false;
             prune(p,dimension);
         }
         String cg = CgCompletionHandler.sessionName(p);
         var selected = select(p,state,cg);
+        Stage stage = selected == null ? null : selected.stage;
+        CompoundTag book = selected == null ? null : selected.book;
+        boolean natural = book != null && book.getBoolean("naturalTime");
+        boolean moving = book != null && !natural && StoryTimeClock.moving(stage);
+        if (moving) {
+            StoryTimeClock.resume(book,stage.environment.time);
+            if (advance) StoryTimeClock.tick(book);
+        }
+        boolean done = book != null && book.getBoolean("cgDone");
+        boolean page = stage != null && selected.name.equals(ScenePlayback.owner(p));
+        int token = page && !ScenePlayback.cues(p).isEmpty() ? ScenePlayback.token(p) : 0;
+        UUID sessionId = stage == null || cg == null || page ? null : CgCompletionHandler.sessionId(p);
+        // 一个 visit 对应一个书签对象。封顶前每刻只更新书签，来源字符串及网络包仅在状态变化时构造。
+        if (state.sent != null && selected == state.selection && state.natural == natural && state.done == done
+                && state.pageToken == token && Objects.equals(state.sessionId,sessionId)
+                && state.sent.preview().equals(state.preview) && state.restoreTicks == 0) return;
+        state.selection = selected;
+        state.natural = natural;
+        state.done = done;
+        state.pageToken = token;
+        state.sessionId = sessionId;
+
         String source = "real", session = "";
         List<Cue> cues = List.of();
         Target base = LIVE;
         state.owner = selected == null ? null : selected.name;
         if (selected != null) {
-            var stage = selected.stage;
-            base = selected.book!=null && selected.book.getBoolean("naturalTime")
-                    ? LIVE : base(selected.line.environment,stage == null ? null : stage.environment);
-            String visit = selected.book != null && selected.book.hasUUID("visit")
-                    ? selected.book.getUUID("visit").toString() : "preparing";
+            base = natural ? LIVE : base(selected.line.environment,stage == null ? null : stage.environment);
+            // An explicit set/restore places the player at that stage's fixed endpoint.
+            if (moving && !book.getBoolean("restore")) {
+                base = new Target(base.value(),base.moon(),0,StoryTimeClock.read(book),stage.environment.time.limit());
+            } else if (!natural && book != null && stage != null && stage.environment == null
+                    && !stage.cg_time_cues.isEmpty()) {
+                // 旧档可能直接停在共眠幕，尚无递交的入场锚点。
+                StoryTimeClock.restoreHold(selected.line,stage,book);
+                if (book.getBoolean("skyHold")) {
+                    int entry = StoryTimeClock.read(book);
+                    base = new Target(entry % StoryTimeClock.DAY,base.moon(),0,entry,entry);
+                }
+            }
+            String visit = book != null && book.hasUUID("visit") ? book.getUUID("visit").toString() : "preparing";
             source = selected.name + "/" + (stage == null ? StoryProgress.DONE : stage.id) + "#" + visit;
-            if (stage != null && selected.book != null && selected.book.getBoolean("cgDone")
-                    && stage == state.cgStage && !state.cgCues.isEmpty()) {
+            if (stage != null && done && stage == state.cgStage && !state.cgCues.isEmpty()) {
                 for (var cue : state.cgCues) base = cue.time().over(base);
             }
-            if (stage != null && selected.name.equals(ScenePlayback.owner(p))) {
+            if (token != 0) {
                 cues = ScenePlayback.cues(p);
-                if (!cues.isEmpty()) session = "page/" + ScenePlayback.token(p);
-            } else if (stage != null && cg != null) {
-                UUID id = CgCompletionHandler.sessionId(p);
-                if (stage != state.cgStage || !id.equals(state.cgId)) {
+                session = "page/" + token;
+            } else if (sessionId != null) {
+                if (stage != state.cgStage || !sessionId.equals(state.cgId)) {
                     state.cgStage = stage;
-                    state.cgId = id;
+                    state.cgId = sessionId;
                     state.cgCues = stage.cg_time_cues.stream().filter(c -> cg.equals(c.cg))
                             .map(c -> new Cue("",c.tick,target(c.time))).sorted(Comparator.comparingInt(Cue::index)).toList();
+                    if (book != null && book.getBoolean("skyHold"))
+                        state.cgCues = remainingCues(state.cgCues, StoryTimeClock.read(book));
                 }
                 cues = state.cgCues;
-                if (!cues.isEmpty()) session = "cg/" + id;
+                if (!cues.isEmpty()) session = "cg/" + sessionId;
             }
         } else if (state.restoreTicks > 0) {
             base = new Target(REAL,REAL,state.restoreTicks);
@@ -176,6 +223,18 @@ public final class StoryTime {
         }
     }
 
+    // 极快流程在第一夜进入共眠，跳过当晚已经经过的时间点，不能为补午夜多转一整天。
+    static List<Cue> remainingCues(List<Cue> cues, int entry) {
+        if (entry >= StoryTimeClock.DAY || cues.isEmpty()) return cues;
+        int first = 0;
+        while (first < cues.size()) {
+            int value = cues.get(first).time().value();
+            if (value < 0 || value > entry || first > 0 && value < cues.get(first-1).time().value()) break;
+            first++;
+        }
+        return cues.subList(first,cues.size());
+    }
+
     static StoryTimePayload inspect(ServerPlayer p, Target preview) {
         sync(p);
         var state = states.get(p.getUUID());
@@ -188,7 +247,7 @@ public final class StoryTime {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void tick(ServerTickEvent.Post event) {
-        for (var p : event.getServer().getPlayerList().getPlayers()) sync(p);
+        for (var p : event.getServer().getPlayerList().getPlayers()) sync(p,true);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

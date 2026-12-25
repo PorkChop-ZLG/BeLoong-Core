@@ -22,8 +22,18 @@ public record FinalePayload(UUID visit, boolean ending) implements CustomPacketP
         public Type<Read> type() { return TYPE; }
     }
 
+    /** Sent only for the successful-route teleport. A failed attempt releases its own visit. */
+    public record Transfer(UUID visit, boolean departing) implements CustomPacketPayload {
+        static final Type<Transfer> TYPE = new Type<>(ResourceLocation.parse("beloong:finale_transfer"));
+        static final StreamCodec<ByteBuf,Transfer> CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, Transfer::visit, ByteBufCodecs.BOOL, Transfer::departing, Transfer::new);
+        public Type<Transfer> type() { return TYPE; }
+    }
+
     public static void register(PayloadRegistrar registrar) {
         registrar.playToClient(TYPE,CODEC,(data,ctx)->OpeningNarration.finale(data.visit,data.ending));
+        registrar.playToClient(Transfer.TYPE, Transfer.CODEC,
+                (data,ctx)->OpeningNarration.transfer(data.visit, data.departing));
         registrar.playToServer(Read.TYPE, UUIDUtil.STREAM_CODEC.map(Read::new,Read::visit),
                 (data,ctx)->PrologueExit.read((ServerPlayer)ctx.player(),data.visit));
     }

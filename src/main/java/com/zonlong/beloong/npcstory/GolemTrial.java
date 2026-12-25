@@ -2,7 +2,10 @@ package com.zonlong.beloong.npcstory;
 
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.entity.NpcState;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import org.joml.Vector3f;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.IronGolem;
@@ -14,7 +17,8 @@ import java.util.UUID;
 
 /** One live target per visit. Only the grounded retry prompt survives an interruption. */
 final class GolemTrial {
-    private enum Phase { RETURN, FIGHT, DIVE, STRIKE, LAND }
+    private enum Phase { RETURN, WAIT, SUMMON, FIGHT, DIVE, STRIKE, LAND }
+    private static final DustParticleOptions GOLD = new DustParticleOptions(new Vector3f(1f,.82f,.42f),1.15f);
     private static final Map<UUID,GolemTrial> live = new HashMap<>();
     private static final Map<UUID,GolemTrial> targets = new HashMap<>();
     private final ServerPlayer player;
@@ -26,7 +30,9 @@ final class GolemTrial {
     private long deadline, nextMove;
     private boolean won;
     private long fallUntil;
-    private final ArenaRules death = new ArenaRules();
+    private ArenaRules death = new ArenaRules();
+    private TrialSummon summon;
+    private float facing = Float.NaN;
 
     private GolemTrial(ServerPlayer p, NpcEntity actor, CompoundTag state, NpcScripts.Trial def) {
         player=p;
@@ -39,7 +45,6 @@ final class GolemTrial {
     }
 
     static boolean tick(ServerPlayer p,NpcEntity actor,CompoundTag book,NpcScripts.Trial def) {
-        if (book.getBoolean("trialRetry")) return false;
         var run=live.get(p.getUUID());
         if (run==null || run.book!=book || run.mo!=actor || run.trial!=def) {
             cancel(p);
@@ -49,11 +54,53 @@ final class GolemTrial {
         return run.advance(p.serverLevel().getGameTime());
     }
 
-    static void retry(ServerPlayer p,CompoundTag state) {
-        if (state.getBoolean("trialRetry")) {
-            state.remove("trialRetry");
-            cancel(p);
+    static boolean offers(ServerPlayer p, CompoundTag state, String phase) {
+        var run = live.get(p.getUUID());
+        return run != null && run.book == state && run.phase == Phase.WAIT && run.inPosition()
+                && (state.getBoolean("trialRetry") ? "retry" : "ready").equals(phase)
+                && !StoryProgress.earned(p,run.trial.advancement);
+    }
+
+    static void confirm(ServerPlayer p, CompoundTag state, String phase) {
+        if (!offers(p,state,phase)) return;
+        var run = live.get(p.getUUID());
+        state.remove("trialRetry");
+        run.phase = Phase.SUMMON;
+        long now = p.serverLevel().getGameTime();
+        run.summon = new TrialSummon(now);
+        Vec3 center = point(run.trial.spawn);
+        run.facing = (float)Math.toDegrees(Math.atan2(run.mo.getX()-center.x,center.z-run.mo.getZ()));
+        run.mo.setCutsceneLockedYaw(run.facing);
+        run.particles(now);
+    }
+
+    private boolean inPosition() {
+        return mo.onGround() && mo.position().distanceToSqr(point(trial.landing)) <= 4 && inside(player);
+    }
+
+    private void stopSummon() {
+        if (summon == null) return;
+        if (mo.cutsceneLockedYaw() == facing) mo.clearCutsceneLockedYaw();
+        summon = null;
+    }
+
+    private void particles(long now) {
+        int batch = summon.poll(now);
+        if (batch < 0) return;
+        var level = player.serverLevel();
+        Vec3 center = point(trial.spawn);
+        if (batch == TrialSummon.FLASH) {
+            level.sendParticles(player,ParticleTypes.END_ROD,false,center.x,center.y+.75,center.z,16,.35,.6,.35,.065);
+            return;
         }
+        double radius = TrialSummon.radius(batch);
+        for (int i=0; i<8; i++) {
+            double angle = Math.PI*i/4 + batch*.27;
+            level.sendParticles(player,GOLD,false,center.x+radius*Math.cos(angle),center.y+.12,
+                    center.z+radius*Math.sin(angle),1,.05,.035,.05,0);
+        }
+        if (batch>=4) level.sendParticles(player,ParticleTypes.END_ROD,false,center.x,center.y+.25,center.z,
+                2,radius*.28,.08,radius*.28,.025);
     }
 
     private static Vec3 point(double[] xyz) { return new Vec3(xyz[0],xyz[1],xyz[2]); }
@@ -70,6 +117,7 @@ final class GolemTrial {
     }
 
     private void land(boolean success) {
+        stopSummon();
         won=success;
         phase=Phase.LAND;
         removeTarget();
@@ -79,7 +127,7 @@ final class GolemTrial {
     }
 
     private boolean advance(long now) {
-        if (phase==Phase.RETURN || phase==Phase.FIGHT) {
+        if (phase==Phase.RETURN || phase==Phase.WAIT || phase==Phase.SUMMON || phase==Phase.FIGHT) {
             if (StoryProgress.earned(player,trial.advancement)) land(true);
         }
         Vec3 floor=point(trial.landing);
@@ -94,12 +142,34 @@ final class GolemTrial {
                 }
                 mo.stopMoving();
                 mo.setState(NpcState.IDLE);
-                if (!inside(player) || !mo.onGround()) break;
+                if (inPosition()) phase=Phase.WAIT;
+            }
+            case WAIT -> {
+                if (!inPosition()) phase=Phase.RETURN;
+            }
+            case SUMMON -> {
+                if (!inPosition()) {
+                    stopSummon();
+                    phase=Phase.RETURN;
+                    break;
+                }
+                if (!summon.due(now)) {
+                    particles(now);
+                    break;
+                }
+                stopSummon();
+                // Set the fallback before addFreshEntity, which may be vetoed by another mod.
+                phase=Phase.WAIT;
                 var mob=new IronGolem(net.minecraft.world.entity.EntityType.IRON_GOLEM,player.serverLevel());
                 mob.setPos(point(trial.spawn));
                 mob.addTag(ArenaEncounter.TARGET);
                 mob.setPersistenceRequired();
                 if (!player.serverLevel().addFreshEntity(mob)) break;
+                if (live.get(player.getUUID()) != this || !current()) {
+                    mob.discard();
+                    break;
+                }
+                death=new ArenaRules();
                 golem=mob;
                 targets.put(mob.getUUID(),this);
                 phase=Phase.FIGHT;
@@ -201,18 +271,28 @@ final class GolemTrial {
     static void cancel(ServerPlayer p) {
         var run=live.remove(p.getUUID());
         if (run==null) return;
+        run.stopSummon();
         run.removeTarget();
         run.mo.stopAttacking();
         run.mo.stopMoving();
         run.mo.setState(NpcState.IDLE);
     }
 
+    private boolean current() {
+        var line = NpcScripts.lines().get(PrologueExit.NAME);
+        var stage = line == null ? null : line.at(book.getString("stage"));
+        return stage != null && stage.trial == trial && player.isAlive() && !player.isSpectator()
+                && mo.isAlive() && StoryProgress.book(player,PrologueExit.NAME) == book
+                && StoryProgress.active(player,PrologueExit.NAME,stage.id)
+                && StoryProgress.actor(player,line.actor) == mo;
+    }
+
     static void sweep() {
         for (var run : java.util.List.copyOf(live.values())) {
             var p=run.player;
             if (p.onGround() && run.fallUntil-p.level().getGameTime()<76) run.fallUntil=0;
-            if (!p.isAlive() || !run.mo.isAlive() || StoryProgress.book(p,PrologueExit.NAME)!=run.book
-                    || !StoryProgress.active(p,PrologueExit.NAME,run.book.getString("stage"))) cancel(p);
+            if (!run.current() || run.phase==Phase.SUMMON && !run.inPosition()
+                    || run.phase==Phase.FIGHT && !run.inside(p)) cancel(p);
         }
     }
 

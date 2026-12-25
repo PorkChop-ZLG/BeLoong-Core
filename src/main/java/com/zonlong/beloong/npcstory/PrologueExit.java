@@ -55,9 +55,20 @@ public final class PrologueExit {
         if (state.contains("retryAfter") && p.serverLevel().getGameTime()<state.getLong("retryAfter")) return;
         if (p.isPassenger()) p.stopRiding();
         var target=DimensionTeleport.toTarget(p,new TeleportTarget.Spawn(p.server.overworld()),e->e.fallDistance=0);
-        if (target!=null && p.changeDimension(target)!=null && p.level().dimension()==Level.OVERWORLD)
-            commit(p,state,false);
-        else state.putLong("retryAfter",p.level().getGameTime()+40);
+        if (target!=null) {
+            // The dimension change can itself award advancements before the epilogue packet arrives.
+            UUID visit=state.getUUID("visit");
+            PacketDistributor.sendToPlayer(p,new FinalePayload.Transfer(visit,true));
+            boolean committed=false;
+            try {
+                if (p.changeDimension(target)!=null && p.level().dimension()==Level.OVERWORLD)
+                    committed=commit(p,state,false);
+            } finally {
+                if (!committed) PacketDistributor.sendToPlayer(p,new FinalePayload.Transfer(visit,false));
+            }
+            if (committed) return;
+        }
+        state.putLong("retryAfter",p.level().getGameTime()+40);
     }
 
     public static Runnable beforeRescue(ServerPlayer p) {
@@ -67,12 +78,12 @@ public final class PrologueExit {
         return ()->commit(p,state,true);
     }
 
-    private static void commit(ServerPlayer p,CompoundTag state,boolean skipped) {
+    private static boolean commit(ServerPlayer p,CompoundTag state,boolean skipped) {
         var line=NpcScripts.lines().get(NAME);
-        if (line==null || p.level().dimension()!=Level.OVERWORLD || book(p,NAME)!=state) return;
+        if (line==null || p.level().dimension()!=Level.OVERWORLD || book(p,NAME)!=state) return false;
         var type=NpcScripts.type(line.actor);
         var round=PendingStoryRevoke.current(p.server,p.getUUID(),type);
-        if (round==null || !round.id().equals(state.getUUID("round"))) return;
+        if (round==null || !round.id().equals(state.getUUID("round"))) return false;
         var visit=state.getUUID("visit");
         move(p,NAME,line,DONE,false);
         PendingStoryRevoke.setCompleted(p,type,true);
@@ -92,5 +103,6 @@ public final class PrologueExit {
             var holder=p.server.getAdvancements().get(NpcScripts.id(id));
             if (holder!=null) for (String key:holder.value().criteria().keySet()) p.getAdvancements().award(holder,key);
         }
+        return true;
     }
 }

@@ -77,6 +77,11 @@ public record NpcDialogueOpenPayload(
                 VisibleReply::new);
     }
 
+    /** A scripted reply-only node has options. A dismissal has neither body nor options. */
+    public boolean startsWithReplies() {
+        return openId < 0 && pages.isEmpty() && !replies.isEmpty();
+    }
+
     public static final Type<NpcDialogueOpenPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "npc_dialogue_open"));
 

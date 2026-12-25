@@ -148,6 +148,8 @@ final class StoryProgress {
             var round = PendingStoryRevoke.current(p.server, p.getUUID(), type(line.actor));
             if (round != null) state.putUUID("round", round.id());
         }
+        if (!restore && !DONE.equals(next) && !line.stages.getFirst().id.equals(next))
+            StoryTime.carry(book(p,name), state, line.at(next));
         ScenePlayback.cancel(p,name);
         data(p).put(name,state);
         if (!restore && DONE.equals(next)) StoryTime.completed(p,name,line,state);
@@ -177,7 +179,7 @@ final class StoryProgress {
         if (book(p,name) != state) return;
         if (npc != null) {
             if (expired(npc)) return;
-            if (s.route != null) {
+            if (s.route != null && !s.route_after_flight) {
                 npc.setRoute(id(s.route), visit);
                 state.putUUID("guide",npc.getUUID());
             }
@@ -222,11 +224,13 @@ final class StoryProgress {
         if (!active(p,name,stage) || book(p,name).getBoolean("answered")) return;
         var line = lines().get(name);
         var s = line.at(stage);
-        if (s == null || !result.equals(s.result)) return;
+        if (s == null) return;
         if (s.trial != null) {
-            GolemTrial.retry(p,book(p,name));
+            if (result.equals(s.trial.ready_result)) GolemTrial.confirm(p,book(p,name),"ready");
+            else if (result.equals(s.result)) GolemTrial.confirm(p,book(p,name),"retry");
             return;
         }
+        if (!result.equals(s.result)) return;
         book(p,name).putBoolean("answered",true);
         update(p,name,line);
     }
@@ -276,6 +280,14 @@ final class StoryProgress {
         if (s.cutscene != null && !state.getBoolean("cgDone")) {
             if (!StoryCutscene.done(p,s,state)) return;
             state.putBoolean("cgDone",true);
+        }
+        // Keep the lesson live while its guide is waiting for the player's first takeoff.
+        if (s.route_after_flight && !state.hasUUID("guide")) {
+            UUID visit = state.getUUID("visit");
+            if (npc == null || !(state.getBoolean("tookOff") || StoryTutorial.airborne(p)) || !canMove(p,npc,visit)) return;
+            if (!visit.equals(npc.routeVisit()) || !id(s.route).equals(npc.routeName()))
+                npc.setRoute(id(s.route),visit);
+            state.putUUID("guide",npc.getUUID());
         }
         if (s.waystone != null && !state.getBoolean("event")) WaystoneObjective.precheck(p,s,state);
         if (s.route != null) {
@@ -373,7 +385,7 @@ final class StoryProgress {
         if (stage.hints.isEmpty() || ScriptTalk.busy(p) || p.containerMenu != p.inventoryMenu) return;
         var lesson = com.zonlong.beloong.tutorial.TutorialDefinition.get(stage.tutorial);
         if (lesson != null && (state.getInt("elapsed") < lesson.timeout()
-                || "growth".equals(lesson.goal().type()) && StoryTutorial.grown(p))) return;
+                || "growth".equals(lesson.goal().type()) && StoryTutorial.grown(p,lesson))) return;
         for (int i = 0; i < stage.hints.size(); i++) {
             Hint h = stage.hints.get(i);
             String key = "hint" + i;

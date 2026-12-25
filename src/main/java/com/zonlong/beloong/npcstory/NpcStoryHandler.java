@@ -112,6 +112,7 @@ public class NpcStoryHandler {
 
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent event) {
+        NpcDialogueStage.clearCache();
         WARNED_LEGACY_PENDING.clear();
         REVOKING.clear();
         this.warnedUnknownActors.clear();
@@ -349,6 +350,7 @@ public class NpcStoryHandler {
      */
     @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer leaving) NpcDialogueStage.invalidate(leaving);
         if (!Config.NpcStory.enabled.get() || !(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }

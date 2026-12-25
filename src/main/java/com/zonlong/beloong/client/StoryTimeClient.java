@@ -47,10 +47,12 @@ public final class StoryTimeClient {
     private static void apply() {
         Target target = local.equals(NONE) ? state.base() : local.over(state.base());
         if (!state.preview().equals(NONE)) target = state.preview().over(target);
-        if (target.value() != applied.value() || target.moon() != applied.moon()) {
+        if (target.anchor() >= 0) {
+            StoryTimeController.clock(world,target.anchor(),target.limit(),target.moon());
+        } else if (applied.anchor() >= 0 || target.value() != applied.value() || target.moon() != applied.moon()) {
             StoryTimeController.apply(world,target.value(),target.moon(),target.ticks());
-            applied = target;
         }
+        applied = target;
     }
 
     static void page(int token, SceneScript.Page page) {

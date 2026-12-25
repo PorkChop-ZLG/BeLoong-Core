@@ -19,10 +19,14 @@ import java.util.UUID;
 
 /** The narration owns the black background until the actual FDLib camera takes over. */
 public final class OpeningNarration extends Screen {
-    private record Caption(String key, int start, int fadeIn, int end, int fadeOut, int row, float scale) {
+    record Caption(String key, int start, int fadeIn, int end, int fadeOut, int row, float scale, Float centerY) {
+        Caption(String key, int start, int fadeIn, int end, int fadeOut, int row, float scale) {
+            this(key,start,fadeIn,end,fadeOut,row,scale,null);
+        }
+
         double opacity(long millis) {
-            double in = Math.min(1,(millis - start)/(double)fadeIn);
-            return end == 0 ? in : Math.min(in,(end - millis)/(double)fadeOut);
+            double in = Math.clamp((millis - start)/(double)fadeIn,0,1);
+            return end == 0 ? in : Math.clamp((end - millis)/(double)fadeOut,0,in);
         }
     }
     private record Timeline(String prompt, int promptAt, List<Caption> captions) {
@@ -43,6 +47,7 @@ public final class OpeningNarration extends Screen {
                 for (Caption c : value.captions) {
                     if (!I18n.exists(c.key) || c.start < 0 || c.fadeIn <= 0 || c.start + (long)c.fadeIn > value.promptAt
                             || c.end != 0 && (c.end > value.promptAt || c.fadeOut <= 0 || c.end - (long)c.fadeOut < c.start)
+                            || c.centerY != null && (!Float.isFinite(c.centerY) || c.centerY < 0 || c.centerY > 1)
                             || c.row < -6 || c.row > 6 || !Float.isFinite(c.scale) || c.scale < .5f || c.scale > 2f)
                         throw new IllegalArgumentException("Invalid caption " + c.key);
                 }
@@ -55,11 +60,13 @@ public final class OpeningNarration extends Screen {
     }
 
     private static OpeningNarration active;
+    private static final FinaleHandoff transfer = new FinaleHandoff();
     private final Timeline timeline;
     private static Object decidedWorld;
     private final UUID token;
     private final Object world;
     private long last, elapsed, confirmed;
+    private long lastEpiloguePress = -300;
     private boolean released;
 
     private final String part;
@@ -72,10 +79,27 @@ public final class OpeningNarration extends Screen {
         this.part=part;
         timeline = token == null ? Timeline.DEFAULT : Timeline.load(ResourceLocation.parse("beloong:opening/"+part+".json"));
         this.world = Minecraft.getInstance().level;
+        StoryNotifications.enter();
+    }
+
+    static boolean presenting() {
+        return active != null || transfer.active();
+    }
+
+    static void clearTransfer() {
+        transfer.reset();
+    }
+
+    public static void transfer(UUID id,boolean departing) {
+        if (departing) {
+            transfer.begin(id);
+            StoryNotifications.enter();
+        } else transfer.complete(id);
     }
 
     public static void finale(UUID id,boolean ending) {
         var mc=Minecraft.getInstance();
+        if (ending && !transfer.complete(id)) return;
         if (active!=null && id.equals(active.token)) return;
         release();
         decidedWorld=mc.level;
@@ -112,6 +136,7 @@ public final class OpeningNarration extends Screen {
     }
 
     static void tickClient(Minecraft mc) {
+        transfer.tick();
         if (active != null && mc.level != active.world) release();
         if (decidedWorld != mc.level && mc.level != null) {
             decidedWorld = mc.level;
@@ -120,7 +145,7 @@ public final class OpeningNarration extends Screen {
         }
         if (active == null) return;
         if (mc.player == null || !mc.player.isAlive() || active.token == null && active.elapsed >= 3000
-                || active.confirmed != 0 && Util.getMillis() - active.confirmed > 14500) {
+                || active.confirmed != 0 && Util.getMillis() - active.confirmed > (active.part.equals("epilogue") ? 260 : 14500)) {
             release();
         } else if (mc.screen == null && mc.getOverlay() == null) mc.setScreen(active);
     }
@@ -135,16 +160,22 @@ public final class OpeningNarration extends Screen {
     @Override public boolean mouseClicked(double x,double y,int button) {
         if (button != 0 || token == null || confirmed != 0 || !released || !minecraft.isWindowActive()) return true;
         released = false;
+        // Repeated clicks begun on earlier captions must not dismiss the final page.
+        if (part.equals("epilogue")) {
+            long previous = lastEpiloguePress;
+            lastEpiloguePress = elapsed;
+            if (elapsed - previous < 300) return true;
+        }
         if (elapsed < timeline.promptAt) {
             if (part.equals("narration")) elapsed = timeline.promptAt;
         }
         else {
             confirmed = Util.getMillis();
-            if (part.equals("epilogue")) release();
-            else if (part.equals("alarm")) {
+            if (part.equals("alarm")) {
                 PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
                 release();
-            } else PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
+                ScenePlayer.holdForScene(minecraft);
+            } else if (!part.equals("epilogue")) PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
         }
         return true;
     }
@@ -158,14 +189,17 @@ public final class OpeningNarration extends Screen {
         var rows = font.split(Component.translatable(id), (int)(width*.88/scale));
         for (int i=0;i<rows.size();i++) {
             var row = rows.get(i);
-            g.drawString(font,row,-font.width(row)/2,(i-rows.size()/2)*(font.lineHeight+2),a<<24|0xf2efe6,false);
+            int offset = Math.round((i-(rows.size()-1)*.5f)*(font.lineHeight+2));
+            g.drawString(font,row,-font.width(row)/2,offset,a<<24|0xf2efe6,false);
         }
         g.pose().popPose();
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        g.fill(0,0,width,height,0xff000000);
         long now = Util.getMillis();
+        double alpha = confirmed == 0 ? 1 : Math.clamp(1-(now-confirmed)/260.0,0,1);
+        int black = part.equals("epilogue") ? (int)(255*alpha) : 255;
+        g.fill(0,0,width,height,black << 24);
         if (!minecraft.isWindowActive() || minecraft.getOverlay() != null) {
             released = false;
             last = 0;
@@ -175,10 +209,10 @@ public final class OpeningNarration extends Screen {
             if (GLFW.glfwGetMouseButton(minecraft.getWindow().getWindow(),0) == GLFW.GLFW_RELEASE) released = true;
         }
         if (token == null) return;
-        double alpha = confirmed == 0 ? 1 : Math.max(0,1-(now-confirmed)/260.0);
         int gap = Math.max(14,font.lineHeight+5);
         for (Caption c : timeline.captions) {
-            line(g,c.key,height/2 - (int)(font.lineHeight*c.scale/2) + gap*c.row,c.opacity(elapsed)*alpha,c.scale);
+            int center = c.centerY == null ? height/2 + gap*c.row : Math.round(c.centerY * height);
+            line(g,c.key,center - (int)(font.lineHeight*c.scale/2),c.opacity(elapsed)*alpha,c.scale);
         }
         if (!timeline.prompt.isEmpty() && elapsed >= timeline.promptAt && confirmed == 0)
             line(g,timeline.prompt,(int)(height*.84),.74+.19*Math.sin(now/550.0),.9f);

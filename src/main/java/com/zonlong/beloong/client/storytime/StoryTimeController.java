@@ -1,5 +1,6 @@
 package com.zonlong.beloong.client.storytime;
 
+import com.zonlong.beloong.npcstory.StoryTimeClock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -9,7 +10,7 @@ import net.minecraft.world.level.dimension.DimensionType;
  * apply/tick/reset 由客户端主线程驱动，读取钩子也可能在集成服务端或其他线程运行。
  */
 public final class StoryTimeController {
-    private static final int DAY = 24000;
+    private static final int DAY = StoryTimeClock.DAY;
     private static final int REAL = -1;
     private static final ThreadLocal<Sample> ACTIVE = new ThreadLocal<>();
 
@@ -22,14 +23,28 @@ public final class StoryTimeController {
     private static int elapsed;
     private static int start;
     private static int delta;
+    private static int position = REAL;
+    private static int limit;
 
     private StoryTimeController() {}
+
+    /** 连续切幕沿用本机最后画出的日刻。登陆、换世界和结束预览使用服务端最新锚点。 */
+    public static void clock(ClientLevel level, int anchor, int ceiling, int moon) {
+        if (owner != level) reset();
+        if (position < 0) position = anchor;
+        limit = Math.max(position,ceiling);
+        owner = level;
+        phase = moon;
+        target = Math.floorMod(limit,DAY);
+        elapsed = duration = 0;
+    }
 
     /** 时间和月相各自以 -1 表示跟随真实世界。过渡只对时间生效。 */
     public static void apply(ClientLevel level, int time, int moon, int ticks) {
         if (level != owner) reset();
         int real = Math.floorMod(level.getLevelData().getDayTime(), DAY);
         int current = displayed(real);
+        position = REAL;
         owner = level;
         phase = moon;
         target = time;
@@ -51,16 +66,21 @@ public final class StoryTimeController {
             if (owner != null) reset();
             return;
         }
-        if (elapsed < duration) elapsed++;
+        if (position >= 0) position = StoryTimeClock.position(position,1,limit);
+        else if (elapsed < duration) elapsed++;
     }
 
     public static void reset() {
         owner = null;
-        phase = target = REAL;
+        phase = target = position = REAL;
         duration = elapsed = start = delta = 0;
     }
 
     private static int displayed(int real) {
+        if (position >= 0) {
+            float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+            return Math.min(limit,position + (partial >= .5f ? 1 : 0)) % DAY;
+        }
         if (elapsed >= duration) return target == REAL ? real : target;
         float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
         double t = (elapsed + (double) partial) / duration;

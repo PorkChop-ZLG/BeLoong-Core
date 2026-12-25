@@ -16,14 +16,21 @@ public record StoryTimePayload(ResourceLocation dimension, String source, Target
     public static final Target NONE = new Target(INHERIT, INHERIT, 0);
     public static final Target LIVE = new Target(REAL, REAL, 0);
 
-    public record Target(int value, int moon, int ticks) {
+    /** anchor、limit 是相对开场的绝对日刻。负数沿用原固定过渡。 */
+    public record Target(int value, int moon, int ticks, int anchor, int limit) {
+        public Target(int value, int moon, int ticks) {
+            this(value, moon, ticks, REAL, REAL);
+        }
+
         public Target over(Target lower) {
-            return new Target(value == INHERIT ? lower.value : value, moon == INHERIT ? lower.moon : moon, ticks);
+            return new Target(value == INHERIT ? lower.value : value, moon == INHERIT ? lower.moon : moon, ticks,
+                    value == INHERIT ? lower.anchor : anchor, value == INHERIT ? lower.limit : limit);
         }
 
         static final StreamCodec<ByteBuf, Target> CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, Target::value, ByteBufCodecs.VAR_INT, Target::moon,
-                ByteBufCodecs.VAR_INT, Target::ticks, Target::new);
+                ByteBufCodecs.VAR_INT, Target::ticks, ByteBufCodecs.VAR_INT, Target::anchor,
+                ByteBufCodecs.VAR_INT, Target::limit, Target::new);
     }
 
     /** 台词按组和页号索引，CG 按相对刻索引，组名留空。 */

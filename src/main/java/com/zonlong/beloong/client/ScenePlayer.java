@@ -48,6 +48,11 @@ final class ScenePlayer {
         if (mc.screen == null && mc.getOverlay() == null) mc.setScreen(new Handoff(mc));
     }
 
+    static boolean presenting() {
+        var current = Minecraft.getInstance().screen;
+        return current instanceof Handoff || screen != null && screen.owns(current);
+    }
+
     static boolean showsActor(String themeId) {
         return screen != null && screen.owns(Minecraft.getInstance().screen) && screen.showsActor(themeId);
     }
@@ -139,6 +144,7 @@ final class ScenePlayer {
             }
             if (!chain) originalHud = mc.options.hideGui;
             screen = new StorySceneScreen(new SceneScript(id,data),mc.screen instanceof Handoff);
+            if (!chain) StoryNotifications.enter();
             maintainScene(mc);
             mc.setScreen(screen);
             screen.start();

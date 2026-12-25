@@ -65,6 +65,44 @@ def verify_quests(before, after):
         assert unrelated(before) == unrelated(after)
 
 
+def verify_talk(nodes):
+    """Verify the two paths from dusk and the continuous one-reply-at-a-time trial intro."""
+    dusk = nodes["dusk"]
+    assert dusk["reply_first"] and dusk["pages"] == []
+    assert dusk["choices"] == [dict(text=f"beloong.prologue.n16.line{i:02d}", next="dusk_tired") for i in (1,2)]
+    tired = nodes["dusk_tired"]
+    assert tired["pages"] == ["beloong.prologue.n16.line03", "beloong.prologue.n16.line04"]
+    assert not tired.get("speaker")
+    reply, = tired["choices"]
+    assert reply["text"] == "beloong.prologue.n16.line05" and reply["result"] == "rest_after_battle"
+
+    prefix = "beloong.prologue.n20."
+    key = "trial_intro"
+    sequence = []
+    for _ in range(14):
+        node = nodes[key]
+        assert not node.get("speaker")
+        assert node.get("reply_first",False) == (not node["pages"])
+        sequence.extend(node["pages"])
+        reply, = node["choices"]
+        if reply.get("automatic"):
+            assert reply["result"] == "walk_to_trial"
+            break
+        sequence.append(reply["text"])
+        key = reply["next"]
+    else:
+        raise AssertionError("Missing R9 departure")
+    assert sequence == [prefix + f"line{i:02d}" for i in range(1,14)] + [prefix+"walk"]
+    ready = nodes["trial_ready"]
+    assert ready["pages"] == [prefix+"line14"] and not ready.get("speaker")
+    accept, decline = ready["choices"]
+    assert accept["text"] == prefix+"line15" and accept["result"] == "ready_trial"
+    assert accept["trial_phase"] == "ready"
+    assert decline == dict(text=prefix+"not_ready", icon="decline")
+    retry, = nodes["try_again"]["choices"]
+    assert retry["result"] == "retry_trial" and retry["trial_phase"] == "retry"
+
+
 def verify(instance, jar, before):
     data = instance / "kubejs/data/beloong"
     story = data / "beloong"
@@ -79,11 +117,13 @@ def verify(instance, jar, before):
     assert not any(s.get("hold") for s in stages)
     growth = load(story / "tutorial/prologue/growth.json")
     assert growth["timeout"] == 3600 and growth["goal"] == {
-        "type": "growth", "items": ["dragonsurvival:elder_dragon_bone", "dragonsurvival:heart_element"]}
+        "type": "growth", "advancement": "beloong:beloong/young_dragon"}
+    assert [step["target"] for step in growth["steps"]] == ["growth","growth_rest"]
     curse = load(story / "tutorial/prologue/curse_lesson.json")
     assert curse["goal"] == dict(type="curse", ability="dragonsurvival:qi_concentration",
                                  advancement="beloong:beloong/dragon_curse")
     trial = stages[50]["trial"]
+    assert trial["ready_result"] == "ready_trial"
     assert stages[50]["result"] == "retry_trial" and stages[49]["area"] == trial["bounds"]
     for point in ("spawn", "watch", "landing"):
         assert len(trial[point]) == 3
@@ -106,7 +146,7 @@ def verify(instance, jar, before):
     for branch, target in (("origins","curse"), ("curse","concentrate")):
         choices = nodes[branch]["choices"]
         assert len(choices) == 2 and all(c["next"] == target for c in choices)
-    assert nodes["try_again"]["choices"][0]["result"] == stages[50]["result"]
+    verify_talk(nodes)
     spoken = []
     for name, node in nodes.items():
         if name == "start":
@@ -114,7 +154,7 @@ def verify(instance, jar, before):
         player = node.get("speaker") == "beloong.prologue.you"
         spoken.extend((key, player) for key in node.get("pages", []))
         spoken.extend((choice["text"], True) for choice in node.get("choices", []) if not choice.get("automatic"))
-    for name in ("growth_rest", "trial_intro", "soul_change", "evacuation"):
+    for name in ("growth_rest", "soul_change", "evacuation"):
         scene = load(data / f"chatbox/dialogues/prologue/{name}.json")
         for pages in scene["dialogues"].values():
             for page in pages:
@@ -125,6 +165,13 @@ def verify(instance, jar, before):
     expected = set()
     counter = {}
     zh, en = [load(assets / f"lang/{loc}.json") for loc in ("zh_cn","en_us")]
+    # Keep the original script as baseline and enumerate every approved wording change.
+    replacements = {
+        "beloong.prologue.n20.line14": "我要召唤铁傀儡了，你准备好了吗？",
+        "beloong.prologue.n20.line15": "我准备好了",
+        "beloong.prologue.n22.line12": "快跳！",
+        "beloong.prologue.n22.line14": "母亲、龙宫、龙王、末\n预言、龙血、化龙",
+    }
     for number, role, line in rows:
         i = int(number)
         if raw:
@@ -132,22 +179,37 @@ def verify(instance, jar, before):
         stage = 18 + sum(i >= start for start in (429,459,491,511))
         counter[stage] = counter.get(stage,0)+1
         key = f"beloong.prologue.n{stage}.line{counter[stage]:02d}"
-        assert zh[key] == ("§e" if role == "玩家" else "") + line and en[key], key
+        assert zh[key] == ("§e" if role == "玩家" else "") + replacements.get(key,line) and en[key], key
         if role != "字幕":
             expected.add((key, role == "玩家"))
-    actual = [v for v in spoken if re.fullmatch(r"beloong[.]prologue[.]n(18|19|2[012])[.]line[0-9]+", v[0])]
-    assert len(actual) == len(expected) == 65 and set(actual) == expected, set(actual) ^ expected
-    for part, seq in (("alarm",range(1,4)), ("epilogue",range(14,18))):
+    for key, line in (("beloong.prologue.n20.walk","走吧，跟我去演武场。"),
+                      ("beloong.prologue.n20.not_ready","§e还没准备好")):
+        assert zh[key] == line and en[key] and en[key].startswith("§e") == line.startswith("§e")
+        expected.add((key,line.startswith("§e")))
+    assert zh["beloong.prologue.n22.line18"] == "【序章 龙宫化龙 完】" and en["beloong.prologue.n22.line18"]
+    assert en["beloong.prologue.n22.line14"].count("\n") == 1
+    actual = [v for v in spoken if re.match(r"beloong[.]prologue[.]n(18|19|2[012])[.]", v[0])]
+    assert len(actual) == len(expected) == 67 and set(actual) == expected, set(actual) ^ expected
+    for part, seq in (("alarm",range(1,4)), ("epilogue",range(14,19))):
         timeline = load(assets / f"opening/{part}.json")
         assert timeline["prompt"] == ""
         assert [row["key"] for row in timeline["captions"]] == [f"beloong.prologue.n22.line{i:02d}" for i in seq]
         assert all(row["start"] + row["fadeIn"] <= timeline["promptAt"] for row in timeline["captions"])
+        if part == "epilogue":
+            pages = timeline["captions"]
+            for current, following in zip(pages[:3], pages[1:4]):
+                assert current["start"] + current["fadeIn"] <= current["end"] - current["fadeOut"]
+                assert current["fadeOut"] > 0 and current["end"] <= following["start"]
+            last, marker = pages[3:]
+            assert last["end"] == marker["end"] == 0
+            assert last["start"] + last["fadeIn"] < marker["start"]
+            assert marker["centerY"] == .72 and 0 < marker["scale"] < last["scale"]
     verify_quests(before,instance / "config/ftbquests/quests")
     with ZipFile(jar) as release:
-        for name in ("PrologueExit","FinalePayload","GolemTrial"):
+        for name in ("PrologueExit","FinalePayload","GolemTrial","TrialSummon"):
             assert "com/zonlong/beloong/npcstory/"+name+".class" in release.namelist()
         assert not any("prologuelab" in name.lower() for name in release.namelist())
-    print("FINALE_PASS 56 stages, 65 lines/options, 7 captions, FTB chapter delta verified")
+    print("FINALE_PASS 56 stages, 67 lines/options, 8 captions, FTB chapter delta verified")
 
 
 if __name__ == "__main__":

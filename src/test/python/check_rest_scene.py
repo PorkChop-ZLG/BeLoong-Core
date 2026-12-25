@@ -107,7 +107,8 @@ def check_script(instance):
     stages = {s["id"]: s for s in story["stages"]}
     night = stages["sleep_cg"]
     assert night["cutscene"] == "mo_treasure_rest" and night["cutscene_actor"] == "beloong:mo"
-    assert night["environment"]["time"]["value"] == 14500
+    assert "environment" not in night
+    assert stages["bed_rest"]["environment"]["time"]["value"] == 14500
     cues = night["cg_time_cues"]
     assert all(cue["cg"] == night["cutscene"] for cue in cues)
     assert [(c["tick"], c["time"]["value"], c["time"]["transition"]) for c in cues] == [

@@ -2,6 +2,7 @@ package com.zonlong.beloong.npcstory;
 
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
 import com.zonlong.beloong.Config;
+import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.dialogue.*;
 import com.zonlong.beloong.entity.NpcEntity;
@@ -30,6 +31,7 @@ public final class ScriptTalk {
                            List<Choice> visible, Map<String,UUID> offeredVisits, List<Frame> path) {}
     private static final Map<UUID,Session> sessions = new HashMap<>();
     private static final Map<UUID,List<Target>> offered = new HashMap<>();
+    private static final Map<UUID,Long> lastReject = new HashMap<>();
     private static int nextToken;
 
     private static long now(ServerPlayer p) { return p.level().getGameTime(); }
@@ -89,8 +91,7 @@ public final class ScriptTalk {
 
     private static boolean matches(ServerPlayer p, Choice c) {
         if (c.story != null && (!StoryProgress.active(p,c.story,c.stage) || StoryProgress.awaitingScene(p,c.story))) return false;
-        if (c.story!=null && lines().get(c.story).at(c.stage).trial!=null
-                && !StoryProgress.book(p,c.story).getBoolean("trialRetry")) return false;
+        if (c.trial_phase != null && !GolemTrial.offers(p,StoryProgress.book(p,c.story),c.trial_phase)) return false;
         if (c.result != null && StoryProgress.book(p,c.story).getBoolean("answered")) return false;
         var w = c.when;
         if (w == null) return true;
@@ -136,20 +137,44 @@ public final class ScriptTalk {
         return new Target(e.getId(),e.getUUID(),r.name == null ? "" : r.name,r.icon,flags,(float)r.range);
     }
 
+    // Used both before scanning nearby candidates and when receiving a request.
+    private static String blocked(ServerPlayer p) {
+        if (busy(p)) return "busy";
+        return p.containerMenu == p.inventoryMenu ? null : "container";
+    }
+
+    static boolean rejected(ServerPlayer p, boolean right, String reason) {
+        if (!BeLoongCore.LOGGER.isDebugEnabled()) return false;
+        long now = now(p);
+        Long previous = lastReject.get(p.getUUID());
+        if (previous == null || now < previous || now-previous >= 20) {
+            lastReject.put(p.getUUID(),now);
+            var saved = StoryProgress.saved(p);
+            String stage = saved == null ? "" : saved.getCompound(PrologueExit.NAME).getString("stage");
+            BeLoongCore.LOGGER.debug("[BeLoong] NPC talk: rejected player={} stage={} input={} reason={} menu={} id={}",
+                    p.getUUID(),stage,right ? "right" : "key",reason,p.containerMenu.getClass().getSimpleName(),
+                    p.containerMenu.containerId);
+        }
+        return false;
+    }
+
     public static boolean open(ServerPlayer p, Entity e, boolean right) {
         Role r = role(e);
-        if (r == null || busy(p) || p.containerMenu != p.inventoryMenu) return false;
+        if (r == null) return rejected(p,right,"role");
+        String reason = blocked(p);
+        if (reason != null) return rejected(p,right,reason);
         if (right ? r.right.equals("off") || r.right.equals("empty_hand") && !p.getMainHandItem().isEmpty() : !r.key)
-            return false;
+            return rejected(p,right,"input");
         if (right && (!p.hasLineOfSight(e) || !p.canInteractWithEntity(e,0) || !p.level().getWorldBorder().isWithinBounds(e.blockPosition())))
-            return false;
-        if (!available(p,e,r)) return false;
+            return rejected(p,true,"right_reach");
+        if (!available(p,e,r)) return rejected(p,right,
+                e.getBoundingBox().distanceToSqr(p.getEyePosition()) > r.range*r.range ? "range" : "unavailable");
         for (Choice c : r.nodes.get(r.root).choices) {
             if (!c.direct || !matches(p,c)) continue;
             var bindings = new LinkedHashMap<String,UUID>();
             bindings.put(c.story,StoryProgress.book(p,c.story).getUUID("visit"));
             var root = new Frame(r.root,bindings);
-            if (!run(p,e,r,root,c.actions,"direct/" + c.stage)) return false;
+            if (!run(p,e,r,root,c.actions,"direct/" + c.stage)) return rejected(p,right,"action");
             if (c.next == null) return true;
             return show(p,e,r,new Frame(c.next,bindings),List.of());
         }
@@ -170,6 +195,7 @@ public final class ScriptTalk {
         Node node = r.nodes.get(frame.node);
         if (!run(p,e,r,frame,node.enter,"enter")) return false;
         List<Choice> visible = node.choices.stream().filter(c -> matches(p,c)).toList();
+        if (node.reply_first && visible.isEmpty()) return false;
         List<NpcDialogueOpenPayload.VisibleReply> replies = new ArrayList<>();
         Map<String,UUID> visits = new HashMap<>();
         for (int i=0; i<visible.size(); i++) {
@@ -290,7 +316,10 @@ public final class ScriptTalk {
         if (s != null && !valid(p,p.serverLevel().getEntity(s.actor),s)) close(p);
         ScenePlayback.tick(p);
         if (!lines().isEmpty()) StoryProgress.tick(p);
-        if (busy(p)) return;
+        if (blocked(p) != null) {
+            if (offered.containsKey(player)) clearTargets(p);
+            return;
+        }
         if (roles().isEmpty() && !offered.containsKey(player)) return;
         List<Target> nearby = new ArrayList<>();
         if (Config.NpcDialogue.enabled.get() && p.isAlive() && !p.isSpectator() && !roles().isEmpty()) {
@@ -316,6 +345,7 @@ public final class ScriptTalk {
     private static void forget(UUID id) {
         sessions.remove(id);
         offered.remove(id);
+        lastReject.remove(id);
         ScenePlayback.forget(id);
     }
 
@@ -324,6 +354,7 @@ public final class ScriptTalk {
         sessions.clear();
         ScenePlayback.clear();
         offered.clear();
+        lastReject.clear();
         NpcScripts.clear();
     }
 }

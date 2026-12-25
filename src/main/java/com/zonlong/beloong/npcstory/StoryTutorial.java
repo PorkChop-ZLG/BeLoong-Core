@@ -6,9 +6,10 @@ import com.viscriptshop.event.neoforge.ShopServerEvent;
 import com.viscriptshop.util.ViScriptShopServerUtil;
 import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.tutorial.TutorialDefinition;
+import com.zonlong.beloong.tutorial.TutorialFlight;
 import com.zonlong.beloong.tutorial.ArenaMagic;
 import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
-import by.dragonsurvivalteam.dragonsurvival.server.containers.DragonContainer;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.FlightData;
 import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import com.zonlong.beloong.tutorial.TutorialPayload;
 import com.zonlong.beloong.tutorial.TutorialRuntime;
@@ -51,10 +52,14 @@ public final class StoryTutorial {
                 return new Active(session,null,session.state(),TutorialDefinition.get(session.lesson()));
             }
         }
-        if (p.isAlive() && !p.isSpectator() && StoryProgress.saved(p) != null) {
+        var saved = StoryProgress.saved(p);
+        if (p.isAlive() && !p.isSpectator() && saved != null) {
             for (var entry : NpcScripts.lines().entrySet()) {
                 String key = entry.getKey();
-                var book = StoryProgress.book(p,key);
+                if (!StoryProgress.inWorld(p,entry.getValue())) continue;
+                if (!saved.contains(key)) continue;
+                var book = saved.getCompound(key);
+                if (StoryProgress.DONE.equals(book.getString("stage"))) continue;
                 var stage = entry.getValue().at(book.getString("stage"));
                 if (stage == null || stage.tutorial == null || !StoryProgress.active(p,key,stage.id)) continue;
                 var lesson = TutorialDefinition.get(stage.tutorial);
@@ -86,12 +91,12 @@ public final class StoryTutorial {
 
     private static boolean reached(ServerPlayer p, Active a, CompoundTag f) {
         return switch (a.type()) {
-            case "growth" -> grown(p) && !ScenePlayback.playing(p);
+            case "growth" -> grown(p,a.def) && !ScenePlayback.playing(p);
             case "curse" -> a.state.getBoolean("abilityClosed") && curseComplete(p,a);
             case "dragon" -> DragonStateProvider.isDragon(p) && (a.def.goal().items() == null
                     || a.def.goal().items().contains(DragonStateProvider.getData(p).speciesKey().location().toString()));
-            case "dragon_flying" -> DragonStateProvider.isDragon(p) && ServerFlightHandler.isFlying(p);
-            case "dragon_gliding" -> DragonStateProvider.isDragon(p) && ServerFlightHandler.isGliding(p);
+            case "dragon_flying" -> airborne(p);
+            case "dragon_gliding" -> ServerFlightHandler.isGliding(p) && airborne(p);
             case "consume" -> f.getBoolean("ate");
             case "purchase" -> bought(f);
             case "sell" -> f.getBoolean("sold");
@@ -114,29 +119,24 @@ public final class StoryTutorial {
         return StoryProgress.earned(p,goal.advancement()) && ArenaMagic.level(p,goal.ability()) >= 8;
     }
 
-    static boolean grown(ServerPlayer p) {
-        if (!DragonStateProvider.isDragon(p)) return false;
-        var data = DragonStateProvider.getData(p);
-        return FinaleRules.grown(data.speciesKey().location().toString(), data.stageKey().location().toString());
+    static boolean grown(ServerPlayer p, TutorialDefinition lesson) {
+        return StoryProgress.earned(p,lesson.goal().advancement());
     }
 
-    private static String growthGuide(ServerPlayer p, Active a) {
+    static boolean airborne(ServerPlayer p) {
+        return DragonStateProvider.isDragon(p) && TutorialFlight.airborne(p);
+    }
+
+    private static String takeoff(ServerPlayer p) {
+        return FlightData.getData(p).isWingsSpread() ? "takeoff" : "flight";
+    }
+
+    private static String growthGuide(Active a) {
         if (a.state.getBoolean("hint0")) {
             a.state.putBoolean("naturalTime",true);
             return "growth_rest";
         }
-        var items = a.def.goal().items();
-        boolean bone = has(p,items.get(0)), heart = has(p,items.get(1));
-        if (!bone && !heart) {
-            // Allow a full-inventory breakfast dropped at the player's feet to be picked up.
-            if (a.state.getInt("elapsed")>=100) a.state.putInt("elapsed",a.def.timeout());
-            return "growth_pickup";
-        }
-        return !bone || item(p.getMainHandItem()).equals(items.get(1)) ? "growth_heart" : "growth";
-    }
-
-    private static boolean has(ServerPlayer p,String id) {
-        return p.getInventory().contains(stack -> !stack.isEmpty() && id.equals(item(stack)));
+        return "growth";
     }
 
     private static boolean onPile(ServerPlayer p, TutorialDefinition.Goal goal) {
@@ -175,6 +175,9 @@ public final class StoryTutorial {
         }
         CompoundTag f = a.receipts();
         var state = a.state;
+        // The route loop runs every five ticks. Remember even a one-tick takeoff on this visit.
+        if (a.stage != null && a.stage.route_after_flight && !state.hasUUID("guide")
+                && !state.getBoolean("tookOff") && airborne(p)) state.putBoolean("tookOff",true);
         boolean achieved = reached(p,a,f);
         boolean buy = a.type().equals("purchase"), sell = a.type().equals("sell");
         boolean trade = buy || sell;
@@ -194,6 +197,7 @@ public final class StoryTutorial {
         if (sell && !achieved && !hasShield(p)) guide = "pickup_shield";
         if (a.type().equals("rejection") && achieved && !f.getBoolean("sold"))
             guide = hasShield(p) ? "talk_mo" : "pickup_shield";
+        if (a.type().equals("dragon_flying") && !achieved) guide = takeoff(p);
         if (a.type().equals("dragon_gliding")) {
             if (state.getBoolean("lessonDone")) {
                 guide = "";
@@ -201,12 +205,12 @@ public final class StoryTutorial {
                 if (stone != null && !state.getBoolean("event")
                         && p.distanceToSqr(stone[0]+.5,stone[1],stone[2]+.5) < 144) guide = "arena_stone";
             }
-            else if (!ServerFlightHandler.isFlying(p)) guide = "flight";
+            else if (!airborne(p)) guide = takeoff(p);
         }
         if (!achieved && a.type().equals("ability_slot")
                 && ArenaMagic.equipped(p,a.def.goal().ability(),a.def.goal().slot())) guide = "sword_close";
         if (!achieved && a.type().equals("treasure_rest") && onPile(p,a.def.goal())) guide = "bed_use";
-        if (!achieved && a.type().equals("growth")) guide = growthGuide(p,a);
+        if (!achieved && a.type().equals("growth")) guide = growthGuide(a);
         if (!achieved && a.type().equals("curse") && a.state.getBoolean("abilityOpened")
                 && curseComplete(p,a)) guide = "curse_close";
         if (a.def.timeout() > 0 && !achieved && !ScriptTalk.busy(p)) {
@@ -226,9 +230,7 @@ public final class StoryTutorial {
         if (a.type().equals("ability_slot") || a.type().equals("curse")) {
             if (open) a.state.putBoolean("abilityOpened",true);
             if (a.type().equals("curse") && !a.state.getBoolean("abilityOpened")) return;
-            // DS switches directly from its container screen to the non-container
-            // ability tab. Esc may leave the server menu open and block the next scene.
-            if (!open && p.containerMenu instanceof DragonContainer) p.closeContainer();
+            // The client closes only the original dragon menu when it returns to the world.
             a.state.putBoolean("abilityClosed",!open);
             return;
         }

@@ -92,12 +92,9 @@ for stage in stages.values():
             seen.add(group)
             pages = groups[group]
             for index, page in enumerate(pages):
-                if page["dialogBox"]["text"]:
-                    lookup(page["dialogBox"]["text"])
-                    lookup(page["dialogBox"]["name"])
-                else:
-                    assert (stage["id"] == "dusk" and index == 0 and len(page["options"]) == 2
-                            or stage["id"] == "trial_intro" and index in (6, 7) and len(page["options"]) == 1)
+                assert page["dialogBox"]["text"], (stage["id"],group,index)
+                lookup(page["dialogBox"]["text"])
+                lookup(page["dialogBox"]["name"])
                 for actor in page["portrait"]:
                     path = theme["portrait"][actor]["texture"].replace("beloong:", "assets/beloong/")
                     image = jar.read(path)
@@ -118,6 +115,7 @@ for stage in stages.values():
                 endings.add("finish" if group == "start" else group[4:])
         assert seen == set(groups) and endings == set(hint.get("endings", ["finish"]))
 results = set()
+starts = {}
 for script in scripts.glob("*.json"):
     for role in read(script).get("roles", []):
         nodes = role["nodes"]
@@ -125,6 +123,13 @@ for script in scripts.glob("*.json"):
             if not root.get("direct") or root.get("story") != "beloong:prologue":
                 continue
             stage = stages[root["stage"]]
+            phase = root.get("trial_phase")
+            assert phase in (("ready","retry") if "trial" in stage else (None,))
+            if stage["id"] in ("dusk", "trial_intro", "golem_trial"):
+                assert script.name == "mo.json" and not stage.get("hints")
+                start = (stage["id"],phase)
+                assert start not in starts, start
+                starts[start] = root["next"]
             if "next" not in root:
                 assert stage["id"] in ("shop_buy", "shop_sell") and root["actions"][0]["type"] == "shop"
                 continue
@@ -133,24 +138,36 @@ for script in scripts.glob("*.json"):
                 key, path = pending.pop()
                 assert key not in path
                 node = nodes[key]
+                assert bool(node["pages"]) != node.get("reply_first",False), key
                 for line in node["pages"]:
                     lookup(line)
                 assert node["choices"]
                 for choice in node["choices"]:
                     lookup(choice["text"])
                     if choice.get("automatic"):
-                        assert len(node["choices"]) == 1
+                        assert len(node["choices"]) == 1 and node["pages"]
                     if "next" in choice:
                         pending.append((choice["next"], path | {key}))
+                    elif choice.get("icon") == "decline":
+                        assert phase == "ready" and key == "trial_ready"
+                        assert choice == {"icon":"decline", "text":"beloong.prologue.n20.not_ready"}
                     else:
-                        assert choice["stage"] == stage["id"] and choice["result"] == stage["result"]
-                        results.add(stage["id"])
-assert results == {key for key,s in stages.items() if "result" in s}
-for key in used:
-    assert re.findall(r"§.|%[0-9$]*s",langs[0][key]) == re.findall(r"§.|%[0-9$]*s",langs[1][key]),key
+                        assert choice["stage"] == stage["id"] and choice["story"] == root["story"]
+                        assert choice.get("trial_phase") == phase
+                        expected_result = stage["trial"]["ready_result"] if phase == "ready" else stage["result"]
+                        assert choice["result"] == expected_result
+                        results.add((stage["id"],expected_result))
+assert starts == {("dusk",None):"dusk", ("trial_intro",None):"trial_intro",
+                  ("golem_trial","ready"):"trial_ready", ("golem_trial","retry"):"trial_retry"}
+assert results == {(key,s["result"]) for key,s in stages.items() if "result" in s} | {("golem_trial","ready_trial")}
+for name in ("dusk", "trial_intro"):
+    assert not (data / f"chatbox/dialogues/prologue/{name}.json").exists()
 for part in ("alarm","epilogue"):
     path = args.instance / f"kubejs/assets/beloong/opening/{part}.json"
     for caption in read(path)["captions"]:
         lookup(caption["key"])
-assert not {k for k in langs[0] if k.startswith("beloong.prologue.n")} - used
+for key in used:
+    assert re.findall(r"§.|%[0-9$]*s",langs[0][key]) == re.findall(r"§.|%[0-9$]*s",langs[1][key]),key
+for lang in langs:
+    assert not {k for k in lang if k.startswith("beloong.prologue.n")} - used
 print(f"PROLOGUE_PASS {len(stages)} stages, {scenes} scenes, {len(results)} talk outcomes, {len(used)} bilingual keys")

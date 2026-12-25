@@ -11,6 +11,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
+import net.minecraft.locale.Language;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
@@ -81,7 +82,7 @@ public class NpcDialogueScreen extends Screen {
     /** 原版格式代码前缀（{@code §}）。 */
     private static final char SECTION_SIGN = '\u00a7';
     /**
-     * 「离开」选项的翻译键 —— 唯一**硬编码**的选项：它不属于任何一条数据，每段对话都有。
+     * 普通对话的默认「离开」。玩家先接话、剧本已提供明确拒绝选项时仅显示剧本回复。
      * <p>
      * 数据驱动的**回复**选项见 {@link NpcDialogueEntry#replies()}，它们排在「离开」**上方**。
      */
@@ -112,7 +113,9 @@ public class NpcDialogueScreen extends Screen {
     private List<String> wrapped = List.of();
     private int waitTicks, historyOffset;
     private boolean auto, historyOpen, pending;
-    private final List<String> history = new ArrayList<>();
+    private DialogueHistory<Component,FormattedCharSequence> history = new DialogueHistory<>();
+    private final java.util.function.BiFunction<Component,Integer,List<FormattedCharSequence>> splitHistory =
+            (entry,available) -> font.split(entry,available);
     private int loggedPage = -1;
 
     private State state = State.TYPING;
@@ -151,7 +154,7 @@ public class NpcDialogueScreen extends Screen {
     public static void open(NpcDialogueOpenPayload payload) {
         Minecraft minecraft = Minecraft.getInstance();
         // 只关闭指定的旧段落，迟到的撤销不能打断另一场对话。
-        if (payload.pages().isEmpty()) {
+        if (payload.pages().isEmpty() && !payload.startsWithReplies()) {
             if (minecraft.screen instanceof NpcDialogueScreen old && old.openId == payload.openId()) old.onClose();
             return;
         }
@@ -170,7 +173,7 @@ public class NpcDialogueScreen extends Screen {
 
         var next = new NpcDialogueScreen(name,payload.pages(),payload.entityId(),payload.replies(),payload.openId());
         if (minecraft.screen instanceof NpcDialogueScreen old && old.pending && old.entityId == payload.entityId()) {
-            next.history.addAll(old.history);
+            next.history = old.history;
             next.auto = old.auto;
         }
         minecraft.setScreen(next);
@@ -180,6 +183,11 @@ public class NpcDialogueScreen extends Screen {
 
     @Override
     protected void init() {
+        history.invalidate();
+        if (pages.isEmpty()) {
+            showOptions();
+            return;
+        }
         boolean choosing = state == State.SHOWING_OPTIONS;
         loadPage();
         if (choosing) {
@@ -230,8 +238,8 @@ public class NpcDialogueScreen extends Screen {
     private void loadPage() {
         String raw = Component.translatable(this.pages.get(this.pageIndex).text()).getString();
         if (loggedPage != pageIndex) {
-            if (history.size() > 128) history.removeFirst();
-            history.add(speakerName.getString() + "  §r" + raw);
+            history.append(Component.empty().append(speakerName).append("  §r")
+                    .append(Component.translatable(pages.get(pageIndex).text())));
             loggedPage = pageIndex;
         }
         wrapped = wrap(raw,(int)(width*TEXT_MAX_WIDTH));
@@ -331,9 +339,11 @@ public class NpcDialogueScreen extends Screen {
         int w = Math.min(width-24,Math.max(144,(int)(width*.345f)));
         int x = width-w-2;
         int bottom = nameY()-7;
-        addRenderableWidget(new NpcDialogueOptionButton(x,bottom-20,w,20,Component.translatable(LEAVE_KEY),
-                "leave",false,this::onClose));
-        bottom -= 25;
+        if (!pages.isEmpty() && replies.stream().noneMatch(r -> "decline".equals(r.icon()))) {
+            addRenderableWidget(new NpcDialogueOptionButton(x,bottom-20,w,20,Component.translatable(LEAVE_KEY),
+                    "leave",false,this::onClose));
+            bottom -= 25;
+        }
         int available = Math.max(20,bottom-26);
         int rowsPerPart = Math.max(1,(available-9)/11);
         var groups = new ArrayList<List<OptionPart>>();
@@ -361,7 +371,8 @@ public class NpcDialogueScreen extends Screen {
         int y = bottom - group.stream().mapToInt(part -> part.height()+5).sum()+5;
         for (var part : group) {
             var reply = part.reply;
-            var button = new NpcDialogueOptionButton(x,y,w,part.height(),part.label,reply.icon(),reply.read(),
+            String icon = "decline".equals(reply.icon()) ? "leave" : reply.icon();
+            var button = new NpcDialogueOptionButton(x,y,w,part.height(),part.label,icon,reply.read(),
                     () -> onReply(reply));
             button.rows(part.rows);
             addRenderableWidget(button);
@@ -378,7 +389,17 @@ public class NpcDialogueScreen extends Screen {
         }
         if (historyOpen || pending) return true;
         if (key == 65) { auto = !auto; return true; }
-        if ((key == 32 || key == 257) && state != State.SHOWING_OPTIONS) return mouseClicked(0,30,0);
+        if (key == 32 || key == 257 || key == 335) {
+            if (state != State.SHOWING_OPTIONS) return mouseClicked(0,30,0);
+            if (getFocused() instanceof NpcDialogueOptionButton button) {
+                button.onClick(0,0);
+                return true;
+            }
+            if (pages.isEmpty() && replies.size() == 1) {
+                onReply(replies.getFirst());
+                return true;
+            }
+        }
         return super.keyPressed(key,scan,modifiers);
     }
 
@@ -401,7 +422,7 @@ public class NpcDialogueScreen extends Screen {
         replySubmitted = true;
         pending = reply.continues();
         waitTicks = 0;
-        if (!"advance".equals(reply.icon())) history.add("› " + Component.translatable(reply.text()).getString());
+        if (!"advance".equals(reply.icon())) history.append(Component.literal("› ").append(Component.translatable(reply.text())));
         if (!pending) minecraft.setScreen(null);
         PacketDistributor.sendToServer(new NpcDialogueReplyPayload(entityId,openId,Optional.of(reply.dataIndex())));
     }
@@ -455,8 +476,7 @@ public class NpcDialogueScreen extends Screen {
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (historyOpen) {
             guiGraphics.fill(0,0,width,height,0xe0141924);
-            List<String> log = new ArrayList<>();
-            for (String entry : history) log.addAll(wrap(entry,width-56));
+            var log = history.rows(Math.max(1,width-56),Language.getInstance(),splitHistory);
             int rows = Math.max(1,(height-48)/14);
             historyOffset = Math.clamp(historyOffset,0,Math.max(0,log.size()-rows));
             int end = log.size()-historyOffset;
@@ -470,10 +490,12 @@ public class NpcDialogueScreen extends Screen {
         if (state == State.SHOWING_OPTIONS && optionPages > 1)
             guiGraphics.drawString(font,"↕ "+(optionPage+1)+" / "+optionPages,width-68,10,GOLD);
         renderBottomGradient(guiGraphics);
-        renderSpeakerName(guiGraphics);
-        renderRule(guiGraphics);
-        renderBody(guiGraphics);
-        renderArrow(guiGraphics);
+        if (!pages.isEmpty()) {
+            renderSpeakerName(guiGraphics);
+            renderRule(guiGraphics);
+            renderBody(guiGraphics);
+            renderArrow(guiGraphics);
+        }
         super.render(guiGraphics, mouseX, mouseY, partialTick);
     }
 

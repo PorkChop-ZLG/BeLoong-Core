@@ -28,6 +28,10 @@ public final class NpcClientSyncHandler {
     private static CgNotice waitingCg;
     private static PlayingCg playingCg;
 
+    static boolean presenting() {
+        return waitingCg != null || playingCg != null;
+    }
+
     public static void onOpeningPrepare(NpcOpeningPreparePayload payload) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null || !minecraft.player.isAlive()) {
@@ -65,6 +69,7 @@ public final class NpcClientSyncHandler {
         waitingCg = new CgNotice(sessionId, minecraft.level, minecraft.player, durationTicks,
                 CutsceneCameraHandler.getCutsceneExecutor(),
                 clientTick + CG_START_TIMEOUT_TICKS, storyTransition);
+        StoryNotifications.enter();
     }
 
     @SubscribeEvent
@@ -90,6 +95,7 @@ public final class NpcClientSyncHandler {
 
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        OpeningNarration.clearTransfer();
         this.clearConnection();
     }
 

@@ -5,13 +5,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 「原版进度 NPC 阶段系统」的**唯一判定处** —— 一条回复选项当前是否该显示。
@@ -73,72 +69,30 @@ public final class NpcDialogueStage {
      * ⚠️ 只缓存 DONE / NOT_DONE，**不缓存 UNKNOWN**：未知 id 意味着数据写错，
      * 每次都应重新查（也就是每次都会走 {@link #warnUnknown} 的"只报一次"逻辑）。
      */
-    private record Cached(StageState state, long checkedAt) {}
+    private static final AdvancementCache<StageState> STATE_CACHE = new AdvancementCache<>(4096,20);
 
-    private static final int STATE_CACHE_TTL_TICKS = 20;      // 1 秒
-    private static final int STATE_CACHE_MAX_ENTRIES = 4096;  // 超过就顺手清一遍过期项
-
-    private static final Map<String, Cached> STATE_CACHE = new HashMap<>();
-
-    /**
-     * 查一个进度的状态（照 {@code StructureEffectHandler} 的既有先例：先取 holder 再判 isDone）。
-     * <p>
-     * 性能 S2：结果进 {@link #STATE_CACHE}（短 TTL）；UNKNOWN 不入缓存（见缓存字段的注释）。
-     */
     private static StageState stateOf(ServerPlayer player, ResourceLocation id) {
+        var owner = player.getUUID();
         long now = player.serverLevel().getGameTime();
-        String key = cacheScope(player) + player.getUUID() + "@" + id;
-        Cached cached = STATE_CACHE.get(key);
-        if (cached != null) {
-            long age = now - cached.checkedAt();
-            // age < 0 = 换存档/回档后世界时间回退：旧缓存不可信，必须重算。
-            if (age >= 0L && age < STATE_CACHE_TTL_TICKS) {
-                return cached.state();
-            }
-        }
+        var cached = STATE_CACHE.get(owner,id,now);
+        if (cached != null) return cached;
 
         var holder = player.server.getAdvancements().get(id);
-        if (holder == null) {
-            STATE_CACHE.remove(key);
-            return StageState.UNKNOWN;
-        }
+        if (holder == null) return StageState.UNKNOWN;
         StageState state = player.getAdvancements().getOrStartProgress(holder).isDone()
-                ? StageState.DONE
-                : StageState.NOT_DONE;
-        if (STATE_CACHE.size() >= STATE_CACHE_MAX_ENTRIES) {
-            pruneStateCache(now);
-        }
-        STATE_CACHE.put(key, new Cached(state, now));
+                ? StageState.DONE : StageState.NOT_DONE;
+        STATE_CACHE.put(owner,id,state,now);
         return state;
     }
 
-    /** 丢掉过期项（只在缓存膨胀时调用，避免它无限增长）。 */
-    private static void pruneStateCache(long now) {
-        for (Iterator<Map.Entry<String, Cached>> it = STATE_CACHE.entrySet().iterator(); it.hasNext(); ) {
-            if (now - it.next().getValue().checkedAt() >= STATE_CACHE_TTL_TICKS) {
-                it.remove();
-            }
-        }
-    }
-
-    /**
-     * 让该玩家的进度状态缓存<b>立刻</b>失效。
-     * <p>
-     * ⚠️ 我们自己发放或撤回进度之后**必须**调它（见 {@link #STATE_CACHE} 的注释）：
-     * 序章"授予 {@code root} ⇒ 下一轮再判"、对账器"撤回后再判"都依赖读到的值是最新的。
-     */
     public static void invalidate(ServerPlayer player) {
-        String prefix = cacheScope(player) + player.getUUID() + "@";
-        STATE_CACHE.keySet().removeIf(key -> key.startsWith(prefix));
+        STATE_CACHE.invalidate(player.getUUID());
     }
 
-    /**
-     * 缓存键的"存档作用域"。单机同一个 JVM 里换存档/新世界时 {@code ServerPlayer} 的 UUID 可能相同、
-     * 而世界时间会回退 ⇒ 只按 {@code UUID + 进度 id} 做键会命中上一份存档的 DONE。
-     */
-    private static String cacheScope(ServerPlayer player) {
-        return System.identityHashCode(player.server) + "|";
+    public static void clearCache() {
+        STATE_CACHE.clear();
     }
+
 
     /**
      * 某个进度该玩家是否**已完成**（公用入口：对话回复可见性与 NPC 按玩家可见性都用它）。

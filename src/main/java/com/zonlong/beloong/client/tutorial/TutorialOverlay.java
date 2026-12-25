@@ -1,8 +1,11 @@
 package com.zonlong.beloong.client.tutorial;
 
 import by.dragonsurvivalteam.dragonsurvival.server.handlers.ServerFlightHandler;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.FlightData;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
 import com.mojang.logging.LogUtils;
 import com.zonlong.beloong.client.TutorialBridge;
+import com.zonlong.beloong.tutorial.TutorialFlight;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -48,6 +51,7 @@ public final class TutorialOverlay {
     private static int rejected = -1;
 
     public static void install() {
+        NeoForge.EVENT_BUS.register(new DragonMenuExit());
         NeoForge.EVENT_BUS.register(new TutorialOverlay());
     }
 
@@ -59,7 +63,7 @@ public final class TutorialOverlay {
         if (!next.equals(id)) {
             long now = Util.getMillis();
             if (next.isEmpty() && Minecraft.getInstance().screen == null && !id.endsWith("_done")
-                    && !castLesson() && !slotLesson()) {
+                    && !castLesson() && !slotLesson() && !id.equals("wake") && !id.startsWith("growth")) {
                 fading = id;
                 finished = now;
             } else fading = "";
@@ -138,10 +142,12 @@ public final class TutorialOverlay {
             return;
         }
         String prompt = id;
-        if (id.equals("glide")) {
-            if (ServerFlightHandler.isGliding(mc.player)) return;
-            if (!ServerFlightHandler.isFlying(mc.player)) prompt = "flight";
-        } else if (id.equals("flight") && ServerFlightHandler.isFlying(mc.player)) return;
+        if (id.equals("wake") && !TreasureRestData.getData(mc.player).isResting()) return;
+        if (id.equals("glide") || id.equals("flight") || id.equals("takeoff")) {
+            if (!TutorialFlight.airborne(mc.player))
+                prompt = FlightData.getData(mc.player).isWingsSpread() ? "takeoff" : "flight";
+            else if (!id.equals("glide") || ServerFlightHandler.isGliding(mc.player)) return;
+        }
         GuideRenderer.hud(event.getGuiGraphics(),prompt,now-started,-1);
     }
 

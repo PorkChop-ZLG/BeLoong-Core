@@ -37,6 +37,7 @@ public record InteractionPayload(List<Target> targets) implements CustomPacketPa
             if (ctx.player() instanceof ServerPlayer p) {
                 var e = p.serverLevel().getEntity(data.entity);
                 if (e != null && data.uuid.equals(e.getUUID())) ScriptTalk.open(p,e,data.right);
+                else ScriptTalk.rejected(p,data.right,"target");
             }
         }
     }

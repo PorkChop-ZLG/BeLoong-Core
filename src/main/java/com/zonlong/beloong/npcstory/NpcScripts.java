@@ -81,15 +81,23 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         boolean prologue;
         StoryTimeData.Environment environment;
         List<Stage> stages;
+        // Built once on the loading thread. The ordered list still owns progression.
+        private transient Map<String,Stage> byId = Map.of();
+        void indexStages() {
+            var index = new HashMap<String,Stage>();
+            for (Stage stage : stages) {
+                if (index.put(stage.id,stage) != null) throw new IllegalArgumentException("Duplicate stage " + stage.id);
+            }
+            byId = Map.copyOf(index);
+        }
         Stage at(String id) {
-            for (Stage stage : stages) if (stage.id.equals(id)) return stage;
-            return null;
+            return id == null ? null : byId.get(id);
         }
     }
 
     static final class Stage {
         String id, result, history, event, route, mirror, tutorial, cutscene, cutscene_actor;
-        boolean hold, soul_use, narration, evacuate;
+        boolean hold, soul_use, narration, evacuate, route_after_flight;
         Trial trial;
         int delay;
         StoryTimeData.Environment environment;
@@ -103,7 +111,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }
 
     static final class Trial {
-        String entity, advancement;
+        String entity, advancement, ready_result;
         double[] spawn, bounds, watch, landing;
         int ticks;
     }
@@ -135,6 +143,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
 
     static final class Node {
         String speaker;
+        boolean reply_first;
         List<String> pages;
         List<Choice> choices = List.of();
         List<Action> enter = List.of();
@@ -143,6 +152,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     static final class Choice {
         String text, next, result, story, stage, read, chatbox, icon = "talk";
         boolean direct, automatic;
+        String trial_phase;
         Map<String,String> branches = Map.of();
         Condition when;
         List<Action> actions = List.of();
@@ -204,7 +214,10 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             for (var field : json.getAsJsonObject().entrySet()) {
                 if (field.getKey().equals("_comment")) continue;
                 try {
-                    checkKeys(field.getValue(), c.getDeclaredField(field.getKey()).getGenericType(), path + "." + field.getKey());
+                    var declared = c.getDeclaredField(field.getKey());
+                    if (java.lang.reflect.Modifier.isTransient(declared.getModifiers()))
+                        throw new NoSuchFieldException(field.getKey());
+                    checkKeys(field.getValue(), declared.getGenericType(), path + "." + field.getKey());
                 } catch (NoSuchFieldException e) {
                     throw new IllegalArgumentException("Unknown field " + path + "." + field.getKey() + " = " + field.getValue());
                 }
@@ -253,9 +266,9 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             require(stories.containsKey(next) && seen.add(next), "Invalid story dependency " + next);
         }
         require(!line.stages.isEmpty(), "Empty story " + name);
-        seen.clear();
+        line.indexStages();
         for (Stage s : line.stages) {
-            require(s.id.matches("[a-z0-9_.-]+") && !s.id.equals("done") && seen.add(s.id), "Invalid stage " + s.id);
+            require(s.id.matches("[a-z0-9_.-]+") && !s.id.equals("done"), "Invalid stage " + s.id);
             int special = (s.trial!=null?1:0)+(s.narration?1:0)+(s.evacuate?1:0)+(s.soul_use?1:0);
             require(special==0 || special==1 && line.prologue && PrologueExit.NAME.equals(name) && !s.hold, "Invalid prologue objective "+s.id);
             if (s.evacuate) require(s==line.stages.getLast() && s.hints.stream().anyMatch(h->h.required
@@ -265,6 +278,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             if (s.trial!=null) {
                 Trial t=s.trial;
                 require("retry_trial".equals(s.result) && t.ticks>0 && "minecraft:iron_golem".equals(t.entity), "Invalid trial");
+                require("ready_trial".equals(t.ready_result), "Missing trial confirmation");
                 type(t.entity);
                 advancement(t.advancement,false);
                 require(t.bounds!=null && t.bounds.length==6 && Arrays.stream(t.bounds).allMatch(Double::isFinite), "Invalid trial bounds");
@@ -298,6 +312,8 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                         "Wrong route dimension " + s.route);
             }
             require(!s.arrival || s.route != null, "Arrival requires route");
+            require(!s.route_after_flight || s.route != null && "beloong:prologue/glide".equals(s.tutorial),
+                    "Flight-gated route requires the gliding lesson");
             for (Hint h : s.hints) {
                 require(h.chatbox != null && h.delay >= 0 && h.waypoint >= 0 && h.radius >= 0
                         && (h.radius == 0 || s.waystone != null), "Invalid hint");
@@ -326,7 +342,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
     }
 
     // 只检查静态路径。运行时物品、形态等条件由玩家达成，不能在重载时假定为真或假。
-    private static boolean reachable(Role role, String story, Stage stage) {
+    private static boolean reachable(Role role, String story, Stage stage, String result) {
         if (!role.key && role.right.equals("off")) return false;
         var todo = new ArrayDeque<String>();
         Set<String> seen = new HashSet<>();
@@ -336,9 +352,11 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             if (!seen.add(node)) continue;
             for (Choice c : role.nodes.get(node).choices) {
                 if (story.equals(c.story) && !stage.id.equals(c.stage)) continue;
+                if (stage.trial != null && story.equals(c.story)
+                        && "ready".equals(c.trial_phase) != result.equals(stage.trial.ready_result)) continue;
                 for (String target : c.branches.values()) if (!target.equals("$back")) todo.add(target);
                 if (c.result != null && story.equals(c.story)) {
-                    if (stage.result.equals(c.result)) return true;
+                    if (result.equals(c.result)) return true;
                     continue;
                 }
                 if (c.next != null && !c.next.equals("$back")) todo.add(c.next);
@@ -347,27 +365,39 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         return false;
     }
 
+    static boolean validOutcome(Stage stage, Choice choice) {
+        String expected = stage.result;
+        if (stage.trial != null) {
+            if ("ready".equals(choice.trial_phase)) expected = stage.trial.ready_result;
+            else if (!"retry".equals(choice.trial_phase)) return false;
+        } else if (choice.trial_phase != null) return false;
+        return choice.result == null || choice.result.equals(expected);
+    }
+
     private void validate(Role role, Map<String, Line> stories) {
         require(role.range >= 1 && role.range <= 12 && role.nodes.containsKey(role.root), "Invalid role " + role.entity);
         require(Set.of("off","any","empty_hand").contains(role.right), "Invalid right click policy");
         for (Node node : role.nodes.values()) {
-            require(!node.pages.isEmpty() && node.pages.size() <= 64 && node.choices.size() <= 128,
+            require(node.reply_first == node.pages.isEmpty() && node.pages.size() <= 64 && node.choices.size() <= 128,
                     "Invalid pages or choices");
+            if (node.reply_first) require(node.choices.stream().anyMatch(c -> !c.automatic
+                    && (c.next != null || c.result != null)), "Initial reply missing");
             actions(node.enter);
             Set<String> direct = new HashSet<>();
             for (Choice c : node.choices) {
                 if (c.direct) require(node == role.nodes.get(role.root) && c.story != null &&
-                        direct.add(c.story + "/" + c.stage) && (c.next != null || !c.actions.isEmpty()), "Invalid direct entry");
-                if (c.automatic) require(node.choices.size() == 1 && (c.result != null || c.next != null) && !c.direct,
+                        direct.add(c.story + "/" + c.stage + "/" + c.trial_phase)
+                        && (c.next != null || !c.actions.isEmpty()), "Invalid direct entry");
+                if (c.automatic) require(!node.reply_first && node.choices.size() == 1 && (c.result != null || c.next != null) && !c.direct,
                         "Automatic completion needs a unique result");
             }
             for (Choice c : node.choices) {
                 require(c.text != null && (c.next == null || c.next.equals("$back") ||
                         role.nodes.containsKey(c.next)), "Unknown target " + c.next);
-                if (c.story != null || c.stage != null || c.result != null) {
+                if (c.story != null || c.stage != null || c.result != null || c.trial_phase != null) {
                     Line line = stories.get(c.story);
                     Stage s = line == null ? null : line.at(c.stage);
-                    require(s != null && (c.result == null || c.result.equals(s.result)), "Invalid story choice " + c.text);
+                    require(s != null && validOutcome(s,c), "Invalid story choice " + c.text);
                 }
                 if (c.when != null) {
                     Condition w = c.when;
@@ -411,7 +441,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             stories.forEach((name,line) -> validate(name, line, stories));
             for (var lesson : lessons.values()) {
                 var goal = lesson.goal();
-                if ("curse".equals(goal.type())) advancement(goal.advancement(),false);
+                if ("curse".equals(goal.type()) || "growth".equals(goal.type())) advancement(goal.advancement(),false);
                 if (goal.type().equals("arena_combat")) {
                     type(goal.entity());
                     advancement(goal.advancement(),false);
@@ -432,8 +462,10 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
             stories.forEach((name, line) -> {
                 for (Stage stage : line.stages) {
                     if (stage.event != null) require(events.add(stage.event), "Shared event " + stage.event);
-                    if (stage.result != null) require(all.stream().anyMatch(role -> reachable(role, name, stage)),
+                    if (stage.result != null) require(all.stream().anyMatch(role -> reachable(role, name, stage, stage.result)),
                             "Unreachable outcome " + name + "/" + stage.id + "/" + stage.result);
+                    if (stage.trial != null) require(all.stream().anyMatch(role -> reachable(role,name,stage,stage.trial.ready_result)),
+                            "Unreachable confirmation " + name + "/" + stage.id);
                 }
             });
         } catch (RuntimeException e) {

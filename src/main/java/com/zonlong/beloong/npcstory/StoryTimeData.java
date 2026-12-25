@@ -24,7 +24,12 @@ public final class StoryTimeData {
     }
 
     static final class Time {
-        Integer value, moon_phase;
+        Integer value, moon_phase, legacy_value;
+        int rate, day;
+
+        int limit() {
+            return day * StoryTimeClock.DAY + value;
+        }
         int transition, restore_ticks;
         String restore;
     }
@@ -78,6 +83,19 @@ public final class StoryTimeData {
             preset(json, "value", TIMES, 23999, path);
             preset(json, "moon_phase", MOONS, 7, path);
             if (json.has("transition")) integer(json, "transition", 0, path);
+            if (json.has("rate")) {
+                integer(json, "rate", 2, path);
+                if (json.has("day")) integer(json, "day", 0, path);
+                if (json.has("legacy_value")) integer(json, "legacy_value", 0, path);
+                if (!json.has("value") || json.get("value").getAsInt() < 0
+                        || json.get("rate").getAsInt() != 2
+                        || json.has("day") && json.get("day").getAsInt() > StoryTimeClock.MAX_DAY
+                        || json.has("legacy_value") && json.get("legacy_value").getAsInt() >= StoryTimeClock.DAY
+                        || json.has("transition") && json.get("transition").getAsInt() != 0)
+                    throw new IllegalArgumentException(path + " requires a fixed daily limit, rate=2 and no transition");
+            } else if (json.has("day") || json.has("legacy_value")) {
+                throw new IllegalArgumentException(path + " day/legacy_value requires rate");
+            }
             if (json.has("restore_ticks")) integer(json, "restore_ticks", 1, path);
             if (json.has("restore")) text(json, "restore", path);
             return;
@@ -117,7 +135,8 @@ public final class StoryTimeData {
         number(value.getAsString(), min, Integer.MAX_VALUE, path + "." + key);
     }
 
-    private static void checkTime(Time time, String path, NpcScripts.Line root) {
+    private static void checkTime(Time time, String path, NpcScripts.Line root, boolean stage) {
+        if (time.rate != 0 && !stage) throw new IllegalArgumentException(path + " rate is only valid on stages");
         if (root == null) {
             if (time.restore != null || time.restore_ticks != 0)
                 throw new IllegalArgumentException(path + " root only: restore=" + time.restore + ", restore_ticks=" + time.restore_ticks);
@@ -145,15 +164,15 @@ public final class StoryTimeData {
         Map<ResourceLocation, SceneScript> scripts = new HashMap<>();
         Set<String> gifts = new HashSet<>();
         stories.forEach((name, line) -> {
-            if (line.environment != null) checkTime(line.environment.time, name + ".environment.time", line);
+            if (line.environment != null) checkTime(line.environment.time, name + ".environment.time", line, false);
             for (var stage : line.stages) {
                 String path = name + ".stages[" + stage.id + "]";
-                if (stage.environment != null) checkTime(stage.environment.time, path + ".environment.time", null);
+                if (stage.environment != null) checkTime(stage.environment.time, path + ".environment.time", null, true);
                 Set<CgPoint> points = new HashSet<>();
                 for (int i = 0; i < stage.cg_time_cues.size(); i++) {
                     var cue = stage.cg_time_cues.get(i);
                     String field = path + ".cg_time_cues[" + i + "]";
-                    checkTime(cue.time, field + ".time", null);
+                    checkTime(cue.time, field + ".time", null, false);
                     if (CgRegistry.byName(cue.cg).isEmpty())
                         throw new IllegalArgumentException(field + ".cg unknown: " + cue.cg);
                     if (!points.add(new CgPoint(cue.cg, cue.tick)))
@@ -186,7 +205,7 @@ public final class StoryTimeData {
         for (int i = 0; i < hint.time_cues.size(); i++) {
             var cue = hint.time_cues.get(i);
             String path = field + "[" + i + "]";
-            checkTime(cue.time, path + ".time", null);
+            checkTime(cue.time, path + ".time", null, false);
             var page = new SceneScript.Page(cue.group, cue.index);
             if (!pages.add(page)) throw new IllegalArgumentException(path + " duplicate " + page);
             try {

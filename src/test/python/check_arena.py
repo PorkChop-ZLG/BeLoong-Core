@@ -15,10 +15,12 @@ def verify(instance):
         "creeper_drill dusk walk_bed bed_talk bed_rest sleep_cg wake breakfast morning_hold"
     ).split()
     assert not any(s.get("hold") for s in stages)
-    schedule = [(10, 18000), (1, 22500), (4, 1000), (11, 6000), (3, 9000),
-                (5, 10000), (4, 11500), (1, 13000), (4, 14500), (3, 1000)]
-    actual = [s.get("environment", {}).get("time", {}).get("value", 18000) for s in stages]
+    schedule = [(2,18000),(3,19500),(2,21000),(2,22500),(2,23500),
+                (4,1500),(4,4000),(7,7000),(3,9500),(5,10500),(3,11500),
+                (1,12500),(1,13000),(3,14500),(1,None),(3,1000)]
+    actual = [s.get("environment", {}).get("time", {}).get("value") for s in stages]
     assert actual == [value for length, value in schedule for _ in range(length)]
+    assert all(s["environment"]["time"]["rate"] == 2 for s in stages if s["id"] != "sleep_cg")
     assert not any("mirror" in s or "history" in s for s in stages[29:])
     source = next((Path(__file__).resolve().parents[3] / "docs/plans").glob("*arena-design.md"))
     lines = [line.split("|") for line in source.read_text(encoding="utf-8-sig").splitlines()
