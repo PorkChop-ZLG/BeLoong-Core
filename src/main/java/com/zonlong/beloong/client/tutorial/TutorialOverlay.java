@@ -63,7 +63,8 @@ public final class TutorialOverlay {
         if (!next.equals(id)) {
             long now = Util.getMillis();
             if (next.isEmpty() && Minecraft.getInstance().screen == null && !id.endsWith("_done")
-                    && !castLesson() && !slotLesson() && !id.equals("wake") && !id.startsWith("growth")) {
+                    && !castLesson() && !id.equals("breath_release") && !slotLesson()
+                    && !id.equals("wake") && !id.startsWith("growth")) {
                 fading = id;
                 finished = now;
             } else fading = "";

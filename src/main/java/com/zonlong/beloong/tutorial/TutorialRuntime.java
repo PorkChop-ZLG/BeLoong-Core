@@ -16,6 +16,8 @@ public final class TutorialRuntime {
         public void hide(boolean hide) { state.putBoolean("hideGuide",hide); }
         public void reset() {
             state.remove("lessonDone");
+            state.remove("castSeen");
+            state.remove("castIdle");
             state.remove("elapsed");
             state.remove("landTicks");
             state.remove("hideGuide");

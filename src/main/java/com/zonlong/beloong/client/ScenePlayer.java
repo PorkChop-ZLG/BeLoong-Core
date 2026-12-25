@@ -1,11 +1,13 @@
 package com.zonlong.beloong.client;
 
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.MagicData;
 import com.zhenshiz.chatbox.client.ChatBoxRender;
 import com.zhenshiz.chatbox.utils.chatbox.ChatBoxUtil;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.compat.chatbox.SceneScript;
 import com.zonlong.beloong.npcstory.InteractionPayload.Scene;
 import com.zonlong.beloong.npcstory.InteractionPayload.SceneStep;
+import com.zonlong.beloong.tutorial.ArenaMagic;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,6 +22,7 @@ final class ScenePlayer {
     private static StorySceneScreen screen;
     private static boolean originalHud;
     private static int syncing;
+    private static int breathWait;
 
     // 保留过场的末尾黑场。断线、切换玩家、缺少后继场景等情况下必须自行释放。
     private static final class Handoff extends Screen {
@@ -69,6 +72,7 @@ final class ScenePlayer {
             screen.release();
         } else clear();
         pending = msg;
+        breathWait = 0;
         world = mc.level;
         viewer = mc.player;
         syncing = 0;
@@ -131,6 +135,15 @@ final class ScenePlayer {
             return;
         }
         if (mc.screen != null && !(mc.screen instanceof Handoff) || mc.getOverlay() != null || ChatBoxRender.isRenderChatBox()) return;
+        // 切幕或网络传输期间又按下了施法键时，保留原生松键事件的处理机会。
+        // 正常情况下服务端已等满一秒，不重复等待。
+        if (pending.chatbox().equals("beloong:prologue/breath_tease")) {
+            if (MagicData.getData(mc.player).isCasting()) {
+                breathWait = ArenaMagic.BREATH_RELEASE_TICKS;
+                return;
+            }
+            if (breathWait > 0 && --breathWait > 0) return;
+        }
         open(mc, false);
     }
 

@@ -480,6 +480,7 @@
   "beloong.tutorial.paid": "已到账 100 龙币",
   "beloong.tutorial.order_limit": "这次只需购买 6 块橡木木板和 1 个铁锭，请检查购物车。",
   "beloong.tutorial.breath_cast": "按住 %s 释放微风之息",
+  "beloong.tutorial.breath_release": "松开 %s 停止吐息",
   "beloong.tutorial.breath_select": "按下 %s 切换至微风之息",
   "beloong.tutorial.pig_drill": "使用微风之息击杀猪",
   "beloong.tutorial.creeper_drill": "使用云龙剑击杀苦力怕",

@@ -10,6 +10,7 @@ import com.zonlong.beloong.tutorial.TutorialFlight;
 import com.zonlong.beloong.tutorial.ArenaMagic;
 import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
 import by.dragonsurvivalteam.dragonsurvival.registry.attachments.FlightData;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.MagicData;
 import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import com.zonlong.beloong.tutorial.TutorialPayload;
 import com.zonlong.beloong.tutorial.TutorialRuntime;
@@ -104,7 +105,8 @@ public final class StoryTutorial {
             case "rejection" -> f.getBoolean("rejected");
             case "waystone" -> a.state.getBoolean("event");
             case "land" -> true;
-            case "ability_cast" -> ArenaMagic.cast(p,a.def.goal().ability(),a.def.goal().fallback_slot(),a.state);
+            case "ability_cast" -> a.state.getBoolean("castSeen")
+                    || ArenaMagic.cast(p,a.def.goal().ability(),a.def.goal().fallback_slot(),a.state);
             case "ability_slot" -> a.state.getBoolean("abilityClosed")
                     && ArenaMagic.equipped(p,a.def.goal().ability(),a.def.goal().slot());
             case "arena_combat" -> ArenaEncounter.tick(p,a.session(),a.def.goal());
@@ -183,6 +185,17 @@ public final class StoryTutorial {
         boolean trade = buy || sell;
         permission(p,a.stage != null && sell && !achieved);
         String guide = a.def.guide();
+        // 只在首次吐息教学等待自然停喷。保留本幕生效凭据，短按后不要求再喷一次。
+        if (achieved && a.session.lesson().equals("beloong:prologue/breath_cast")) {
+            state.putBoolean("castSeen",true);
+            boolean casting = MagicData.getData(p).isCasting();
+            int idle = casting ? 0 : Math.min(ArenaMagic.BREATH_RELEASE_TICKS,state.getInt("castIdle")+1);
+            state.putInt("castIdle",idle);
+            guide = casting ? "breath_release" : "";
+            achieved = idle >= ArenaMagic.BREATH_RELEASE_TICKS;
+            // 剧情每五刻推进一次，切幕前重新施法也要重新等待。
+            if (!achieved) state.remove("lessonDone");
+        }
         if (a.type().equals("land")) {
             if (p.onGround() || !ServerFlightHandler.isFlying(p) || state.getInt("landTicks") >= 80) guide = "";
             else state.putInt("landTicks",state.getInt("landTicks")+1);
