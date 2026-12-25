@@ -1,6 +1,7 @@
 package com.zonlong.beloong.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.zonlong.beloong.dialogue.NpcDialogueHandler;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.EntityHitResult;
 import com.zonlong.beloong.npcstory.InteractionPayload.*;
@@ -90,6 +91,7 @@ public final class NpcInteraction {
             if (e != null && canRight(t,e)) {
                 event.setSwingHand(false);
                 event.setCanceled(true);
+                if (NpcDialogueHandler.rejectCasting(Minecraft.getInstance().player)) return;
                 PacketDistributor.sendToServer(new Talk(t.entity(),t.uuid(),true));
                 return;
             }
@@ -141,6 +143,7 @@ public final class NpcInteraction {
         }
         if (held) return;
         held = true;
+        if (NpcDialogueHandler.rejectCasting(mc.player)) return;
         PacketDistributor.sendToServer(new Talk(selected.entity(),selected.uuid(),false));
     }
 

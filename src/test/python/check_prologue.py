@@ -125,7 +125,7 @@ for script in scripts.glob("*.json"):
             stage = stages[root["stage"]]
             phase = root.get("trial_phase")
             assert phase in (("ready","retry") if "trial" in stage else (None,))
-            if stage["id"] in ("dusk", "trial_intro", "golem_trial"):
+            if stage["id"] in ("newborn", "dusk", "trial_intro", "golem_trial"):
                 assert script.name == "mo.json" and not stage.get("hints")
                 start = (stage["id"],phase)
                 assert start not in starts, start
@@ -146,7 +146,13 @@ for script in scripts.glob("*.json"):
                     lookup(choice["text"])
                     if choice.get("automatic"):
                         assert len(node["choices"]) == 1 and node["pages"]
-                    if "next" in choice:
+                    if "next" in choice and "result" in choice:
+                        # N07 completes its own stage and continues the open conversation in N08.
+                        assert stage["id"] == choice["stage"] == "newborn" and choice["automatic"]
+                        assert choice["story"] == root["story"] and choice["result"] == stage["result"]
+                        assert choice["next"] == "flight_intro" and choice["next"] in nodes
+                        results.add((stage["id"], choice["result"]))
+                    elif "next" in choice:
                         pending.append((choice["next"], path | {key}))
                     elif choice.get("icon") == "decline":
                         assert phase == "ready" and key == "trial_ready"
@@ -157,10 +163,10 @@ for script in scripts.glob("*.json"):
                         expected_result = stage["trial"]["ready_result"] if phase == "ready" else stage["result"]
                         assert choice["result"] == expected_result
                         results.add((stage["id"],expected_result))
-assert starts == {("dusk",None):"dusk", ("trial_intro",None):"trial_intro",
+assert starts == {("newborn",None):"newborn", ("dusk",None):"dusk", ("trial_intro",None):"trial_intro",
                   ("golem_trial","ready"):"trial_ready", ("golem_trial","retry"):"trial_retry"}
 assert results == {(key,s["result"]) for key,s in stages.items() if "result" in s} | {("golem_trial","ready_trial")}
-for name in ("dusk", "trial_intro"):
+for name in ("newborn", "dusk", "trial_intro"):
     assert not (data / f"chatbox/dialogues/prologue/{name}.json").exists()
 for part in ("alarm","epilogue"):
     path = args.instance / f"kubejs/assets/beloong/opening/{part}.json"

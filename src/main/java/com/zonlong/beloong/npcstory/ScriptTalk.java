@@ -169,6 +169,7 @@ public final class ScriptTalk {
             return rejected(p,true,"right_reach");
         if (!available(p,e,r)) return rejected(p,right,
                 e.getBoundingBox().distanceToSqr(p.getEyePosition()) > r.range*r.range ? "range" : "unavailable");
+        if (NpcDialogueHandler.rejectCasting(p)) return false;
         for (Choice c : r.nodes.get(r.root).choices) {
             if (!c.direct || !matches(p,c)) continue;
             var bindings = new LinkedHashMap<String,UUID>();

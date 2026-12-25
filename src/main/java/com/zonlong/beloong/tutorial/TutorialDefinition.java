@@ -17,7 +17,7 @@ public record TutorialDefinition(String mode, Goal goal, List<Step> steps, Strin
         public Step { keys = keys == null ? List.of() : List.copyOf(keys); }
     }
     public record Trade(String category,String merchant,int count) {}
-    private static final Set<String> TYPES = Set.of("dragon_flying","dragon_gliding","dragon","consume","purchase",
+    private static final Set<String> TYPES = Set.of("talk","dragon_flying","dragon_gliding","dragon","consume","purchase",
             "sell","craft","rejection","land","waystone","ability_cast","ability_slot","arena_combat","treasure_rest","treasure_wake","growth","curse");
     private static volatile Map<ResourceLocation,TutorialDefinition> entries = Map.of();
 

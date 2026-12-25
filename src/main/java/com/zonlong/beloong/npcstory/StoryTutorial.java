@@ -92,6 +92,7 @@ public final class StoryTutorial {
 
     private static boolean reached(ServerPlayer p, Active a, CompoundTag f) {
         return switch (a.type()) {
+            case "talk" -> a.stage != null && p.level().getGameTime() - a.state.getLong("started") >= a.stage.delay;
             case "growth" -> grown(p,a.def) && !ScenePlayback.playing(p);
             case "curse" -> a.state.getBoolean("abilityClosed") && curseComplete(p,a);
             case "dragon" -> DragonStateProvider.isDragon(p) && (a.def.goal().items() == null
@@ -189,14 +190,17 @@ public final class StoryTutorial {
         if (achieved && a.session.lesson().equals("beloong:prologue/breath_cast")) {
             state.putBoolean("castSeen",true);
             boolean casting = MagicData.getData(p).isCasting();
-            int idle = casting ? 0 : Math.min(ArenaMagic.BREATH_RELEASE_TICKS,state.getInt("castIdle")+1);
+            int idle = casting ? 0 : Math.min(ArenaMagic.CAST_RELEASE_TICKS,state.getInt("castIdle")+1);
             state.putInt("castIdle",idle);
             guide = casting ? "breath_release" : "";
-            achieved = idle >= ArenaMagic.BREATH_RELEASE_TICKS;
+            achieved = idle >= ArenaMagic.CAST_RELEASE_TICKS;
             // 剧情每五刻推进一次，切幕前重新施法也要重新等待。
             if (!achieved) state.remove("lessonDone");
         }
-        if (a.type().equals("land")) {
+        // 等待玩家主动交谈；到达提示时机后开放入口，实际切幕仍由对话结果决定。
+        if (a.type().equals("talk")) {
+            if (!achieved || state.getBoolean("answered")) guide = "";
+        } else if (a.type().equals("land")) {
             if (p.onGround() || !ServerFlightHandler.isFlying(p) || state.getInt("landTicks") >= 80) guide = "";
             else state.putInt("landTicks",state.getInt("landTicks")+1);
         } else if (achieved) {

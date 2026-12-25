@@ -26,6 +26,14 @@ import java.util.Set;
 public final class TutorialOverlay {
     private static final Set<String> WARNED = new HashSet<>();
     private static String id = "", fading = "";
+    private static String castPrompt = "";
+    private static long castStarted;
+
+    public static void castPrompt(String next) {
+        if (castPrompt.equals(next)) return;
+        castPrompt = next;
+        castStarted = Util.getMillis();
+    }
     private static long started, finished, flashed;
     private static int wood, iron;
     private static boolean inShop;
@@ -80,6 +88,7 @@ public final class TutorialOverlay {
 
     @SubscribeEvent
     public void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        castPrompt("");
         TutorialBridge.clear();
         ability("", -1);
         fading = "";
@@ -130,6 +139,10 @@ public final class TutorialOverlay {
         if (mc.screen != null || mc.getOverlay()!=null || mc.player == null || mc.options.hideGui
                 || !mc.player.isAlive() || mc.player.isSpectator()) return;
         long now = Util.getMillis();
+        if (!castPrompt.isEmpty()) {
+            GuideRenderer.hud(event.getGuiGraphics(),castPrompt,now-castStarted,-1);
+            return;
+        }
         if (id.isEmpty()) {
             if (!fading.isEmpty() && now-finished < 250)
                 GuideRenderer.hud(event.getGuiGraphics(),fading,now-started,now-finished);

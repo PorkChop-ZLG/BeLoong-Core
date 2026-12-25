@@ -5,6 +5,7 @@ import com.zonlong.beloong.Config;
 import com.zonlong.beloong.dialogue.NpcDialogueEntry;
 import com.zonlong.beloong.dialogue.NpcDialogueOpenPayload;
 import com.zonlong.beloong.dialogue.NpcDialogueReplyPayload;
+import com.zonlong.beloong.dialogue.NpcDialogueHandler;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -156,6 +157,12 @@ public class NpcDialogueScreen extends Screen {
         // 只关闭指定的旧段落，迟到的撤销不能打断另一场对话。
         if (payload.pages().isEmpty() && !payload.startsWithReplies()) {
             if (minecraft.screen instanceof NpcDialogueScreen old && old.openId == payload.openId()) old.onClose();
+            return;
+        }
+        // 发出请求后又开始施法时，按主动关闭处理，避免服务端会话占用交谈入口。
+        if (minecraft.player != null && NpcDialogueHandler.rejectCasting(minecraft.player)) {
+            PacketDistributor.sendToServer(new NpcDialogueReplyPayload(payload.entityId(),payload.openId(),Optional.empty()));
+            if (minecraft.screen instanceof NpcDialogueScreen old && old.pending) old.onClose();
             return;
         }
         ScenePlayer.interrupt();

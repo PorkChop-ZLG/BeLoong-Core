@@ -13,7 +13,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Server-side checks of native DS state. No client key reports can earn a cast. */
 public final class ArenaMagic {
-    public static final int BREATH_RELEASE_TICKS = 20;
+    public static final int CAST_RELEASE_TICKS = 20;
 
     private ArenaMagic() {}
 

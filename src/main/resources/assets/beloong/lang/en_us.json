@@ -481,6 +481,8 @@
   "beloong.tutorial.order_limit": "Only 6 oak planks and 1 iron ingot are needed. Check your cart.",
   "beloong.tutorial.breath_cast": "Hold %s to use Wind Breath",
   "beloong.tutorial.breath_release": "Release %s to stop Wind Breath",
+  "beloong.tutorial.stop_casting": "Stop casting to continue",
+  "beloong.npc.stop_casting": "Stop casting, then interact again to talk",
   "beloong.tutorial.breath_select": "Press %s to select Wind Breath",
   "beloong.tutorial.pig_drill": "Slay the pig with Wind Breath",
   "beloong.tutorial.creeper_drill": "Slay the Creeper with Wind Sword",

@@ -1,5 +1,8 @@
 package com.zonlong.beloong.client.tutorial;
 
+import by.dragonsurvivalteam.dragonsurvival.config.ClientConfig;
+import by.dragonsurvivalteam.dragonsurvival.input.Keybind;
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.MagicData;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -47,7 +50,18 @@ final class GuideRenderer {
         };
         KeyMapping second = id.equals("glide") ? mc.options.keyUp : null;
         var hint = hints.get(id);
-        if (hint != null && !hint.keys().isEmpty()) {
+        if (id.equals("breath_release")) {
+            first = Keybind.USE_ABILITY.get();
+            if (Boolean.TRUE.equals(ClientConfig.alternateCastMode) && mc.player != null) {
+                first = switch (MagicData.getData(mc.player).getSelectedAbilitySlot()) {
+                    case 0 -> Keybind.ABILITY1.get();
+                    case 1 -> Keybind.ABILITY2.get();
+                    case 2 -> Keybind.ABILITY3.get();
+                    case 3 -> Keybind.ABILITY4.get();
+                    default -> first;
+                };
+            }
+        } else if (hint != null && !hint.keys().isEmpty()) {
             first = mapping(hint.keys().getFirst());
             second = hint.keys().size() > 1 ? mapping(hint.keys().get(1)) : null;
         }

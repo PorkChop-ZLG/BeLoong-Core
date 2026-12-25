@@ -1,5 +1,7 @@
 package com.zonlong.beloong.dialogue;
 
+import by.dragonsurvivalteam.dragonsurvival.registry.attachments.MagicData;
+import net.minecraft.network.chat.Component;
 import com.zonlong.beloong.entity.NpcEntity;
 import com.zonlong.beloong.Config;
 import com.zonlong.beloong.npcstory.NpcPrologueHandler;
@@ -48,6 +50,13 @@ import java.util.List;
  * **不得**标注 {@code @OnlyIn(Dist.CLIENT)} —— 专用服务器必须加载它。
  */
 public class NpcDialogueHandler {
+
+    /** 主动交谈不排队，保留原生松键处理。只在已命中 NPC 对话入口时调用。 */
+    public static boolean rejectCasting(Player player) {
+        if (!MagicData.getData(player).isCasting()) return false;
+        player.displayClientMessage(Component.translatable("beloong.npc.stop_casting"),true);
+        return true;
+    }
 
     @SubscribeEvent
     public void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
@@ -100,6 +109,7 @@ public class NpcDialogueHandler {
         if (entry.trigger() == NpcDialogueEntry.Trigger.EMPTY_HAND && !player.getMainHandItem().isEmpty()) {
             return;
         }
+        if (rejectCasting(serverPlayer)) return;
 
         // 只把**当前可见**的回复发下去，且带"它在 replies[] 里的原始下标"；
         // 目标（chatbox RL / 组 / 页号）留在服务端（设计 D1），阶段判定见 NpcDialogueStage。
