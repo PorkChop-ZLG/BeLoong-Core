@@ -8,11 +8,15 @@
 
 [StoryTutorial.enter](../../src/main/java/com/zonlong/beloong/npcstory/StoryTutorial.java) 保留登录时清除过期盾牌权限的处理。本人已有 `beloong_prologue_complete` 时跳过进度查询。否则只要 `beloong:beloong/finish_beginner_tutorial` 或 `beloong:beloong/skip_beginner_tutorial` 任一完成，调用 ViScriptShop 的 addStageFlag 补同一标记。既不重授进度、经验和龙币，也不写入剧情书签。无定时任务，无额外迁移标记。若管理员只撤销商店标记，下次登录会根据仍有的进度恢复。
 
-## 权限边界
+## 权限边界 · rev 22
+
+2026-12-26 作者将序章锁扩展到龙宫收购和兑换。三类商品均按玩家检查，普通商品显示「完成序章或跳过新手教程后解锁」。保留分类入口，避免阻断教学盾牌出售。
 
 | 商品 | 开放条件 |
 |---|---|
 | 龙宫商店中其余 36 件 | 已有永久标记 |
+| 龙宫收购除盾牌外 30 件 | 已有永久标记 |
+| 龙宫兑换全部 8 件 | 已有永久标记 |
 | 橡木木板 `bb47748e-c28d-46a0-8e75-2d288ed9e6fa` | 没有永久标记 |
 | 铁锭 `9c75fdef-955d-423b-a285-11b291fc52f9` | 没有永久标记 |
 | 盾牌收购 `9378804c-e4e4-4e43-a47f-8e56e2321314` | 拥有临时标记 `beloong_prologue_sell_shield` |

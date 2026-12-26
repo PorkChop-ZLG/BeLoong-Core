@@ -1,7 +1,7 @@
 """Read-only ViScriptShop v7 and advancement checks, Python 3.11+ and nbtlib.
 
 Run from BeLoong-Core:
-python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline 68b88c17
+python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline f6b21d35
 Omit --baseline to check a working copy without its git history.
 """
 
@@ -17,7 +17,7 @@ import nbtlib as nbt
 
 
 SHOP = Path("ldlib2/assets/viscript_shop/shop/beloong.shop")
-BUY, SELL = "loong_palace_bug", "loong_palace_sell"
+BUY, SELL, EXCHANGE = "loong_palace_bug", "loong_palace_sell", "loong_palace_exchange"
 COMPLETE = "beloong_prologue_complete"
 SELL_SHIELD = "beloong_prologue_sell_shield"
 PLANKS = "bb47748e-c28d-46a0-8e75-2d288ed9e6fa"
@@ -57,11 +57,12 @@ def check_shop(instance, baseline):
         raw = gzip.decompress(snapshot(instance, baseline, path))
         original = nbt.File.parse(io.BytesIO(raw))
 
-    changed = count = 0
+    gated = {BUY: 0, SELL: 0, EXCHANGE: 0}
+    count = 0
     found = set()
     for i, category in enumerate(shop["categoryInfos"]):
         cid = str(category["id"])
-        if cid in (BUY, SELL):
+        if cid in gated:
             assert not category["stageRestrictionEnabled"], cid
         for j, merchant in enumerate(category["merchants"]):
             count += 1
@@ -75,28 +76,25 @@ def check_shop(instance, baseline):
                 assert merchant["money"] == money and merchant["stock"] == stock
             if cid == BUY and mid in (PLANKS, IRON):
                 check_access(merchant, COMPLETE, "序章教学商品，完成或跳过序章后关闭", "not")
-                if baseline:
+            elif cid == SELL and mid == SHIELD:
+                check_access(merchant, SELL_SHIELD, "仅在序章的盾牌出售教学期间开放")
+            elif cid in gated:
+                check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
+                gated[cid] += 1
+                if baseline and cid in (SELL, EXCHANGE):
                     old = original["categoryInfos"][i]["merchants"][j]
                     assert old["id"] == mid and not old["stageRestrictionEnabled"]
                     assert not old["flagGroups"] and not old["lockMessages"]
-                    # Restore just the two material offers before comparing every NBT byte.
+                    # Restore only the new locks in memory, then compare every NBT byte.
                     for key in ("stageRestrictionEnabled", "flagGroups", "lockMessages"):
                         merchant[key] = old[key]
-                continue
-            if cid == BUY:
-                check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
-            elif cid == SELL and mid == SHIELD:
-                check_access(merchant, SELL_SHIELD, "仅在序章的盾牌出售教学期间开放")
-            else:
-                continue
-            changed += 1
-    assert found == TRADES.keys() and changed > 1
+    assert found == TRADES.keys() and all(gated.values()), gated
     if baseline:
         out = io.BytesIO()
         shop.write(out)
         assert out.getvalue() == raw, "unrelated shop data changed"
     print(f"Shop v7: {len(shop['categoryInfos'])} categories, {count} entries, "
-          f"{changed - 1} post-prologue, 2 pre-completion, 1 shield, {count - changed - 2} other entries")
+          f"{gated} post-prologue, 2 pre-completion, 1 shield, {count - sum(gated.values()) - 3} other entries")
 
 
 def check_rewards(instance, data, baseline):
@@ -130,7 +128,7 @@ def check_tutorials(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance", required=True, type=Path)
-    parser.add_argument("--baseline", help="instance git commit before locking tutorial materials")
+    parser.add_argument("--baseline", help="instance git commit before locking palace sale and exchange offers")
     parser.add_argument("--shop-only", action="store_true", help="check data before installing tutorials")
     args = parser.parse_args()
     folder = args.instance / "kubejs/data/beloong"
