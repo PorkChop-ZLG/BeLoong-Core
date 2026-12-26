@@ -1,6 +1,7 @@
 package com.zonlong.beloong.client;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.zonlong.beloong.BeLoongCore;
 import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
 import net.minecraft.client.resources.language.I18n;
@@ -29,12 +30,12 @@ public final class OpeningNarration extends Screen {
             return end == 0 ? in : Math.clamp((end - millis)/(double)fadeOut,0,in);
         }
     }
-    private record Timeline(String prompt, int promptAt, List<Caption> captions) {
+    private record Timeline(String prompt, int promptAt, List<Caption> captions, JsonElement sounds) {
         private static final Timeline DEFAULT = new Timeline("beloong.opening.continue",10500,List.of(
                 new Caption("beloong.opening.cry",600,200,2800,420,0,1.3f),
                 new Caption("beloong.opening.dream",3200,800,0,0,-1,1),
                 new Caption("beloong.opening.nightmare",3200,800,0,0,0,1),
-                new Caption("beloong.opening.echo",7000,1050,0,0,2,1)));
+                new Caption("beloong.opening.echo",7000,1050,0,0,2,1)), null);
 
         static Timeline load(ResourceLocation file) {
             var resource = Minecraft.getInstance().getResourceManager().getResource(file);
@@ -62,6 +63,7 @@ public final class OpeningNarration extends Screen {
     private static OpeningNarration active;
     private static final FinaleHandoff transfer = new FinaleHandoff();
     private final Timeline timeline;
+    private final OpeningAudio audio;
     private static Object decidedWorld;
     private final UUID token;
     private final Object world;
@@ -78,6 +80,7 @@ public final class OpeningNarration extends Screen {
         this.token = token;
         this.part=part;
         timeline = token == null ? Timeline.DEFAULT : Timeline.load(ResourceLocation.parse("beloong:opening/"+part+".json"));
+        audio = new OpeningAudio(OpeningAudio.parse(timeline.sounds, timeline.promptAt));
         this.world = Minecraft.getInstance().level;
         StoryNotifications.enter();
     }
@@ -115,6 +118,7 @@ public final class OpeningNarration extends Screen {
         }
         if (active != null && id.equals(active.token)) return;
         boolean replace = active != null && mc.screen == active;
+        if (active != null) active.stopAudio();
         active = new OpeningNarration(id);
         if (replace) mc.setScreen(active);
     }
@@ -132,7 +136,24 @@ public final class OpeningNarration extends Screen {
         var mc = Minecraft.getInstance();
         var old = active;
         active = null;
+        if (old != null) old.stopAudio();
         if (old != null && mc.screen == old) mc.setScreen(null);
+    }
+
+    private void stopAudio() {
+        audio.skip();
+        audio.interrupt(Minecraft.getInstance().getSoundManager());
+    }
+
+    private void suspendClock() {
+        released = false;
+        last = 0;
+        audio.interrupt(Minecraft.getInstance().getSoundManager());
+    }
+
+    @Override public void removed() {
+        suspendClock();
+        super.removed();
     }
 
     static void tickClient(Minecraft mc) {
@@ -147,7 +168,9 @@ public final class OpeningNarration extends Screen {
         if (mc.player == null || !mc.player.isAlive() || active.token == null && active.elapsed >= 3000
                 || active.confirmed != 0 && Util.getMillis() - active.confirmed > (active.part.equals("epilogue") ? 260 : 14500)) {
             release();
-        } else if (mc.screen == null && mc.getOverlay() == null) mc.setScreen(active);
+        } else if (!mc.isWindowActive() || mc.getOverlay() != null) {
+            active.suspendClock();
+        } else if (mc.screen == null) mc.setScreen(active);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -167,9 +190,13 @@ public final class OpeningNarration extends Screen {
             if (elapsed - previous < 300) return true;
         }
         if (elapsed < timeline.promptAt) {
-            if (part.equals("narration")) elapsed = timeline.promptAt;
+            if (part.equals("narration")) {
+                stopAudio();
+                elapsed = timeline.promptAt;
+            }
         }
         else {
+            stopAudio();
             confirmed = Util.getMillis();
             if (part.equals("alarm")) {
                 PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
@@ -200,12 +227,12 @@ public final class OpeningNarration extends Screen {
         double alpha = confirmed == 0 ? 1 : Math.clamp(1-(now-confirmed)/260.0,0,1);
         int black = part.equals("epilogue") ? (int)(255*alpha) : 255;
         g.fill(0,0,width,height,black << 24);
-        if (!minecraft.isWindowActive() || minecraft.getOverlay() != null) {
-            released = false;
-            last = 0;
+        if (!minecraft.isWindowActive() || minecraft.getOverlay() != null || minecraft.screen != this) {
+            suspendClock();
         } else {
             if (last != 0) elapsed += Math.clamp(now-last,0L,150L);
             last = now;
+            if (token != null && confirmed == 0) audio.update(minecraft, elapsed);
             if (GLFW.glfwGetMouseButton(minecraft.getWindow().getWindow(),0) == GLFW.GLFW_RELEASE) released = true;
         }
         if (token == null) return;

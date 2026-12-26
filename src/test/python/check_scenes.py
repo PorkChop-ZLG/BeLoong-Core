@@ -21,17 +21,35 @@ def check_opening(instance):
         values.update(load(instance / f"kubejs/assets/beloong/lang/{locale}.json"))
         for key in [settings["prompt"], *(c["key"] for c in captions)]:
             assert values[key].strip(), key
-    assert settings["promptAt"] == 10500
-    assert [c["start"] for c in captions] == [600,3200,3200,7000]
-    assert captions[0]["end"] == 2800 and captions[0]["scale"] == 1.3
+    assert settings["promptAt"] == 15500
+    assert [c["key"] for c in captions] == ["beloong.opening." + key for key in
+        ("cry", "cry", "cry", "dream", "nightmare", "echo")]
+    assert [c["start"] for c in captions] == [600, 2000, 3400, 6000, 9300, 12300]
+    assert [c["end"] for c in captions] == [1800, 3200, 5400, 9000, 12000, 0]
+    assert [c["scale"] for c in captions] == [1, 1.5, 2, 1, 1, 1]
     for c in captions:
+        assert c["row"] == 0
         assert c["fadeIn"] > 0
         assert c["start"] + c["fadeIn"] <= (c["end"] or settings["promptAt"]) - c["fadeOut"]
         assert 0.5 <= c["scale"] <= 2
-    for when in range(0,settings["promptAt"] + 1,10):
-        visible = [c for c in captions if c["start"] <= when and (not c["end"] or when < c["end"])]
-        assert len({c["row"] for c in visible}) == len(visible), (when,visible)
-    print("N00: both locales, four captions, no overlapping active rows")
+    assert all(0 < a["end"] < b["start"] for a, b in zip(captions, captions[1:]))
+    aliases = load(instance / "kubejs/assets/beloong/sounds.json")
+    sounds = settings["sounds"]
+    expected = ["wind", "heartbeat", "wings", "heartbeat", "rumble", "heartbeat",
+                "inhale", *["heartbeat"] * 5, "echo"]
+    assert [s["id"] for s in sounds] == ["beloong:opening." + name for name in expected]
+    assert [s["start"] for s in sounds] == [0, 600, 1620, 2000, 2180, 3400, 5970,
+                                          6220, 7320, 8550, 9930, 11450, 12360]
+    # In-game mix approved on 2026-12-26, including the final rumble adjustment.
+    assert [s["volume"] for s in sounds] == [1, .416, .116, .612, .25, .854, .746,
+                                           .346, .271, .219, .143, .0864, .5]
+    for s in sounds:
+        assert 0 < s["volume"] <= 1 and .5 <= s["pitch"] <= 2
+        assert len(aliases[s["id"].split(":")[1]]["sounds"]) == 1
+    assert sounds[0]["end"] == sounds[4]["end"] == 5400
+    assert aliases["opening.echo"]["sounds"][0]["name"] == "iceandfire:mobs/dragon/ice/adult_die_0"
+    assert sounds[-1]["fadeIn"] == 570 and sounds[-1]["fadeOut"] == 840
+    print("N00: both locales, six separate captions, 13 sound cues, rumble 25%, single ending cry 50%")
 
 
 def check_white(instance):
