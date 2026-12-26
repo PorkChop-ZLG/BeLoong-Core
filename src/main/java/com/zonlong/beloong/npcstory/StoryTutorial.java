@@ -6,6 +6,7 @@ import com.viscriptshop.event.neoforge.ShopServerEvent;
 import com.viscriptshop.util.ViScriptShopServerUtil;
 import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.tutorial.TutorialDefinition;
+import com.zonlong.beloong.tutorial.TutorialDefinition.Trade;
 import com.zonlong.beloong.tutorial.TutorialFlight;
 import com.zonlong.beloong.tutorial.ArenaMagic;
 import by.dragonsurvivalteam.dragonsurvival.registry.attachments.TreasureRestData;
@@ -30,11 +31,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** One foreground lesson per player. Keep irreversible receipts across stage and lease changes. */
 public final class StoryTutorial {
     private static final String COMPLETE_FLAG = "beloong_prologue_complete";
-    private static final String SELL_FLAG = "beloong_prologue_sell_shield";
+    private static final String BUY_LESSON = "beloong:prologue/shop_buy";
+    private static final String SELL_LESSON = "beloong:prologue/shop_sell";
     private static final Map<UUID,TutorialPayload> shown = new HashMap<>();
     private static final Map<UUID,UUID> shops = new HashMap<>();
     private static final Map<UUID,Integer> sequences = new HashMap<>();
-    private static final Set<UUID> permitted = new HashSet<>();
     private static final UUID EMPTY = new UUID(0,0);
 
     private static final Map<UUID,UUID> storyOwners = new HashMap<>();
@@ -148,15 +149,6 @@ public final class StoryTutorial {
         return goal.contains(p.getX(),p.getY(),p.getZ()) && p.getBlockStateOn().getBlock() instanceof TreasureBlock;
     }
 
-    private static void permission(ServerPlayer p, boolean enable) {
-        UUID id = p.getUUID();
-        if (enable && permitted.add(id)) {
-            if (!ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) ViScriptShopServerUtil.addStageFlag(p,SELL_FLAG);
-        } else if (!enable && permitted.remove(id)) {
-            ViScriptShopServerUtil.removeStageFlag(p,SELL_FLAG);
-        }
-    }
-
     private static void display(ServerPlayer p, TutorialPayload next) {
         var old = shown.get(p.getUUID());
         if (next == null && old != null) {
@@ -173,7 +165,6 @@ public final class StoryTutorial {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         Active a = current(p);
         if (a == null) {
-            permission(p,false);
             shops.remove(p.getUUID());
             display(p,null);
             return;
@@ -186,7 +177,6 @@ public final class StoryTutorial {
         boolean achieved = reached(p,a,f);
         boolean buy = a.type().equals("purchase"), sell = a.type().equals("sell");
         boolean trade = buy || sell;
-        permission(p,a.stage != null && sell && !achieved);
         String guide = a.def.guide();
         // 只在首次吐息教学等待自然停喷。保留本幕生效凭据，短按后不要求再喷一次。
         if (achieved && a.session.lesson().equals("beloong:prologue/breath_cast")) {
@@ -212,10 +202,13 @@ public final class StoryTutorial {
             guide = sell ? "sell_done" : "shop_done";
         } else if (achieved) {
             state.putBoolean("lessonDone",true);
+            if (trade && a.stage != null && !StoryProgress.inArea(p,a.stage)) guide = "return_white";
         }
         if (sell && !achieved && !hasShield(p)) guide = "pickup_shield";
-        if (a.type().equals("rejection") && achieved && !f.getBoolean("sold"))
-            guide = hasShield(p) ? "talk_mo" : "pickup_shield";
+        if (a.type().equals("rejection")) {
+            if (achieved) guide = f.getBoolean("sold") || hasShield(p) ? "talk_mo" : "pickup_shield";
+            else if (f.getBoolean("sold") && !hasShield(p)) guide = "craft_shield";
+        }
         if (a.type().equals("dragon_flying") && !achieved) guide = takeoff(p);
         if (a.type().equals("dragon_gliding")) {
             if (state.getBoolean("lessonDone")) {
@@ -257,21 +250,28 @@ public final class StoryTutorial {
         else shops.remove(p.getUUID(),visit);
     }
 
-    private static int[] order(ShopServerEvent e, Active a) {
-        var goals = a.def.goal().trades();
-        int[] count = new int[goals.size()];
-        for (var entry : e.getGainSummary().getPurchaseEntries()) {
-            boolean found = false;
-            for (int i=0;i<goals.size();i++) {
-                var goal = goals.get(i);
-                if (!goal.category().equals(entry.getCategoryId()) || !goal.merchant().equals(entry.getMerchantId())) continue;
-                if (entry.getBuyCount() <= 0 || entry.getBuyCount() > Integer.MAX_VALUE-count[i]) return null;
-                count[i] += entry.getBuyCount();
-                found = true;
-            }
-            if (!found && a.def.mode().equals("strict")) return null;
+    private static List<Trade> trades(String lesson, String type) {
+        var def = TutorialDefinition.get(lesson);
+        return def != null && type.equals(def.goal().type()) ? def.goal().trades() : List.of();
+    }
+
+    private static int match(List<Trade> goals, String category, String merchant) {
+        for (int i=0;i<goals.size();i++) {
+            var goal = goals.get(i);
+            if (goal.category().equals(category) && goal.merchant().equals(merchant)) return i;
         }
-        return count;
+        return -1;
+    }
+
+    // During strict procurement only the outstanding materials and the separate shield sale are valid.
+    static boolean allowRow(List<Trade> buy, List<Trade> sell, CompoundTag f, int[] cart,
+                            String category, String merchant, int count) {
+        if (count <= 0) return false;
+        int i = match(buy,category,merchant);
+        if (i < 0) return match(sell,category,merchant) >= 0;
+        if ((long)cart[i]+count+f.getInt("qty"+i) > buy.get(i).count()) return false;
+        cart[i] += count;
+        return true;
     }
 
     @SubscribeEvent
@@ -280,44 +280,56 @@ public final class StoryTutorial {
         if (a == null || e.getShopInfo() != ViScriptShopServerUtil.getShopInfo("beloong") || !"purchase".equals(a.type()) || !a.def.mode().equals("strict")) return;
         var f = a.receipts();
         if (bought(f)) return;
-        int[] counts = order(e,a);
-        if (counts != null) {
-            for (int i=0;i<counts.length;i++) {
-                if (counts[i] > a.def.goal().trades().get(i).count()-f.getInt("qty"+i)) {
-                    counts = null;
-                    break;
-                }
-            }
-        }
-        if (counts == null) {
+        var buy = a.def.goal().trades();
+        List<Trade> sell = a.stage != null && BUY_LESSON.equals(a.session.lesson())
+                ? trades(SELL_LESSON,"sell") : List.of();
+        int[] cart = new int[buy.size()];
+        for (var row : e.getGainSummary().getPurchaseEntries()) {
+            if (allowRow(buy,sell,f,cart,row.getCategoryId(),row.getMerchantId(),row.getBuyCount())) continue;
             e.setCanceled(true);
             e.getPlayer().displayClientMessage(net.minecraft.network.chat.Component.translatable("beloong.tutorial.order_limit"),false);
+            return;
         }
+    }
+
+    // Successful rows can arrive together or long before their lesson. Only store progress up to the goal.
+    static void creditRow(List<Trade> buy, List<Trade> sell, CompoundTag f,
+                          String category, String merchant, int count) {
+        if (count <= 0) return;
+        if (match(sell,category,merchant) >= 0) f.putBoolean("sold",true);
+        if (bought(f)) return;
+        int i = match(buy,category,merchant);
+        if (i < 0) return;
+        String key = "qty"+i;
+        f.putInt(key,(int)Math.min(buy.get(i).count(),(long)f.getInt(key)+count));
+        for (int j=0;j<buy.size();j++) {
+            if (f.getInt("qty"+j) < buy.get(j).count()) return;
+        }
+        f.putBoolean("purchased",true);
     }
 
     @SubscribeEvent
     public void success(ShopServerEvent.BuySuccess e) {
+        if (e.getShopInfo() != ViScriptShopServerUtil.getShopInfo("beloong")) return;
         var p = e.getPlayer();
         var a = current(p);
-        if (a == null || e.getShopInfo() != ViScriptShopServerUtil.getShopInfo("beloong") || !Set.of("purchase","sell").contains(a.type())) return;
-        var f = a.receipts();
-        if (reached(p,a,f)) return;
-        int[] counts = order(e,a);
-        if (counts == null) return;
-        if ("sell".equals(a.type())) {
-            if (counts[0] == 1) {
-                f.putBoolean("sold",true);
-                permission(p,false);
-            }
-        } else {
-            boolean all = true;
-            for (int i=0;i<counts.length;i++) {
-                String key = "qty"+i;
-                int actual = f.getInt(key)+counts[i];
-                f.putInt(key,actual);
-                all &= actual >= a.def.goal().trades().get(i).count();
-            }
-            if (all) f.putBoolean("purchased",true);
+        if (a != null && (a.stage == null || !Set.of(BUY_LESSON,SELL_LESSON).contains(a.session.lesson()))
+                && Set.of("purchase","sell").contains(a.type())) {
+            // Standalone and unrelated trade lessons keep their own goals and receipts.
+            credit(e,a.receipts(),a.type().equals("purchase") ? a.def.goal().trades() : List.of(),
+                    a.type().equals("sell") ? a.def.goal().trades() : List.of());
+            return;
+        }
+        var saved = StoryProgress.saved(p);
+        if (saved == null) return;
+        String stage = saved.getCompound(PrologueExit.NAME).getString("stage");
+        if (stage.isEmpty() || StoryProgress.DONE.equals(stage)) return;
+        credit(e,facts(p),trades(BUY_LESSON,"purchase"),trades(SELL_LESSON,"sell"));
+    }
+
+    private static void credit(ShopServerEvent.BuySuccess e, CompoundTag f, List<Trade> buy, List<Trade> sell) {
+        for (var row : e.getGainSummary().getPurchaseEntries()) {
+            creditRow(buy,sell,f,row.getCategoryId(),row.getMerchantId(),row.getBuyCount());
         }
     }
 
@@ -375,7 +387,6 @@ public final class StoryTutorial {
         if (lesson != null) lesson.state().remove("abilityClosed");
         TutorialRuntime.disconnect(p);
         storyOwners.remove(p.getUUID());
-        permission(p,false);
         shown.remove(p.getUUID());
         sequences.remove(p.getUUID());
         shops.remove(p.getUUID());
@@ -391,10 +402,6 @@ public final class StoryTutorial {
 
     @SubscribeEvent public void enter(PlayerEvent.PlayerLoggedInEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
-        if (ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) {
-            permitted.add(p.getUUID());
-            permission(p,false);
-        }
         if (needsShopUnlock(ViScriptShopServerUtil.hasStageFlag(p, COMPLETE_FLAG),
                 id -> StoryProgress.earned(p, id))) {
             ViScriptShopServerUtil.addStageFlag(p, COMPLETE_FLAG);

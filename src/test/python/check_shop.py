@@ -1,7 +1,7 @@
 """Read-only ViScriptShop v7 and advancement checks, Python 3.11+ and nbtlib.
 
 Run from BeLoong-Core:
-python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline f6b21d35
+python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline 1a69eeaf
 Omit --baseline to check a working copy without its git history.
 """
 
@@ -74,27 +74,24 @@ def check_shop(instance, baseline):
                 assert merchant["itemResult"]["item"] == {"id": item, "count": 1}, mid
                 assert merchant["tradeType"] == f"viscript_shop.data.merchant.tradeType.{direction}"
                 assert merchant["money"] == money and merchant["stock"] == stock
-            if cid == BUY and mid in (PLANKS, IRON):
+            if mid in TRADES:
                 check_access(merchant, COMPLETE, "序章教学商品，完成或跳过序章后关闭", "not")
-            elif cid == SELL and mid == SHIELD:
-                check_access(merchant, SELL_SHIELD, "仅在序章的盾牌出售教学期间开放")
+                if baseline and mid == SHIELD:
+                    old = original["categoryInfos"][i]["merchants"][j]
+                    assert old["id"] == mid
+                    check_access(old, SELL_SHIELD, "仅在序章的盾牌出售教学期间开放")
+                    for key in ("flagGroups", "lockMessages"):
+                        merchant[key] = old[key]
             elif cid in gated:
                 check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
                 gated[cid] += 1
-                if baseline and cid in (SELL, EXCHANGE):
-                    old = original["categoryInfos"][i]["merchants"][j]
-                    assert old["id"] == mid and not old["stageRestrictionEnabled"]
-                    assert not old["flagGroups"] and not old["lockMessages"]
-                    # Restore only the new locks in memory, then compare every NBT byte.
-                    for key in ("stageRestrictionEnabled", "flagGroups", "lockMessages"):
-                        merchant[key] = old[key]
     assert found == TRADES.keys() and all(gated.values()), gated
     if baseline:
         out = io.BytesIO()
         shop.write(out)
         assert out.getvalue() == raw, "unrelated shop data changed"
     print(f"Shop v7: {len(shop['categoryInfos'])} categories, {count} entries, "
-          f"{gated} post-prologue, 2 pre-completion, 1 shield, {count - sum(gated.values()) - 3} other entries")
+          f"{gated} post-prologue, 3 pre-completion, {count - sum(gated.values()) - 3} other entries")
 
 
 def check_rewards(instance, data, baseline):
@@ -128,7 +125,7 @@ def check_tutorials(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance", required=True, type=Path)
-    parser.add_argument("--baseline", help="instance git commit before locking palace sale and exchange offers")
+    parser.add_argument("--baseline", help="instance git commit before extending shield sales to the full prologue")
     parser.add_argument("--shop-only", action="store_true", help="check data before installing tutorials")
     args = parser.parse_args()
     folder = args.instance / "kubejs/data/beloong"

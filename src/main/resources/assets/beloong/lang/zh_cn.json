@@ -449,6 +449,7 @@
   "beloong.tutorial.shop_sell": "靠近白龙，按 %s 出售盾牌",
   "beloong.tutorial.talk_mo": "靠近末，按 %s 交谈",
   "beloong.tutorial.talk_white": "靠近白龙，按 %s 交谈",
+  "beloong.tutorial.return_white": "交易已完成，回到白龙身边",
   "beloong.tutorial.craft_shield": "按 %s 打开龙背包，合成盾牌",
   "beloong.tutorial.hold_shield": "尝试将盾牌拿在手中",
   "beloong.tutorial.pickup_shield": "切换到空手，捡回盾牌并放进背包",

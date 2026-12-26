@@ -85,7 +85,12 @@ final class ShopScreenGuide {
         List<?> categories = shop.currentShopInfo.getCategoryInfos();
         int index = -1;
         for (int i = 0; i < categories.size(); i++) {
-            if (target.equals(data(categories.get(i),"getId"))) { index = i; break; }
+            Object id = data(categories.get(i),"getId");
+            if (target.equals(id)) index = i;
+            if (buy && "loong_palace_sell".equals(id)) {
+                GuideBox sale = controls.get("shop_category_" + i);
+                if (sale != null) frame.allow(sale.clip(bounds(shop.categoryView.viewPort)));
+            }
         }
         if (index < 0) return frame;
         GuideBox category = controls.get("shop_category_" + index);
@@ -95,7 +100,8 @@ final class ShopScreenGuide {
         Object selected = shop.getSelectedCategory();
         if (selected == null || !target.equals(data(selected,"getId"))) {
             frame.focus(category);
-            frame.strict = buy && !frame.targets.isEmpty();
+            boolean selling = selected != null && "loong_palace_sell".equals(data(selected,"getId"));
+            frame.strict = buy && !selling && !frame.targets.isEmpty();
             return frame;
         }
 

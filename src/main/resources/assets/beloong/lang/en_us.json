@@ -449,6 +449,7 @@
   "beloong.tutorial.shop_sell": "Approach White Dragon and press %s to sell your shield",
   "beloong.tutorial.talk_mo": "Approach Mo and press %s to talk",
   "beloong.tutorial.talk_white": "Approach White Dragon and press %s to talk",
+  "beloong.tutorial.return_white": "Trade complete. Return to White Dragon.",
   "beloong.tutorial.craft_shield": "Press %s to open your dragon inventory and craft a shield",
   "beloong.tutorial.hold_shield": "Try holding your shield",
   "beloong.tutorial.pickup_shield": "Switch to an empty hand and pick up your shield",

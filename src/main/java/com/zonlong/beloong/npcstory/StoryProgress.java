@@ -361,6 +361,10 @@ final class StoryProgress {
         if (s.arrival && !state.getBoolean("arrived")) return false;
         if (s.history != null && !earned(p,s.history)) return false;
         if (s.dragon != null && s.dragon != DragonStateProvider.isDragon(p)) return false;
+        return inArea(p,s);
+    }
+
+    static boolean inArea(ServerPlayer p, Stage s) {
         double[] a = s.area;
         if (a == null) return true;
         var pos = p.blockPosition();
