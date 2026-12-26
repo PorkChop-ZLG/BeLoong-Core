@@ -167,6 +167,7 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new ScriptTalk());
         NeoForge.EVENT_BUS.register(new com.zonlong.beloong.npcstory.StoryTutorial());
         NeoForge.EVENT_BUS.register(new com.zonlong.beloong.npcstory.ArenaEncounter());
+        NeoForge.EVENT_BUS.register(new com.zonlong.beloong.entity.PlayerProtection());
         NeoForge.EVENT_BUS.register(new WaystoneObjective());
         NeoForge.EVENT_BUS.register(new NpcDialogueHandler());            // NPC 对话：服务端受理右键
         NeoForge.EVENT_BUS.register(new HellGateKeyWatcher());             // 地狱之门钥匙 tag 的加载期体检

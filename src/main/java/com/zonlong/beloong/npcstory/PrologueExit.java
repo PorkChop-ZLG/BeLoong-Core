@@ -3,6 +3,7 @@ package com.zonlong.beloong.npcstory;
 import by.dragonsurvivalteam.dragonsurvival.common.capability.DragonStateProvider;
 import by.dragonsurvivalteam.dragonsurvival.common.items.DragonSoulItem;
 import com.zonlong.beloong.entity.NpcEntity;
+import com.zonlong.beloong.entity.PlayerProtection;
 import com.zonlong.beloong.teleport.DimensionTeleport;
 import com.zonlong.beloong.teleport.TeleportTarget;
 import java.util.UUID;
@@ -47,6 +48,10 @@ public final class PrologueExit {
 
     static void read(ServerPlayer p,UUID visit) {
         var state=book(p,NAME);
+        if (DONE.equals(state.getString("stage"))) {
+            PlayerProtection.epilogueRead(p,visit);
+            return;
+        }
         if (active(p,NAME,"alarm") && state.getBoolean("alarmSent") && visit.equals(state.getUUID("visit"))) {
             state.putBoolean("captionRead",true);
             StoryProgress.tick(p);
@@ -90,6 +95,7 @@ public final class PrologueExit {
         if (round==null || !round.id().equals(state.getUUID("round"))) return false;
         var visit=state.getUUID("visit");
         move(p,NAME,line,DONE,false);
+        PlayerProtection.startPrologue(p,visit,skipped);
         PendingStoryRevoke.setCompleted(p,type,true);
         GolemTrial.cancel(p);
         StoryTutorial.finish(p);

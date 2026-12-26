@@ -32,9 +32,13 @@
 | `mods/beloong-1.1.8.jar` | `65A1708B154587029844C0142DC592EDE201E01D549591FD5C418B46838855C8` |
 | `ldlib2/assets/viscript_shop/shop/beloong.shop` | `01834CC6962EAA51A154FC5EA6A011E7E5A019C6370A052B7AC353B041DB5102` |
 
-正式实例运行 `check_shop.py --instance <实例> --baseline 1a69eeaf`，还原盾牌的条件组与锁定提示后 521 条商品解压数据逐字节一致。prologue、scenes、arena、rest_scene、flight 及双语检查均退出 0。实机流程和交叉联机尚未验证。
+正式实例运行 `check_shop.py --instance <实例> --baseline 1a69eeaf`，还原盾牌的条件组与锁定提示后 521 条商品解压数据逐字节一致。prologue、scenes、arena、rest_scene、flight 及双语检查均退出 0。
 
-## 实机待验收
+## 实机验收 · 2026-12-26
+
+作者确认 rev 23 序章商店热修复实机验收通过。验收后复核正式整合包的核心 JAR 与商店文件，SHA-256 均与上表一致。新旧客户端与服务器交叉联机尚无实测结论。
+
+## 回归测试用例
 
 1. 在旧档副本分别用正常完成、跳过且缺少商店权限的角色登录。确认龙宫商店、收购和兑换的普通商品均可交易，木板、铁锭及盾牌带锁。重新登录无重复奖励。
 2. 新角色在采购教学前买 4 块木板，重登后教学只补 2 块与 1 铁锭。另测提前全部买齐、超量购买、失败交易与原顺序交易。

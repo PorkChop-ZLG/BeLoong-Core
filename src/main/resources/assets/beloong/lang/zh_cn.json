@@ -500,5 +500,9 @@
   "beloong.tutorial.sword_close": "已成功装备云龙剑，按 Esc 返回游戏",
   "beloong.tutorial.bed_rest": "走到财宝堆上",
   "beloong.tutorial.bed_use": "对准脚下的财宝堆，按下 %s 入睡",
-  "beloong.tutorial.wake": "按下 %s 起床"
+  "beloong.tutorial.wake": "按下 %s 起床",
+  "beloong.prologue.protection.start": "§b母亲残留的力量正在庇护着你……",
+  "beloong.prologue.protection.end": "§7母亲的力量渐渐消散了……",
+  "beloong.respawn.protection.start": "§b复活保护已生效，主动攻击将解除保护。",
+  "beloong.respawn.protection.end": "§7复活保护已结束。"
 }

@@ -7,6 +7,7 @@ import com.zonlong.beloong.cg.CgCompletionHandler;
 import com.zonlong.beloong.cg.CgRegistry;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import com.zonlong.beloong.entity.NpcEntity;
+import com.zonlong.beloong.entity.PlayerProtection;
 import com.zonlong.beloong.registry.ModEntities;
 import com.zonlong.beloong.teleport.DimensionTeleport;
 import com.zonlong.beloong.teleport.TeleportTarget;
@@ -194,6 +195,7 @@ public final class NpcPrologueHandler {
         for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
             Opening opening = OPENINGS.get(player.getUUID());
             try {
+                PlayerProtection.tick(player);
                 if (opening != null) {
                     tickOpening(opening, enabled);
                 } else {

@@ -500,5 +500,9 @@
   "beloong.tutorial.sword_close": "Wind Sword equipped. Press Esc to return",
   "beloong.tutorial.bed_rest": "Stand on the treasure hoard",
   "beloong.tutorial.bed_use": "Look at the treasure underfoot and press %s to sleep",
-  "beloong.tutorial.wake": "Press %s to get up"
+  "beloong.tutorial.wake": "Press %s to get up",
+  "beloong.prologue.protection.start": "§bThe last of Mother's power shelters you…",
+  "beloong.prologue.protection.end": "§7Mother's power slowly fades away…",
+  "beloong.respawn.protection.start": "§bRespawn protection is active. Attacking will end it.",
+  "beloong.respawn.protection.end": "§7Respawn protection has ended."
 }

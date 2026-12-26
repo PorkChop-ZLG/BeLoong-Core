@@ -202,7 +202,10 @@ public final class OpeningNarration extends Screen {
                 PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
                 release();
                 ScenePlayer.holdForScene(minecraft);
-            } else if (!part.equals("epilogue")) PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
+            } else if (part.equals("epilogue")) {
+                // Older servers ignore this existing acknowledgement outside the alarm stage.
+                PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
+            } else PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
         }
         return true;
     }
