@@ -88,15 +88,16 @@ final class StoryProgress {
                 && (line.prologue ? validRound(p,line,book(p,name)) : line.actor == null || actor(p,line.actor) != null);
     }
 
-    // 开场、租约和离线结算统一从这里读取通关状态。未接剧本的独立角色仍可使用自身终点。
+    // 开场、追踪和回收共用。匹配序章后，即使没有书签也不能回退到旧终点。
     static boolean finished(ServerPlayer player, NpcStory story) {
-        for (var entry : lines().entrySet()) {
-            Line line = entry.getValue();
-            if (line.prologue && story.startAdvancement().toString().equals(line.start)) {
-                return DONE.equals(current(player,entry.getKey()));
-            }
-        }
-        return NpcDialogueStage.isEarned(player, story.endAdvancement());
+        String name = prologueFor(story.startAdvancement());
+        if (name == null) return NpcDialogueStage.isEarned(player, story.endAdvancement());
+        return finishedPrologue(saved(player), name);
+    }
+
+    static boolean finishedPrologue(CompoundTag stories, String name) {
+        return stories != null && stories.contains(name, CompoundTag.TAG_COMPOUND)
+                && DONE.equals(stories.getCompound(name).getString("stage"));
     }
 
     private static boolean validRound(ServerPlayer p, Line line, CompoundTag state) {

@@ -32,7 +32,8 @@ import java.util.Optional;
  * 混在一起写就必然要自己发明一个"CG 播过没有"的持久状态 —— 而**起点进度本身就是那个标记**。
  *
  * @param startAdvancement 必需的**起点进度**：玩家获得它的那一刻 ⇒ 该玩家应当拥有私有分身（并播 {@link #cg}）
- * @param endAdvancement   必需的**终点进度**：它是"剧情已完成"的判据，**同时**是撤回进度的上溯起点
+ * @param endAdvancement   必需的终点进度。独立剧情用它判断完成，匹配序章时改读剧本书签。
+ *                         两种剧情都用该进度作为撤回进度的上溯起点
  *                         （见 {@code NpcStoryHandler#revokeStory}：沿 {@code parent()} 一路走回起点）。
  *                         这两个 id 必须与对话数据里的阶段闸门**逐字一致**（有不变量守着）；
  *                         且它们**必须真实存在** —— 错了剧情根本不可能触发（加载后有一次自检报 ERROR）。

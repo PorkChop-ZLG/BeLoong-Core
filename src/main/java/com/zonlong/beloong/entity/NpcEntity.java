@@ -14,6 +14,7 @@ import com.zonlong.beloong.entity.ai.NpcLookControl;
 import com.zonlong.beloong.entity.ai.NpcPlayerLookGoal;
 import com.zonlong.beloong.npcstory.NpcPrologueHandler;
 import com.zonlong.beloong.npcstory.NpcStory;
+import com.zonlong.beloong.npcstory.NpcStoryHandler;
 import com.zonlong.beloong.npcstory.NpcStoryLoader;
 import com.zonlong.beloong.dialogue.NpcDialogueStage;
 import com.zonlong.beloong.emote.NpcEmoteDurationPayload;
@@ -145,12 +146,10 @@ import java.util.UUID;
  * <b>分类规则：按"这个实体承载谁的状态"</b>（不是按"它能不能动"）：
  * <ul>
  *   <li><b>公共锚点</b>（{@link #owner} == null）：承载**零玩家状态**，永不因某个玩家的剧情而移动；
- *       对"**尚未获得剧情起点进度**"的玩家可见；</li>
+ *       仅在满足超时重开条件时对相应玩家可见。</li>
  *   <li><b>私有分身</b>（{@link #owner} != null）：承载**恰好一个玩家**的全部剧情状态，只对该玩家可见。</li>
  * </ul>
- * <b>不变量</b>：任一玩家眼里，同一类型的 NPC 永远**恰好只有一个** ——
- * 未开始（未获得剧情起点进度）⇒ **什么都看不到**（有剧情声明的公共锚点自 2026-10-14 / 设计 D8 起**永不显示**，
- * 它只是私有分身生成的位置模板）；已开始 ⇒ 看到自己的分身。⚠️ 没有剧情声明的公共 NPC（地黄龙等）恒可见。
+ * 普通视角下，剧情开始前和分身回收后可以没有可见演员。没有剧情声明的公共 NPC 恒可见。
  * <p>
  * <b>实现地基是原版钩子，不自造系统</b>：覆写 {@link #broadcastToPlayer}（{@code Entity.java:3021}，默认 true）
  * ⇒ {@code ChunkMap.TrackedEntity.updatePlayer}（{@code ChunkMap.java:1327-1343}）会对该玩家
@@ -1665,12 +1664,8 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      *   <li><b>有主人</b>（私有分身）：先判"是不是我的" —— 不是 ⇒ 直接不可见。
      *       ⚠️ 这一步**不查剧情数据**：私有性是实体自身的状态，数据缺失/loader 没跑时
      *       绝不能退化成"对所有人可见"（那会把私有分身暴露给全服）。</li>
-     *   <li>是我的 ⇒ 还要求我**处在剧情区间内**：
-     *       已获得起点进度 **且** 未进入"已完成且要回收"的状态。
-     *       ⚠️ 前者守住不变量"任一玩家眼里恰好一个"（进度被撤回而分身还没被删掉时，
-     *       玩家只看到锚点，分身随后由对账器删掉）。
-     *       ⚠️ 后者是 {@code keep_after_finish=false} 的观感面：通关后分身即将被回收，
-     *       此刻起就让玩家看到**公共锚点**（它就在剧情结尾把 NPC 送回去的位置上）⇒ 观感连续。</li>
+     *   <li>本人的分身须有剧情声明。开场准备期间临时可见，之后须已取得起点，
+     *       且未进入通关后应回收的状态。锚点是否显示由重开条件单独决定。</li>
      *   <li><b>无主人</b>：普通 NPC 恒可见。剧情锚点对正在等待重开的玩家可见。</li>
      * </ul>
      * 判定只依赖实体自身的归属 + 该玩家的进度 ⇒ O(1)，不需要任何实体搜索。
@@ -1678,7 +1673,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
      * ⚠️ 不可在这里写缓存/发通知/查实体：它每追踪周期对范围内每个玩家都被调用。
      */
     protected boolean visibleTo(ServerPlayer player) {
-        // 调试视角（2026-10-14，D8/D9）：开着就看得见**所有** NPC —— 包括永不显示的公共锚点与别人的分身。
+        // 调试视角可见所有 NPC，包括公共锚点与别人的分身。
         // 它只改可见性、不改交互（私有分身的交互闸门仍在 NpcDialogueHandler 里）。
         if (NpcDebugView.isOn(player)) {
             return true;
@@ -1700,8 +1695,7 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
                 }
                 return false;
             }
-            // ⚠️ && 的短路是有意的：没开始过的玩家连"是否已完成"都不必查
-            // （少一次进度查询，也少一条懒建的空进度记录）。
+            // 准备期和未取得起点时跳过通关查询。
             return NpcPrologueHandler.isPreparing(this)
                     || (NpcDialogueStage.isEarned(player, story.startAdvancement())
                     && !finishedAndReaped(player, story));
@@ -1710,18 +1704,9 @@ public abstract class NpcEntity extends PathfinderMob implements GeoEntity {
         return story == null || NpcPrologueHandler.canSeeRetryAnchor(player, this, story);
     }
 
-    /**
-     * 「剧情已完成、且该剧情声明通关后**不保留**分身」—— 此时该玩家眼里应当看到的是**公共锚点**。
-     * <p>
-     * 抽成一个方法是为了让上面两处分支读起来是同一句话。
-     * <p>
-     * ⚠️ 它**不是**"纯查询"：一次进度查询（{@code isEarned(end)} —— 底层对未追踪的进度会顺手登记一条
-     * 空记录，见 {@code NpcDialogueStage} 的说明）+ 一次字段读。调用方靠 {@code &&} 的短路来避免
-     * 为"根本没开始过的玩家"付这次查询。
-     */
+    /** 与回收共用通关判据。序章读当前幕，独立剧情读终点进度。 */
     private static boolean finishedAndReaped(ServerPlayer player, NpcStory story) {
-        return !story.keepAfterFinish()
-                && NpcDialogueStage.isEarned(player, story.endAdvancement());
+        return !story.keepAfterFinish() && NpcStoryHandler.isFinished(player, story);
     }
 
     // ===================== 租约（私有分身的生命周期）=====================

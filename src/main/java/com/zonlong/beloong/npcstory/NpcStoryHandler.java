@@ -87,6 +87,11 @@ import java.util.Map;
  */
 public class NpcStoryHandler {
 
+    /** 供实体追踪使用。通关依据与开场和分身回收一致，保留分身与否由调用方决定。 */
+    public static boolean isFinished(ServerPlayer player, NpcStory story) {
+        return StoryProgress.finished(player, story);
+    }
+
     /** 找不到锚点时，在玩家身前多少格生成（水平方向，保持 y 不变）。 */
     private static final double FALLBACK_FORWARD = 4.0D;
 

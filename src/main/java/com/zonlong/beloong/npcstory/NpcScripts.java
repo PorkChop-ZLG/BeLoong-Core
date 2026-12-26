@@ -24,10 +24,27 @@ import java.util.*;
 /** 剧本和角色放在同一次重载中。全部引用通过后才替换，避免混用新旧幕。 */
 public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.Batch> {
     private static final Gson GSON = new Gson();
+    record PrologueBinding(ResourceLocation start, String name) {
+        static PrologueBinding from(Map<String, Line> stories) {
+            PrologueBinding result = null;
+            for (var entry : stories.entrySet()) {
+                Line line = entry.getValue();
+                if (!line.prologue) continue;
+                require(result == null, "Duplicate prologue");
+                result = new PrologueBinding(id(line.start), entry.getKey());
+            }
+            return result;
+        }
+    }
+
     private record Snapshot(Map<ResourceLocation, NpcRoute> routes, Map<String, Line> lines,
-                            Map<EntityType<?>, List<Role>> roles, double radius) {}
-    private static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), 0);
+                            Map<EntityType<?>, List<Role>> roles, double radius, PrologueBinding prologue) {}
+    private static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), 0, null);
     private static volatile Snapshot current = EMPTY;
+    static String prologueFor(ResourceLocation start) {
+        var binding = current.prologue;
+        return binding != null && binding.start.equals(start) ? binding.name : null;
+    }
     static Map<String, Line> lines() { return current.lines; }
     static Map<EntityType<?>, List<Role>> roles() { return current.roles; }
     static double radius() { return current.radius; }
@@ -422,6 +439,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         Map<String, Line> stories = new LinkedHashMap<>();
         List<Role> all = new ArrayList<>();
         Map<EntityType<?>, List<Role>> index = new HashMap<>();
+        PrologueBinding prologue;
         try {
             require(batch.errors.isEmpty(), String.join(", ", batch.errors));
             candidate.clear();
@@ -449,7 +467,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
                 }
             }
             StoryTimeData.validate(stories, resources);
-            require(stories.values().stream().filter(l -> l.prologue).count() <= 1, "Duplicate prologue");
+            prologue = PrologueBinding.from(stories);
             for (Role role : all) {
                 validate(role, stories);
                 var variants = index.computeIfAbsent(type(role.entity), ignored -> new ArrayList<>());
@@ -474,7 +492,7 @@ public final class NpcScripts extends SimplePreparableReloadListener<NpcScripts.
         }
         com.zonlong.beloong.tutorial.TutorialDefinition.publish(lessons);
         current = new Snapshot(Map.copyOf(candidate), Collections.unmodifiableMap(stories),
-                Map.copyOf(index), all.stream().mapToDouble(r -> r.range).max().orElse(0));
+                Map.copyOf(index), all.stream().mapToDouble(r -> r.range).max().orElse(0), prologue);
         BeLoongCore.LOGGER.info("[BeLoong] NPC scripts: loaded {} stories, {} roles and {} routes",
                 stories.size(), all.size(), candidate.size());
     }
