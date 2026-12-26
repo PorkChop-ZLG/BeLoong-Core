@@ -1,7 +1,7 @@
 """Read-only ViScriptShop v7 and advancement checks, Python 3.11+ and nbtlib.
 
 Run from BeLoong-Core:
-python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline eba87224
+python -X utf8 src/test/python/check_shop.py --instance <gameDir> --baseline 68b88c17
 Omit --baseline to check a working copy without its git history.
 """
 
@@ -39,11 +39,11 @@ def snapshot(instance, baseline, path):
                                     f"{baseline}:{path.relative_to(instance).as_posix()}"])
 
 
-def check_access(merchant, flag, message):
+def check_access(merchant, flag, message, mode="and"):
     assert merchant["stageRestrictionEnabled"] == nbt.Byte(1)
     assert merchant["flagGroupMode"] == "viscript_shop.data.flag_group.group_mode.or"
     group, = merchant["flagGroups"]
-    assert group["mode"] == "viscript_shop.data.flag_group.mode.and"
+    assert group["mode"] == f"viscript_shop.data.flag_group.mode.{mode}"
     assert list(group["flags"]) == [flag]
     assert list(merchant["lockMessages"]) == [message]
 
@@ -74,7 +74,14 @@ def check_shop(instance, baseline):
                 assert merchant["tradeType"] == f"viscript_shop.data.merchant.tradeType.{direction}"
                 assert merchant["money"] == money and merchant["stock"] == stock
             if cid == BUY and mid in (PLANKS, IRON):
-                assert not merchant["stageRestrictionEnabled"] and not merchant["flagGroups"]
+                check_access(merchant, COMPLETE, "序章教学商品，完成或跳过序章后关闭", "not")
+                if baseline:
+                    old = original["categoryInfos"][i]["merchants"][j]
+                    assert old["id"] == mid and not old["stageRestrictionEnabled"]
+                    assert not old["flagGroups"] and not old["lockMessages"]
+                    # Restore just the two material offers before comparing every NBT byte.
+                    for key in ("stageRestrictionEnabled", "flagGroups", "lockMessages"):
+                        merchant[key] = old[key]
                 continue
             if cid == BUY:
                 check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
@@ -83,21 +90,13 @@ def check_shop(instance, baseline):
             else:
                 continue
             changed += 1
-            if baseline:
-                # Restore only the three approved fields in memory. The original
-                # uncompressed NBT must then match byte-for-byte, including tags.
-                old = original["categoryInfos"][i]["merchants"][j]
-                assert old["id"] == mid and not old["stageRestrictionEnabled"]
-                assert not old["flagGroups"] and not old["lockMessages"]
-                for key in ("stageRestrictionEnabled", "flagGroups", "lockMessages"):
-                    merchant[key] = old[key]
     assert found == TRADES.keys() and changed > 1
     if baseline:
         out = io.BytesIO()
         shop.write(out)
         assert out.getvalue() == raw, "unrelated shop data changed"
     print(f"Shop v7: {len(shop['categoryInfos'])} categories, {count} entries, "
-          f"{changed - 1} prologue locks, 1 tutorial lock, {count - changed} other entries")
+          f"{changed - 1} post-prologue, 2 pre-completion, 1 shield, {count - changed - 2} other entries")
 
 
 def check_rewards(instance, data, baseline):
@@ -108,7 +107,6 @@ def check_rewards(instance, data, baseline):
         assert advancement["criteria"][task]["trigger"] == "minecraft:impossible"
         assert advancement["rewards"] == {"experience": xp, "function": "beloong:prologue/unlock_shop"}
         if baseline:
-            del advancement["rewards"]["function"]
             assert advancement == json.loads(snapshot(instance, baseline, path))
     unlock = data / "function/prologue/unlock_shop.mcfunction"
     assert unlock.read_text(encoding="utf-8").strip() == f"viscript_shop stage add {COMPLETE}"
@@ -132,7 +130,7 @@ def check_tutorials(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance", required=True, type=Path)
-    parser.add_argument("--baseline", help="instance git commit before shop migration")
+    parser.add_argument("--baseline", help="instance git commit before locking tutorial materials")
     parser.add_argument("--shop-only", action="store_true", help="check data before installing tutorials")
     args = parser.parse_args()
     folder = args.instance / "kubejs/data/beloong"

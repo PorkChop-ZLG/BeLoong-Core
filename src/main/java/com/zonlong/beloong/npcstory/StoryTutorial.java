@@ -15,6 +15,7 @@ import by.dragonsurvivalteam.dragonsurvival.common.blocks.TreasureBlock;
 import com.zonlong.beloong.tutorial.TutorialPayload;
 import com.zonlong.beloong.tutorial.TutorialRuntime;
 import java.util.*;
+import java.util.function.Predicate;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,6 +29,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /** One foreground lesson per player. Keep irreversible receipts across stage and lease changes. */
 public final class StoryTutorial {
+    private static final String COMPLETE_FLAG = "beloong_prologue_complete";
     private static final String SELL_FLAG = "beloong_prologue_sell_shield";
     private static final Map<UUID,TutorialPayload> shown = new HashMap<>();
     private static final Map<UUID,UUID> shops = new HashMap<>();
@@ -381,10 +383,21 @@ public final class StoryTutorial {
     @SubscribeEvent public void exit(PlayerEvent.PlayerLoggedOutEvent e) {
         if (e.getEntity() instanceof ServerPlayer p) cleanup(p);
     }
+    // Older saves earned the same advancements before they carried a shop reward.
+    static boolean needsShopUnlock(boolean unlocked, Predicate<String> earned) {
+        return !unlocked && (earned.test("beloong:beloong/finish_beginner_tutorial")
+                || earned.test("beloong:beloong/skip_beginner_tutorial"));
+    }
+
     @SubscribeEvent public void enter(PlayerEvent.PlayerLoggedInEvent e) {
-        if (e.getEntity() instanceof ServerPlayer p && ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) {
+        if (!(e.getEntity() instanceof ServerPlayer p)) return;
+        if (ViScriptShopServerUtil.hasStageFlag(p,SELL_FLAG)) {
             permitted.add(p.getUUID());
             permission(p,false);
+        }
+        if (needsShopUnlock(ViScriptShopServerUtil.hasStageFlag(p, COMPLETE_FLAG),
+                id -> StoryProgress.earned(p, id))) {
+            ViScriptShopServerUtil.addStageFlag(p, COMPLETE_FLAG);
         }
     }
 }
