@@ -1,0 +1,12 @@
+// Isolated probe compilation only. Use the same Maven-resolved classes as the mod.
+allprojects {
+    afterEvaluate {
+        tasks.register("compileSoulProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath
+            source("src/test/dragon_soul/Probe.java", "src/test/dragon_soul/Hook.java")
+            destinationDirectory.set(layout.buildDirectory.dir("dragon-soul-sync/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+    }
+}

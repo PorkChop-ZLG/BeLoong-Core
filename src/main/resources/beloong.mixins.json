@@ -36,6 +36,7 @@
     "dragonsurvival.TreasureBlockMixin",
     "terrablender.CloneParameterListMixin",
     "minecraft.ParameterListAccessor",
+    "minecraft.DragonSoulMenuSnapshotMixin",
     "minecraft.PossibleBiomesFilterMixin",
     "terrablender.RegionsGetMixin",
     "minecraft.LivingEntityExecuteMarkSyncMixin",
