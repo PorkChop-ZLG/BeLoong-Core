@@ -1,0 +1,19 @@
+// Test-only source set. Dependencies stay on the existing Maven classpath.
+allprojects {
+    afterEvaluate {
+        tasks.register("compileEquipmentProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath
+            source(fileTree("src/test/lm_equipment") { include "*.java" })
+            destinationDirectory.set(layout.buildDirectory.dir("lm-equipment/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+        if (project.hasProperty("lmEquipmentClient")) {
+            dependencies.add("localRuntime", "dev.ftb.mods:ftb-library-neoforge:2101.1.30")
+            dependencies.add("localRuntime", "dev.ftb.mods:ftb-teams-neoforge:2101.1.9")
+        }
+        if (project.hasProperty("withoutLegendaryMonsters")) {
+            configurations.runtimeClasspath.exclude group: "curse.maven", module: "legendary-monsters-944035"
+        }
+    }
+}
