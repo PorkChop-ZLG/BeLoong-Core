@@ -1,0 +1,18 @@
+// Opt in only for the isolated runClient task. Never attach to a release build.
+allprojects {
+    plugins.withId("net.neoforged.moddev") {
+        neoForge.runs.configureEach { r ->
+            if (r.name == "client") r.gameDirectory.set(project.layout.projectDirectory.dir("build/dragon-soul-dual-side/dev"))
+        }
+    }
+    afterEvaluate {
+        if (!gradle.startParameter.taskNames.equals(["runClient"])) throw new GradleException("runClient only")
+        dependencies.add("localRuntime", "dev.ftb.mods:ftb-library-neoforge:2101.1.30") { transitive=false }
+        dependencies.add("localRuntime", "dev.ftb.mods:ftb-teams-neoforge:2101.1.9") { transitive=false }
+        def client = tasks.register("prepareSoulClientProbe", Sync) {
+            from("src/test/dragon_soul/ClientProbe.java")
+            into(layout.buildDirectory.dir("dragon-soul-dual-side/devsrc"))
+        }
+        sourceSets.main.java.srcDir(client)
+    }
+}

@@ -6,7 +6,6 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -42,8 +41,9 @@ public abstract class DragonSoulMenuSnapshotMixin {
 
     @Unique
     private boolean beloong$canShareSoul(ItemStack stack) {
-        if (!FMLEnvironment.dist.isDedicatedServer() || suppressRemoteUpdates || beloong$checkingSoul
+        if (suppressRemoteUpdates || beloong$checkingSoul
                 || !DragonSoulSnapshot.isStatue(stack)) return false;
+        // Integrated servers share a process with client menus, but never their owning thread.
         var server = ServerLifecycleHooks.getCurrentServer();
         return server != null && server.isSameThread();
     }

@@ -53,6 +53,7 @@
     "dragonsurvival.DSAttributesMixin",
     "dragonsurvival.ToggleFlightMixin",
     "dragonsurvival.DragonStateHandlerMixin",
+    "dragonsurvival.DragonSoulSkinMixin",
     "betterendisland.DragonSummonMixin",
     "betterendisland.ExitPortalUtilsMixin",
     "dog.DragonDevourHandlerMixin",

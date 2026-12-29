@@ -44,7 +44,7 @@ public final class Probe implements ContainerListener {
 
     private Probe(MinecraftServer server, String[] args) throws Exception {
         group = args[1];
-        fixed = group.equals("B");
+        fixed = group.equals("B") || group.equals("dual") || group.equals("dedicated");
         round = Integer.parseInt(args[2]);
         ticks = Integer.parseInt(args[3]);
         check(server.isSameThread(), "not server thread");
@@ -61,7 +61,8 @@ public final class Probe implements ContainerListener {
                 }
             }
         };
-        sample = ItemStack.parse(server.registryAccess(), Objects.requireNonNull(NbtIo.read(Path.of("../soul.nbt")))).orElseThrow();
+        var input = args.length > 4 && args[4].equals("slim") ? "../slim.nbt" : "../soul.nbt";
+        sample = ItemStack.parse(server.registryAccess(), Objects.requireNonNull(NbtIo.read(Path.of(input)))).orElseThrow();
         var decoded = wire(ItemStack.OPTIONAL_STREAM_CODEC, sample);
         check(soul(sample) != null && soul(sample) == soul(sample.copy()) && soul(decoded) != soul(sample)
                 && strict(sample, decoded), "sample was not independently decoded");
@@ -639,15 +640,23 @@ public final class Probe implements ContainerListener {
         Probe probe = new Probe((MinecraftServer) server, args);
         switch (args[0]) {
             case "count" -> probe.counts();
+            case "contract" -> new DualProbe(probe.player, probe.sample).contract(args[1]);
+            case "registry" -> new DualProbe(probe.player, probe.sample).registry(args[1]);
+            case "usebench" -> new DualProbe(probe.player, probe.sample).measure(args[1], probe.round);
             case "bench" -> probe.bench();
-            case "profile" -> {
+            case "profile", "window" -> {
                 probe.fill(4);
                 var mc = (MinecraftServer) server;
                 Hook.workload = new Runnable() {
                     int elapsed;
                     public void run() {
                         probe.player.tick();
-                        if (++elapsed == 320) probe.row("world-ticks", "ns", mc.getTickTimesNanos().clone());
+                        elapsed++;
+                        if (args[0].equals("window")) {
+                            if (elapsed > 100 && elapsed <= 3700 && elapsed % 100 == 0) {
+                                probe.row("window", "end", elapsed, "ns", mc.getTickTimesNanos().clone());
+                            }
+                        } else if (elapsed == 320) probe.row("world-ticks", "ns", mc.getTickTimesNanos().clone());
                     }
                 };
             }

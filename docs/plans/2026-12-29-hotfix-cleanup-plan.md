@@ -52,6 +52,6 @@ python -B -X utf8 src/test/python/check_finale.py --instance $instance --jar $ja
 | 旧版准入 | 1.1.10 客户端连接 1.1.9 服务端，在进世界前被拒绝，界面仅报缺少 `beloong:epilogue_closed`。未测反向组合。 |
 | 虚空跳关 | 在撤离书签执行 `tp @s ~ -4 ~`，触发龙宫原生救援及跳关进度。8658 刻到达主世界，无落幕，8698 刻提示。往返龙宫后继续免伤，9858 刻自然结束。此副本游戏时间独立计算。 |
 
-本机证据位于 `build/fix141-net-1657/`。详见 `audit.log`、`s.trace`、`c.trace`、`evidence/screenshots/` 和 `net-verification.zip`。归档共 160 项，已校验完整性。SHA-256 为 `9C84D082EB37CDCA38D7E3CB2E6C3A936E0C470F494F1BB24FD80DCC1CF10EDE`。
+按作者要求，本次联机测试只保留文档。`build/fix141-net-1657/` 已清理，包含探针、日志、截图、测试存档、JAR 副本和原始证据归档。归档删除前已校验 160 项文件，SHA-256 为 `9C84D082EB37CDCA38D7E3CB2E6C3A936E0C470F494F1BB24FD80DCC1CF10EDE`。
 
 未部署。发布时双端使用同一套核心。回滚时两端一同恢复原版本。
