@@ -151,7 +151,9 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new NpcPrologueHandler());            // 序章：进游戏等一会儿 ⇒ 送回龙宫 ⇒ 生成分身 ⇒ 授予 root ⇒ 播登场 CG
         NeoForge.EVENT_BUS.register(new StoryTime());
         NeoForge.EVENT_BUS.register(new LoongPalacePortalActivation());   // 龙宫门：注水激活 + 提示节流清理
-        NeoForge.EVENT_BUS.register(new StructureEffectHandler());
+        var structureEffects = new StructureEffectHandler();
+        NeoForge.EVENT_BUS.register(structureEffects);
+        modEventBus.addListener(structureEffects::onConfigReload);
         NeoForge.EVENT_BUS.register(new ManaLossHandler());
         NeoForge.EVENT_BUS.register(new BeloongWaterContactHandler());
         NeoForge.EVENT_BUS.register(new WaystonePlacementHandler());

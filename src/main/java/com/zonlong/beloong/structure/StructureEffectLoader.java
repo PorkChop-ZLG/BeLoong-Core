@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.JsonOps;
 import com.zonlong.beloong.BeLoongCore;
-import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -12,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import org.jetbrains.annotations.NotNull;
 
@@ -43,7 +41,7 @@ import java.util.*;
  *
  * <h2>合并语义（与数据包直觉不同，注意）</h2>
  * <b>同一路径</b>的文件按资源包优先级覆盖；但<b>不同路径</b>的文件里若出现同一个结构 id，
- * 这里会把两个数组<b>逐个追加合并</b>（见 {@code merged.addAll}），并且合并时不打日志。
+ * 这里按资源 ID 排序后逐个追加合并，同文件内保持原顺序。
  */
 public class StructureEffectLoader extends SimpleJsonResourceReloadListener {
 
@@ -58,9 +56,10 @@ public class StructureEffectLoader extends SimpleJsonResourceReloadListener {
     @Override
     protected void apply(@NotNull Map<ResourceLocation, JsonElement> files,
                          @NotNull ResourceManager manager, @NotNull ProfilerFiller profiler) {
-        Map<ResourceKey<Structure>, List<EffectEntry>> newMap = new HashMap<>();
+        Map<ResourceKey<Structure>, List<EffectEntry>> newMap = new LinkedHashMap<>();
 
-        for (var fileEntry : files.entrySet()) {
+        // Stable tie-breaking for duplicate declarations from different resource paths.
+        for (var fileEntry : new TreeMap<>(files).entrySet()) {
             JsonElement root = fileEntry.getValue();
             if (root == null || !root.isJsonObject()) {
                 BeLoongCore.LOGGER.error(
@@ -103,14 +102,13 @@ public class StructureEffectLoader extends SimpleJsonResourceReloadListener {
                                     se.showParticles(), se.advancement())));
                 }
 
-                List<EffectEntry> existing = newMap.get(structureKey);
-                List<EffectEntry> merged = existing != null
-                        ? new ArrayList<>(existing) : new ArrayList<>();
-                merged.addAll(converted);
-                newMap.put(structureKey, Collections.unmodifiableList(merged));
+                if (!converted.isEmpty()) {
+                    newMap.computeIfAbsent(structureKey, ignored -> new ArrayList<>()).addAll(converted);
+                }
             }
         }
 
+        newMap.replaceAll((key, entries) -> List.copyOf(entries));
         this.configMap = Collections.unmodifiableMap(newMap);
         BeLoongCore.LOGGER.debug("Reloaded structure effects: {} structures", configMap.size());
     }

@@ -1,0 +1,12 @@
+// Compile separately from the release artifact, using the mapped Maven classpath.
+allprojects {
+    afterEvaluate {
+        tasks.register("compileStructureProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath + sourceSets.main.output.classesDirs
+            source("src/test/structure_effects/Probe.java", "src/test/structure_effects/Bridge.java")
+            destinationDirectory.set(layout.buildDirectory.dir("structure-lab/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+    }
+}
