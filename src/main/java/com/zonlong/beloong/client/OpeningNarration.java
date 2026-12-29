@@ -3,6 +3,7 @@ package com.zonlong.beloong.client;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.zonlong.beloong.BeLoongCore;
+import com.zonlong.beloong.npcstory.FinalePayload;
 import com.zonlong.beloong.npcstory.NpcClientReadyPayload;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.resources.ResourceLocation;
@@ -118,7 +119,7 @@ public final class OpeningNarration extends Screen {
         }
         if (active != null && id.equals(active.token)) return;
         boolean replace = active != null && mc.screen == active;
-        if (active != null) active.stopAudio();
+        if (active != null) active.finish(mc,true);
         active = new OpeningNarration(id);
         if (replace) mc.setScreen(active);
     }
@@ -129,15 +130,29 @@ public final class OpeningNarration extends Screen {
 
     static void disconnect() {
         decidedWorld = null;
-        release();
+        release(false);
     }
 
     static void release() {
+        release(true);
+    }
+
+    private static void release(boolean connected) {
         var mc = Minecraft.getInstance();
         var old = active;
         active = null;
-        if (old != null) old.stopAudio();
-        if (old != null && mc.screen == old) mc.setScreen(null);
+        if (old == null) return;
+        if (mc.screen == old) mc.setScreen(null);
+        old.finish(mc,connected);
+    }
+
+    private void finish(Minecraft mc, boolean connected) {
+        stopAudio();
+        // Wait for the fade to finish. A disconnect or dimension change is handled on the server.
+        if (connected && part.equals("epilogue") && mc.level == world && mc.player != null
+                && mc.player.isAlive() && mc.player.connection.getConnection().isConnected()) {
+            PacketDistributor.sendToServer(new FinalePayload.EpilogueClosed(token));
+        }
     }
 
     private void stopAudio() {
@@ -199,13 +214,10 @@ public final class OpeningNarration extends Screen {
             stopAudio();
             confirmed = Util.getMillis();
             if (part.equals("alarm")) {
-                PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
+                PacketDistributor.sendToServer(new FinalePayload.AlarmRead(token));
                 release();
                 ScenePlayer.holdForScene(minecraft);
-            } else if (part.equals("epilogue")) {
-                // Older servers ignore this existing acknowledgement outside the alarm stage.
-                PacketDistributor.sendToServer(new com.zonlong.beloong.npcstory.FinalePayload.Read(token));
-            } else PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
+            } else if (part.equals("narration")) PacketDistributor.sendToServer(new NpcClientReadyPayload.Click(token));
         }
         return true;
     }

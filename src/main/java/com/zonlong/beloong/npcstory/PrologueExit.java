@@ -46,13 +46,18 @@ public final class PrologueExit {
         return false;
     }
 
-    static void read(ServerPlayer p,UUID visit) {
-        var state=book(p,NAME);
-        if (DONE.equals(state.getString("stage"))) {
-            PlayerProtection.epilogueRead(p,visit);
-            return;
-        }
-        if (active(p,NAME,"alarm") && state.getBoolean("alarmSent") && visit.equals(state.getUUID("visit"))) {
+    static void epilogueClosed(ServerPlayer p,UUID visit) {
+        var progress = saved(p);
+        if (progress != null && DONE.equals(progress.getCompound(NAME).getString("stage")))
+            PlayerProtection.epilogueClosed(p,visit);
+    }
+
+    static void alarmRead(ServerPlayer p,UUID visit) {
+        var progress = saved(p);
+        if (progress == null) return;
+        var state=progress.getCompound(NAME);
+        if (state.getBoolean("alarmSent") && state.hasUUID("visit") && visit.equals(state.getUUID("visit"))
+                && active(p,NAME,"alarm")) {
             state.putBoolean("captionRead",true);
             StoryProgress.tick(p);
         }

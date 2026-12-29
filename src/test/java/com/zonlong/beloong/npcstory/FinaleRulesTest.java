@@ -2,13 +2,33 @@ package com.zonlong.beloong.npcstory;
 
 import com.google.gson.JsonParser;
 import com.zonlong.beloong.tutorial.TutorialDefinition;
+import io.netty.buffer.Unpooled;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class FinaleRulesTest {
+    @Test void alarmAndEpilogueUseDistinctChannelsAndRoundTripTheVisit() {
+        var id = UUID.randomUUID();
+        var alarm = new FinalePayload.AlarmRead(id);
+        var ending = new FinalePayload.EpilogueClosed(id);
+        assertEquals("beloong:alarm_read",alarm.type().id().toString());
+        assertEquals("beloong:epilogue_closed",ending.type().id().toString());
+        var buf = Unpooled.buffer();
+        try {
+            FinalePayload.AlarmRead.CODEC.encode(buf,alarm);
+            FinalePayload.EpilogueClosed.CODEC.encode(buf,ending);
+            assertEquals(alarm,FinalePayload.AlarmRead.CODEC.decode(buf));
+            assertEquals(ending,FinalePayload.EpilogueClosed.CODEC.decode(buf));
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
+
     @Test void foldWingsAtTheActualStoppingPointButNotAtWatchHeight() {
         // Reproduced on the template: the waypoint is one block above the ground.
         assertTrue(FinaleRules.canLand(-.40755,2.24458,.17929));

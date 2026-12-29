@@ -20,8 +20,7 @@ public final class PlayerProtection {
     private static final String KEY = "BeloongPrologueProtection";
     private static final int PROLOGUE_DURATION = 60 * 20;
     private static final int RESPAWN_DURATION = 15 * 20;
-    private static final int LEGACY_NOTICE = 18 * 20;
-    private static final int SKIP_NOTICE = 2 * 20;
+    private static final int ARRIVAL_NOTICE_DELAY = 2 * 20;
 
     enum Notice { NONE, START, END, RESPAWN_START, RESPAWN_END }
 
@@ -36,9 +35,27 @@ public final class PlayerProtection {
     static void start(CompoundTag data, UUID visit, long now, boolean skipped) {
         var state = new CompoundTag();
         state.putLong("until",now + PROLOGUE_DURATION);
-        state.putLong("notice",now + (skipped ? SKIP_NOTICE : LEGACY_NOTICE));
-        if (!skipped) state.putUUID("epilogue",visit);
+        if (skipped) state.putLong("notice",now + ARRIVAL_NOTICE_DELAY);
+        else state.putUUID("epilogue",visit);
         data.put(KEY,state);
+    }
+
+    @SubscribeEvent
+    public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) resume(player.getPersistentData(),now(player));
+    }
+
+    @SubscribeEvent
+    public void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) resume(player.getPersistentData(),now(player));
+    }
+
+    // The epilogue does not resume in another world or connection. Keep the original deadline.
+    static void resume(CompoundTag data, long now) {
+        if (!(data.get(KEY) instanceof CompoundTag state) || !state.hasUUID("epilogue")) return;
+        state.remove("epilogue");
+        if (!state.getBoolean("shown") && now < state.getLong("until"))
+            state.putLong("notice",Math.min(now + ARRIVAL_NOTICE_DELAY,state.getLong("until") - 1));
     }
 
     @SubscribeEvent
@@ -75,13 +92,11 @@ public final class PlayerProtection {
             if (now > until) return Notice.NONE;
             return state.getBoolean("respawn") ? Notice.RESPAWN_END : Notice.END;
         }
-        long notice = state.getLong("notice");
-        if (read != null) {
-            if (!state.hasUUID("epilogue") || !read.equals(state.getUUID("epilogue"))) return Notice.NONE;
+        if (state.getBoolean("shown")) return Notice.NONE;
+        if (state.hasUUID("epilogue")) {
+            if (read == null || !read.equals(state.getUUID("epilogue"))) return Notice.NONE;
             state.remove("epilogue");
-            // A delayed reader could still have been behind the black screen at the legacy notice.
-            if (state.getBoolean("shown") && now - notice < 50) return Notice.NONE;
-        } else if (state.getBoolean("shown") || now < notice) {
+        } else if (read != null || now < state.getLong("notice")) {
             return Notice.NONE;
         }
         state.putBoolean("shown",true);
@@ -96,7 +111,7 @@ public final class PlayerProtection {
         notifyPlayer(player,null,false);
     }
 
-    public static void epilogueRead(ServerPlayer player, UUID visit) {
+    public static void epilogueClosed(ServerPlayer player, UUID visit) {
         notifyPlayer(player,visit,false);
     }
 
@@ -104,14 +119,10 @@ public final class PlayerProtection {
         var data = player.getPersistentData();
         if (!data.contains(KEY)) return;
         switch (update(data,now(player),read,attack)) {
-            case START -> player.displayClientMessage(Component.translatableWithFallback(
-                    "beloong.prologue.protection.start","§b母亲残留的力量正在庇护着你……"),true);
-            case END -> player.displayClientMessage(Component.translatableWithFallback(
-                    "beloong.prologue.protection.end","§7母亲的力量渐渐消散了……"),true);
-            case RESPAWN_START -> player.displayClientMessage(Component.translatableWithFallback(
-                    "beloong.respawn.protection.start","§b复活保护已生效，主动攻击将解除保护。"),true);
-            case RESPAWN_END -> player.displayClientMessage(Component.translatableWithFallback(
-                    "beloong.respawn.protection.end","§7复活保护已结束。"),true);
+            case START -> player.displayClientMessage(Component.translatable("beloong.prologue.protection.start"),true);
+            case END -> player.displayClientMessage(Component.translatable("beloong.prologue.protection.end"),true);
+            case RESPAWN_START -> player.displayClientMessage(Component.translatable("beloong.respawn.protection.start"),true);
+            case RESPAWN_END -> player.displayClientMessage(Component.translatable("beloong.respawn.protection.end"),true);
             case NONE -> {}
         }
     }

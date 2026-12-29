@@ -35,7 +35,7 @@ class PlayerProtectionTest {
         assertEquals(Notice.NONE,update(data,310,null,false));
     }
 
-    @Test void dimensionClonePreservesPrologueDeadlineAndPendingCaption() {
+    @Test void nonDeathCloneAlonePreservesPrologueDeadlineAndPendingCaption() {
         start(data,visit,0,false);
         var moved = new CompoundTag();
         transfer(data,moved,200,false);
@@ -94,15 +94,73 @@ class PlayerProtectionTest {
         assertFalse(active(data,1220));
     }
 
-    @Test void legacyClientGetsATimedNoticeAndDelayedReadersStillSeeIt() {
+    @Test void longEpilogueWaitsForTheMatchingCloseAndShowsOnlyOnce() {
         start(data,visit,0,false);
-        assertEquals(Notice.NONE,update(data,359,null,false));
-        assertEquals(Notice.START,update(data,360,null,false));
-        assertEquals(Notice.NONE,update(data,361,null,false));
-        assertEquals(Notice.NONE,update(data.copy(),362,visit,false));
+        for (int tick=0;tick<600;tick++) assertEquals(Notice.NONE,update(data,tick,null,false));
+        assertEquals(Notice.NONE,update(data,600,UUID.randomUUID(),false));
         assertEquals(Notice.START,update(data,600,visit,false));
-        assertEquals(Notice.NONE,update(data,601,visit,false));
-        assertFalse(active(data,1200));
+        assertEquals(Notice.NONE,update(data,900,visit,false));
+        resume(data,950);
+        assertEquals(Notice.NONE,update(data,990,null,false));
+        assertEquals(Notice.END,update(data,1200,null,false));
+    }
+
+    @Test void interruptedEpilogueNotifiesOnceAfterArrivalWithoutExtendingTheDeadline() {
+        start(data,visit,0,false);
+        var moved = new CompoundTag();
+        transfer(data.copy(),moved,400,false);
+        resume(moved,400);
+        resume(moved,420);
+        assertEquals(Notice.NONE,update(moved,421,visit,false));
+        assertEquals(Notice.NONE,update(moved,439,null,false));
+        assertEquals(Notice.START,update(moved,440,null,false));
+        assertEquals(Notice.NONE,update(moved,500,visit,false));
+        assertEquals(Notice.END,update(moved,1200,null,false));
+    }
+
+    @Test void upgradeIgnoresThePreviousTimerAndHonoursAnAlreadySentNotice() {
+        start(data,visit,0,false);
+        var state = data.getCompound("BeloongPrologueProtection");
+        state.putLong("notice",360);
+        var pending = data.copy();
+        resume(pending,350);
+        assertEquals(Notice.NONE,update(pending,360,null,false));
+        assertEquals(Notice.START,update(pending,390,null,false));
+        assertEquals(Notice.NONE,update(pending,700,visit,false));
+        state.putBoolean("shown",true);
+        resume(data,450);
+        assertEquals(Notice.NONE,update(data,490,null,false));
+        assertEquals(Notice.NONE,update(data,800,visit,false));
+        assertTrue(active(data,1199));
+        assertEquals(Notice.END,update(data,1200,null,false));
+    }
+
+    @Test void expiredOrCancelledEpilogueCannotBeRevivedByClosingOrReconnecting() {
+        start(data,visit,10,false);
+        var expired = data.copy();
+        assertEquals(Notice.END,update(data,600,null,true));
+        resume(data,610);
+        assertEquals(Notice.NONE,update(data,620,visit,false));
+        resume(expired,1211);
+        assertEquals(Notice.NONE,update(expired,1212,visit,false));
+        assertTrue(expired.isEmpty());
+    }
+
+    @Test void arrivalLeavesSkipAndRespawnTimersAlone() {
+        start(data,visit,0,true);
+        resume(data,30);
+        assertEquals(Notice.START,update(data,40,null,false));
+        transfer(new CompoundTag(),data,50,true);
+        resume(data,65);
+        assertEquals(Notice.RESPAWN_START,update(data,70,null,false));
+    }
+
+    @Test void missingCloseNeverDelaysExpiryOrReplaysTheStart() {
+        start(data,visit,0,false);
+        assertEquals(Notice.NONE,update(data,1199,null,false));
+        assertEquals(Notice.END,update(data,1200,null,false));
+        assertEquals(Notice.NONE,update(data,1201,visit,false));
+        assertTrue(data.isEmpty());
     }
 
     @Test void attackingCancelsBothProtectionAndPendingMessages() {

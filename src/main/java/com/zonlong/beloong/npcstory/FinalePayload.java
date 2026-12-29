@@ -17,9 +17,16 @@ public record FinalePayload(UUID visit, boolean ending) implements CustomPacketP
             UUIDUtil.STREAM_CODEC, FinalePayload::visit, ByteBufCodecs.BOOL, FinalePayload::ending, FinalePayload::new);
     public Type<FinalePayload> type() { return TYPE; }
 
-    public record Read(UUID visit) implements CustomPacketPayload {
-        static final Type<Read> TYPE = new Type<>(ResourceLocation.parse("beloong:alarm_read"));
-        public Type<Read> type() { return TYPE; }
+    public record AlarmRead(UUID visit) implements CustomPacketPayload {
+        static final Type<AlarmRead> TYPE = new Type<>(ResourceLocation.parse("beloong:alarm_read"));
+        static final StreamCodec<ByteBuf,AlarmRead> CODEC = UUIDUtil.STREAM_CODEC.map(AlarmRead::new,AlarmRead::visit);
+        public Type<AlarmRead> type() { return TYPE; }
+    }
+
+    public record EpilogueClosed(UUID visit) implements CustomPacketPayload {
+        static final Type<EpilogueClosed> TYPE = new Type<>(ResourceLocation.parse("beloong:epilogue_closed"));
+        static final StreamCodec<ByteBuf,EpilogueClosed> CODEC = UUIDUtil.STREAM_CODEC.map(EpilogueClosed::new,EpilogueClosed::visit);
+        public Type<EpilogueClosed> type() { return TYPE; }
     }
 
     /** Sent only for the successful-route teleport. A failed attempt releases its own visit. */
@@ -34,7 +41,9 @@ public record FinalePayload(UUID visit, boolean ending) implements CustomPacketP
         registrar.playToClient(TYPE,CODEC,(data,ctx)->OpeningNarration.finale(data.visit,data.ending));
         registrar.playToClient(Transfer.TYPE, Transfer.CODEC,
                 (data,ctx)->OpeningNarration.transfer(data.visit, data.departing));
-        registrar.playToServer(Read.TYPE, UUIDUtil.STREAM_CODEC.map(Read::new,Read::visit),
-                (data,ctx)->PrologueExit.read((ServerPlayer)ctx.player(),data.visit));
+        registrar.playToServer(AlarmRead.TYPE, AlarmRead.CODEC,
+                (data,ctx)->PrologueExit.alarmRead((ServerPlayer)ctx.player(),data.visit));
+        registrar.playToServer(EpilogueClosed.TYPE, EpilogueClosed.CODEC,
+                (data,ctx)->PrologueExit.epilogueClosed((ServerPlayer)ctx.player(),data.visit));
     }
 }

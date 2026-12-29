@@ -1,6 +1,8 @@
 # 序章和复活保护 · 设计
 
-## 修订 rev 25 · 2026-12-26 · 现行规则
+> 1.4.1fix 的动作栏提示和协议以[修订 rev 27](2026-12-29-hotfix-cleanup-design.md)为准。下文保留热修复期间的设计。
+
+## 修订 rev 25 · 2026-12-26
 
 作者决定将两种保护统一放入 `entity/PlayerProtection`。取代 rev 24 的离开主世界清除逻辑。两者均以主世界 gameTime 为时钟，统一执行下文的免伤、选敌和攻击解除规则。沿用原 NBT 键 `BeloongPrologueProtection`，旧序章记录没有 respawn 标记时按序章处理。
 

@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -65,6 +66,23 @@ def verify_quests(before, after):
         assert unrelated(before) == unrelated(after)
 
 
+def verify_release_quests(instance, revision):
+    """For Core-only releases, compare the whole chapter and both translations with a pinned pack revision."""
+    root = Path("config/ftbquests/quests")
+    for name in ("chapters/loong_palace.snbt", "lang/zh_cn.snbt", "lang/vi_vn.snbt"):
+        path = root / name
+        expected = subprocess.check_output(["git", "-C", instance, "show", f"{revision}:{path.as_posix()}"])
+        assert (instance / path).read_bytes().replace(b"\r\n", b"\n") == expected.replace(b"\r\n", b"\n"), name
+    quests = {q["id"].strip('"'): q for q in chapter(instance / root / "chapters/loong_palace.snbt")["quests"]}
+    for key in ("60304C9009AEC933", "3D74C6BF68CB4A92", "294DCB1F2F69927E"):
+        reward, = quests[key]["rewards"]
+        assert reward["type"] == '"xp"' and reward["xp"] == "100", key
+    skip = quests["7F6793C865F7784D"]
+    task, = skip["tasks"]
+    assert not skip.get("rewards") and task["type"] == '"advancement"'
+    assert task["advancement"] == '"beloong:beloong/skip_beginner_tutorial"' and task["criterion"] == '""'
+
+
 def verify_talk(nodes):
     """Verify the two paths from dusk and the continuous one-reply-at-a-time trial intro."""
     dusk = nodes["dusk"]
@@ -103,7 +121,7 @@ def verify_talk(nodes):
     assert retry["result"] == "retry_trial" and retry["trial_phase"] == "retry"
 
 
-def verify(instance, jar, before):
+def verify(instance, jar, before, release_revision=None):
     data = instance / "kubejs/data/beloong"
     story = data / "beloong"
     assets = instance / "kubejs/assets/beloong"
@@ -175,11 +193,13 @@ def verify(instance, jar, before):
     }
     for number, role, line in rows:
         i = int(number)
-        if raw:
-            assert raw[i-1].split(chr(96))[1] == line
         stage = 18 + sum(i >= start for start in (429,459,491,511))
         counter[stage] = counter.get(stage,0)+1
         key = f"beloong.prologue.n{stage}.line{counter[stage]:02d}"
+        if raw:
+            # The published script incorporated the approved evacuation line in da5229ea.
+            script_line = replacements[key] if release_revision and key == "beloong.prologue.n22.line12" else line
+            assert raw[i-1].split(chr(96))[1] == script_line, (i, key)
         assert zh[key] == ("§e" if role == "玩家" else "") + replacements.get(key,line) and en[key], key
         if role != "字幕":
             expected.add((key, role == "玩家"))
@@ -205,17 +225,25 @@ def verify(instance, jar, before):
             assert last["end"] == marker["end"] == 0
             assert last["start"] + last["fadeIn"] < marker["start"]
             assert marker["centerY"] == .72 and 0 < marker["scale"] < last["scale"]
-    verify_quests(before,instance / "config/ftbquests/quests")
+    if release_revision:
+        verify_release_quests(instance,release_revision)
+    else:
+        verify_quests(before,instance / "config/ftbquests/quests")
     with ZipFile(jar) as release:
-        for name in ("PrologueExit","FinalePayload","GolemTrial","TrialSummon"):
+        for name in ("PrologueExit","FinalePayload","FinalePayload$AlarmRead","FinalePayload$EpilogueClosed",
+                     "GolemTrial","TrialSummon"):
             assert "com/zonlong/beloong/npcstory/"+name+".class" in release.namelist()
+        assert "com/zonlong/beloong/npcstory/FinalePayload$Read.class" not in release.namelist()
         assert not any("prologuelab" in name.lower() for name in release.namelist())
-    print("FINALE_PASS 56 stages, 67 lines/options, 8 captions, FTB chapter delta verified")
+    print("FINALE_PASS 56 stages, 67 lines/options, 8 captions, FTB chapter verified", release_revision or "historical delta")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for arg in ("instance","jar","quests-before"):
+    for arg in ("instance","jar"):
         parser.add_argument("--"+arg, required=True, type=Path)
+    baseline = parser.add_mutually_exclusive_group(required=True)
+    baseline.add_argument("--quests-before", type=Path, help="Original pre-finale quest directory")
+    baseline.add_argument("--quests-release", help="Pinned pack commit for a Core-only change")
     args = parser.parse_args()
-    verify(args.instance,args.jar,args.quests_before)
+    verify(args.instance,args.jar,args.quests_before,args.quests_release)
