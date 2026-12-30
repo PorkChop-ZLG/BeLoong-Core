@@ -37,6 +37,7 @@ import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
 import com.zonlong.beloong.compat.ironsspellbooks.DeadKingAdvancementHandler;
 import com.zonlong.beloong.compat.ironsspellbooks.LoongPalaceSpellBanHandler;
 import com.zonlong.beloong.compat.lockdown.LockdownTemplateMigration;
+import com.zonlong.beloong.compat.viscriptshop.ShopUnlockManager;
 import com.zonlong.beloong.compat.viscriptshop.ShopWorldReload;
 
 import com.zonlong.beloong.dialogue.NpcDialogueHandler;
@@ -188,6 +189,9 @@ public class BeLoongCore {
         if (ModList.get().isLoaded("betterendisland")) {
             NeoForge.EVENT_BUS.register(new DragonSummonHandler());
         }
+        if (ModList.get().isLoaded("viscript_shop")) {
+            NeoForge.EVENT_BUS.register(ShopUnlockManager.INSTANCE);
+        }
 
         // === 配置文件 ===
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.COMMON_SPEC);
@@ -303,6 +307,7 @@ public class BeLoongCore {
         event.addListener(StructureEffectLoader.INSTANCE);
         event.addListener(BeloongWaterRegionLoader.INSTANCE);
         event.addListener(WaystonePlacementLoader.INSTANCE);
+        event.addListener(ShopUnlockManager.INSTANCE);   // 进度 -> ViScriptShop 商店标记规则（目录 beloong/shop_unlocks）
         event.addListener(NpcDialogueLoader.INSTANCE);   // NPC 对话（服务端权威，读 data/ 树）
         // 交给加载器 registry access —— 只为让它能在**加载期**校验 dimension.host 是否存在
         // （维度没有静态注册表，而 AddReloadListenerEvent 正好带着这次重载的 RegistryAccess）。

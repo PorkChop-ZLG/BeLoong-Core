@@ -28,6 +28,7 @@ public final class ShopRefresh {
 
     /** 由 {@code ViScriptShopServerUtilMixin} 在快照生成前调用；异常由调用方兜住。 */
     public static void beforeSnapshot(ServerPlayer player, String rawShopId) {
+        ShopUnlockManager.syncPlayer(player);
         if (!Config.Shop.autoRefreshEnabled.get()) {
             return;
         }
