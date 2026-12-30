@@ -25,6 +25,14 @@
     "minecraft.StoryMoonMixin"
   ],
   "mixins": [
+    "biomeswevegone.ArchPieceAccessor",
+    "biomeswevegone.ArchPieceMixin",
+    "biomeswevegone.ArchStructureMixin",
+    "biomeswevegone.RoundedRockMixin",
+    "minecraft.DisasterChunkMapMixin",
+    "minecraft.DisasterRandomStateMixin",
+    "minecraft.DisasterRockRarityMixin",
+    "minecraft.DisasterStructureStateAccessor",
     "dragonsurvival.ShieldRejectionMixin",
     "dragonsurvival.DragonDestructionHandlerMixin",
     "dragonsurvival.BlockBreakEffectMixin",

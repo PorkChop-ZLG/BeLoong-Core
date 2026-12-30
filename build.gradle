@@ -192,17 +192,16 @@ dependencies {
     compileOnly "curse.maven:beyonddimensions-1222890:7866935"
     localRuntime "curse.maven:beyonddimensions-1222890:7866935"
 
-    // BWG + 三个前置（TerraBlender / CorgiLib / Oh The Trees You'll Grow）— 可选依赖
-    // 注意：BWG 不设 compileOnly。群系启用状态通过反射读取 BWGWorldGenConfig，
-    // 以避免方法校验期解析该类导致 BWG 缺席时 NoClassDefFoundError（见 DisasterBiomeSubstitution）
-    // CorgiLib 与 OTYG 是 BWG 2.6.3 在它自己的 neoforge.mods.toml 里 required 的前置；
-    // 本模组不直接引用它们，仅作 dev 运行时依赖（缺了 runClient 会报 BWG 缺前置）。
-    // BWG 2.6.3 要求 terrablender >= 4.1.0.0，现有 6054947 已满足，故不 bump。
+    // BWG 2.6.4 及前置，GeckoLib 在上方声明。
+    // 天灾巨石适配直接使用 BWG 生成配置和 CorgiLib 曲线，仅在兼容层引用。
+    // BWG 要求 TerraBlender >= 4.1.0.0、CorgiLib >= 5.0.0.2、OTYG >= 5.3.5。
     compileOnly "curse.maven:terrablender-neoforge-940057:6054947"
     localRuntime "curse.maven:terrablender-neoforge-940057:6054947"
-    localRuntime "curse.maven:oh-the-biomes-weve-gone-1070751:9114631"
+    compileOnly "curse.maven:oh-the-biomes-weve-gone-1070751:9839882"
+    localRuntime "curse.maven:oh-the-biomes-weve-gone-1070751:9839882"
+    compileOnly "curse.maven:corgilib-693313:9113612"
     localRuntime "curse.maven:corgilib-693313:9113612"
-    localRuntime "curse.maven:oh-the-trees-youll-grow-962544:9113653"
+    localRuntime "curse.maven:oh-the-trees-youll-grow-962544:9467823"
 
     // Waystones — 必选依赖（龙宫预设传送石碑）
     implementation "curse.maven:waystones-245755:8568526"
