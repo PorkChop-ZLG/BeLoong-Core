@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
  * 「斩杀」被动技能的查询入口：把「玩家 → 能力等级 → 全部数值」这三步收口到一处。
  *
  * <p>能力本身是一个纯数据包定义（{@code data/beloong/dragonsurvival/dragon_ability/execute.json}），
- * 数值全部写在它的 {@link ExecuteEffect} 字段里。本类负责从能力定义里把它们取回来，
+ * 冷却取自激活定义，其余数值取自 {@link ExecuteEffect}。本类负责从能力定义里把它们取回来，
  * 供标记方（{@code ExecuteMarkHandler}）与结算方（{@code ExecuteThresholdEffect}）共用。</p>
  *
  * <p>注意能力是<b>每个龙种各存一份</b>的（{@code MagicData#getAbilities} 按当前物种分桶），
@@ -42,7 +42,7 @@ public final class ExecuteAbility {
     public record Config(int level,
                          LevelBasedValue damage,
                          LevelBasedValue threshold,
-                         LevelBasedValue cooldown,
+                         int cooldown,
                          LevelBasedValue markDuration) {}
 
     /**
@@ -72,7 +72,7 @@ public final class ExecuteAbility {
         return new Config(instance.level(),
                 effect.damage(),
                 effect.threshold(),
-                effect.cooldown(),
+                instance.value().activation().getCooldown(instance.level()),
                 effect.markDuration());
     }
 

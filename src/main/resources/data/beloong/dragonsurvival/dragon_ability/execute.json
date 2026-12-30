@@ -16,11 +16,6 @@
                 "base": 5.0,
                 "per_level_above_first": 1.0
               },
-              "cooldown": {
-                "type": "minecraft:linear",
-                "base": 200,
-                "per_level_above_first": -8
-              },
               "mark_duration": {
                 "type": "minecraft:linear",
                 "base": 200,
@@ -36,7 +31,13 @@
     }
   ],
   "activation": {
-    "activation_type": "dragonsurvival:passive"
+    "activation_type": "dragonsurvival:passive",
+    "trigger": { "trigger_type": "beloong:execute" },
+    "cooldown": {
+      "type": "minecraft:linear",
+      "base": 2400,
+      "per_level_above_first": -80
+    }
   },
   "icon": {
     "texture_entries": [

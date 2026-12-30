@@ -1,0 +1,11 @@
+allprojects {
+    afterEvaluate {
+        tasks.register("compileSkillProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath + sourceSets.main.output.classesDirs
+            source(fileTree("src/test/skill_balance") { include("*.java"); exclude("Agent.java") })
+            destinationDirectory.set(layout.buildDirectory.dir("skill-lab/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+    }
+}

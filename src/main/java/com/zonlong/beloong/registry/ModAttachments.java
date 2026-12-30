@@ -17,12 +17,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
  * {@link NeoForgeRegistries.Keys#ATTACHMENT_TYPES}（该注册表由
  * {@code NeoForgeRegistries} 静态创建，不需要 {@code NewRegistryEvent}）。</p>
  *
- * <h3>为什么斩杀冷却不用 DS 的能力冷却</h3>
- * DS 的 {@code DragonAbilityInstance#tickActions} 末尾硬编码了
- * 「被动能力只要 {@code activation.cooldown > 0}，每次被触发就立刻
- * {@code release()} 进满冷却」。斩杀需要的是「触发斩杀后才进冷却」，
- * 因此能力 JSON 不声明 {@code activation.cooldown}，冷却由本模组自行记账。
- *
+ * 斩杀在玩家级别记账，DS 各龙种的技能实例只镜像倒计时。
  * @see ExecuteCooldown
  */
 public final class ModAttachments {
@@ -44,6 +39,7 @@ public final class ModAttachments {
             REGISTRY.register("execute_ready_at",
                     () -> AttachmentType.builder(() -> 0L)
                             .serialize(Codec.LONG)
+                            .sync((holder, viewer) -> holder == viewer, net.minecraft.network.codec.ByteBufCodecs.VAR_LONG)
                             .copyOnDeath()
                             .build());
 

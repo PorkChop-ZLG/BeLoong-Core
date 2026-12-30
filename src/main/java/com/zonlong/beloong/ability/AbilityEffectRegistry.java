@@ -1,5 +1,6 @@
 package com.zonlong.beloong.ability;
 
+import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.activation.trigger.ActivationTrigger;
 import by.dragonsurvivalteam.dragonsurvival.registry.dragon.ability.entity_effects.AbilityEntityEffect;
 import com.zonlong.beloong.BeLoongCore;
 import net.minecraft.resources.ResourceLocation;
@@ -14,6 +15,9 @@ public class AbilityEffectRegistry {
 
     @SubscribeEvent
     static void registerEntityEffects(final RegisterEvent event) {
+        if (event.getRegistry() == ActivationTrigger.REGISTRY) {
+            event.register(ActivationTrigger.REGISTRY_KEY, ExecuteAbility.KEY.location(), () -> ExecuteTrigger.CODEC);
+        }
         if (event.getRegistry() == AbilityEntityEffect.REGISTRY) {
             event.register(AbilityEntityEffect.REGISTRY_KEY,
                     ResourceLocation.fromNamespaceAndPath(BeLoongCore.MODID, "tp_loong_palace"),

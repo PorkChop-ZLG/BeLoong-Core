@@ -52,31 +52,25 @@ public final class ExecuteMarkHandler {
 
     @SubscribeEvent
     public static void onLivingDamagePost(LivingDamageEvent.Post event) {
-        // (c) 忽略**我们自己的**斩杀伤害（用户 2026-10-11 裁定）。
-        // ExecuteDamageSource 带着斩杀者（为了让击杀统计 / 掉落 / 进度归因正确），于是我们自己的斩杀
-        // 也会触发本事件，看起来就像「玩家又打了一下」⇒ 自动重新挂线 ⇒ 冷却一结束就自动再斩一次。
-        // 斩杀伤害不是「玩家攻击」，不应据此挂线。
-        if (isOurExecuteDamage(event.getSource())) {
-            return;
-        }
-
-        if (!(event.getSource().getEntity() instanceof ServerPlayer player)) {
-            return;
-        }
-
         LivingEntity victim = event.getEntity();
-        if (victim.level().isClientSide()) {
+        if (victim.level().isClientSide() || !victim.isAlive() || isOurExecuteDamage(event.getSource())) {
             return;
         }
+        if (event.getSource().getEntity() instanceof ServerPlayer player) {
+            tryMark(player, victim);
+        }
+        // 队友、环境和持续伤害也可以触发已有标记。完全吸收后同样会发 Post。
+        if (event.getNewDamage() > 0) {
+            ExecuteThresholdEffect.afterDamage(victim);
+        }
+    }
 
+    private static void tryMark(ServerPlayer player, LivingEntity victim) {
         ExecuteAbility.Config config = ExecuteAbility.config(player);
         if (config == null) {
             return;
         }
 
-        // (b) 冷却期间不再挂线（用户 2026-10-11 裁定）。这**反转**了 ExecuteCooldown 类注释里记载的
-        // 旧意图「冷却期间仍然可以继续给敌人挂斩杀线」，理由见该注释与设计文档 §十七：
-        // 被目标挡下的斩杀若还能被下一次攻击立刻重新挂上，就会变成每 tick 重试的无限斩杀。
         if (!ExecuteCooldown.isReady(player)) {
             return;
         }

@@ -75,8 +75,8 @@
         "transition_length": 5
       }
     },
-    "cast_time": 1.0,
-    "cooldown": 20.0,
+    "cast_time": 100.0,
+    "cooldown": 1200.0,
     "initial_mana_cost": {
       "type": "minecraft:lookup",
       "fallback": {

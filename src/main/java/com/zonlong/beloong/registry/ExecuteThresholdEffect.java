@@ -20,6 +20,13 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+import java.util.LinkedHashMap;
+
 /**
  * 「斩杀线」状态效果——斩杀被动的标记与结算核心。
  *
@@ -49,21 +56,11 @@ import net.minecraft.world.entity.LivingEntity;
  *       该字段只存在服务端（DS 只做了 NBT 存档，没有网络同步），结算全部在服务端完成，因此够用。</li>
  * </ul>
  *
- * <h3>为什么结算放在 effect tick</h3>
- * 需求是「敌人<b>血量低于</b>斩杀线时触发」——这是一个<b>状态</b>而不是某个瞬时事件：
- * 掉血可能来自别的玩家、火焰、摔落或 DoT。放在受害者身上的 tick 里判定，
- * 上述所有来源都能覆盖；斩杀者离线/掉技能时自然失效，不需要清理逻辑。
- *
- * <p><b>⚠️ 2026-10-11 更新（本段原结论已部分作废）</b>：原写「斩杀者正在冷却时，目标会卡在斩杀线
- * 以下，冷却结束的瞬间立刻被斩杀」。自冷却语义**反转为「冷却期间不得挂线」**后（设计文档 §十七），
- * 这条只在「标记仍在目标身上」时成立：斩杀一旦触发就会**消耗标记并进冷却**，而冷却期间无法重新挂线
- * ⇒ 「卡在线上等着被斩」通常需要**另一位不在冷却的龙**来挂线。
- * 判据本身（血量低于线即触发）没有变。</p>
- *
  * @see ExecuteAbility 能力等级与数值来源
  * @see ExecuteCooldown 冷却记账
  * @see com.zonlong.beloong.registry.ExecuteMarkHandler 标记的施加方
  */
+@EventBusSubscriber(modid = BeLoongCore.MODID)
 public class ExecuteThresholdEffect extends MobEffect {
 
     /** 斩杀线伤害类型：{@code data/beloong/damage_type/execute.json}。 */
@@ -113,53 +110,57 @@ public class ExecuteThresholdEffect extends MobEffect {
         return Math.max(0, Math.round(percent / THRESHOLD_STEP_PERCENT) - 1);
     }
 
-    /** 每 tick 都要判定一次血量，因此恒定返回 true。 */
-    @Override
-    public boolean shouldApplyEffectTickThisTick(int duration, int amplifier) {
-        return true;
+    // 只在服务端线程访问。Post 仍处于外层 hurt 调用内，延后至本刻末尾再造成斩杀伤害。
+    private record Attempt(ServerLevel level, MobEffectInstance mark, ServerPlayer owner, int amplifier) {}
+    private static final LinkedHashMap<LivingEntity, Attempt> PENDING = new LinkedHashMap<>();
+
+    static void afterDamage(LivingEntity victim) {
+        MobEffectInstance mark = victim.getEffect(ModMobEffects.EXECUTE_THRESHOLD);
+        if (mark == null || !(victim.level() instanceof ServerLevel level) || !belowLine(victim, mark)) {
+            return;
+        }
+        Entity source = ((AdditionalEffectData) mark).dragonSurvival$getApplier(level);
+        if (source instanceof ServerPlayer owner && eligible(owner, level)) {
+            PENDING.put(victim, new Attempt(level, mark, owner, mark.getAmplifier()));
+        }
     }
 
-    @Override
-    public boolean applyEffectTick(LivingEntity entity, int amplifier) {
-        // 原版在双端都会调 tick；结算只在服务端做。
-        if (entity.level().isClientSide() || !(entity.level() instanceof ServerLevel serverLevel)) {
-            return true;
-        }
+    private static boolean belowLine(LivingEntity victim, MobEffectInstance mark) {
+        // 每级半个百分点，用双精度交叉相乘避免刚好在线上时因浮点舍入误触。
+        return victim.getHealth() * 100.0 < (double) victim.getMaxHealth() * (mark.getAmplifier() + 1) * THRESHOLD_STEP_PERCENT;
+    }
 
-        MobEffectInstance instance = entity.getEffect(ModMobEffects.EXECUTE_THRESHOLD);
-        if (instance == null) {
-            return true;
-        }
+    private static boolean eligible(ServerPlayer player, ServerLevel level) {
+        return player.serverLevel() == level && !player.isRemoved() && !player.hasDisconnected()
+                && ExecuteCooldown.isReady(player) && ExecuteAbility.instance(player) != null;
+    }
 
-        // ① 血量是否已跌破斩杀线（严格小于）
-        float line = entity.getMaxHealth() * thresholdFraction(instance.getAmplifier());
-        if (entity.getHealth() >= line) {
-            return true;
+    @SubscribeEvent
+    public static void finishTick(ServerTickEvent.Post event) {
+        // 先出队再 hurt，连锁伤害产生的新请求在本刻末尾一起处理。
+        while (!PENDING.isEmpty()) {
+            var entry = PENDING.pollFirstEntry();
+            var attempt = entry.getValue();
+            var victim = entry.getKey();
+            var owner = attempt.owner();
+            if (attempt.level().getServer() != event.getServer() || victim.level() != attempt.level()
+                    || !victim.isAlive() || !eligible(owner, attempt.level())) continue;
+            var mark = victim.getEffect(ModMobEffects.EXECUTE_THRESHOLD);
+            if (mark != attempt.mark() || mark.getAmplifier() != attempt.amplifier()
+                    || ((AdditionalEffectData) mark).dragonSurvival$getApplier(attempt.level()) != owner
+                    || !belowLine(victim, mark)) continue;
+            var config = ExecuteAbility.config(owner);
+            if (config != null) execute(owner, victim, config);
         }
+    }
 
-        // ② 斩杀者是否还在（DS 存在 effect 实例上的 applier）
-        Entity applier = ((AdditionalEffectData) instance).dragonSurvival$getApplier(serverLevel);
-        if (!(applier instanceof ServerPlayer player) || player.serverLevel() != serverLevel) {
-            return true;
-        }
-
-        // ③ 斩杀者是否还持有技能（等级 ≥ 1、未被禁用）
-        ExecuteAbility.Config config = ExecuteAbility.config(player);
-        if (config == null) {
-            return true;
-        }
-
-        // ④ 冷却是否走完
-        if (!ExecuteCooldown.isReady(player)) {
-            return true;
-        }
-
-        execute(player, entity, config);
-        return true;
+    @SubscribeEvent
+    public static void stopped(ServerStoppedEvent event) {
+        PENDING.clear();
     }
 
     /**
-     * 结算一次斩杀：真实伤害 → 清理标记 → 记账冷却 → 粒子 / 音效 / 提示。
+     * 结算一次斩杀：巨额伤害 → 清理标记 → 记账冷却 → 粒子 / 音效 / 提示。
      *
      * <p>伤害来源用 {@link ExecuteDamageSource}，并且<b>把击杀者挂上去</b>
      * （{@code new ExecuteDamageSource(damageType, player)}）——原版 {@code LivingEntity#die}
@@ -201,8 +202,8 @@ public class ExecuteThresholdEffect extends MobEffect {
         // 初版设计文档 §5.4 也早就写明「刻意不加」（那是 /kill 级别的口子）。
         // 静态门 validate_execute.py [5] 与 validate_execute_line.py [9b] 都钉住「不得存在」。
         //
-        // 但若此时不消耗标记，就会每 tick 重试一次：目标自己的受击音效刷屏（钢铁守护者尤其明显），
-        // 且标记永远耗不掉。冷却的语义由此明确为「触发过就进冷却，成败不论」。
+        // 即使目标拒伤也消耗本次标记，避免后续持续伤害重复利用同一标记。
+        // 冷却从此次尝试开始，成功和被挡下都执行。
         boolean damaged = victim.hurt(new ExecuteDamageSource(damageType, player), damage);
         // 以「目标是否真的死了」作为「斩杀成功」的判据，而**不是** hurt() 的布尔返回值（2026-10-11 审查 I-1）：
         //   · 灾变系在伤害上限下 hurt 返回 true（伤害落地但只掉 20~25，IABoss_monster.java:140）⇒ 布尔会谎报成功；
@@ -211,30 +212,17 @@ public class ExecuteThresholdEffect extends MobEffect {
         // 判据用 isDeadOrDying()，与 hurt 自己拒绝死亡实体的那一条**同一个谓词**。
         boolean killed = victim.isDeadOrDying();
 
-        // 标记用完即弃，避免死亡动画期间重复结算。
-        //
-        // 注意：这里是在 LivingEntity#tickEffects 的迭代过程中移除效果，理论上会让该迭代器在下一次
-        // next() 时抛 ConcurrentModificationException——但原版自己就是这么容忍的
-        // （tickEffects 用空 catch 吞掉了它，见 LivingEntity.java:816-817，而
-        // MobEffectInstance.tick 在 applyEffectTick 返回 false 时也会走同一路径）。
-        // 后果仅是「该生物本 tick 剩下的状态效果少 tick 一次」，可以接受。
-        //
-        // ⚠️ 这一句**必须无条件执行**：它是「不会每 tick 重试」的唯一保证。
-        // 门第 ⑩ 组会断言 hurt 调用与这一句之间不存在任何 return。
+        // 抵挡也消耗标记和冷却；已经死亡且未受斩杀伤害的目标除外。
         victim.removeEffect(ModMobEffects.EXECUTE_THRESHOLD);
 
         if (killed && !damaged) {
-            // 目标在我们出手前就已经死了 —— 典型场景：一击把它从斩杀线【之上】直接打死，
-            // 而标记是由那一击的 LivingDamageEvent.Post 挂上的（于是挂在了尸体上）。
-            // 用户 2026-10-11 裁定：**消耗标记**（否则死亡动画期间会每 tick 重试），
-            // 但**不进冷却** —— 我们的斩杀从未真正介入；对玩家静默，只留一条 DEBUG。
             BeLoongCore.LOGGER.debug(
                     "[BeLoong] execute: {} ({}) was already dying; mark consumed, no cooldown",
                     victim.getDisplayName().getString(), victim.getType());
             return;
         }
 
-        ExecuteCooldown.mark(player, Math.max(0, (int) config.cooldown().calculate(config.level())));
+        ExecuteCooldown.mark(player, config.cooldown());
 
         if (!damaged || !killed) {
             // (d) 被目标挡下：**不能**谎报「已斩杀」（伤害没造成，或造成了但没打死）。
