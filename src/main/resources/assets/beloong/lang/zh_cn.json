@@ -314,7 +314,7 @@
   "dragon_ability.beloong.air_strike.dynamic_desc": "§6基础伤害：%s §6\n速度系数：%s §6\n碰撞箱：%s §6\n最低触发速度：%s §6\n\n伤害 =§6 (§9 基础伤害§6 +§9 主手武器伤害§6 +§9 副手武器伤害§6 ) ×§9 速度§6 ×§9 系数§6 ×§9 龙技能伤害属性§r",
   "trigger_type.beloong.execute": "受到实际伤害后判定斩杀",
   "dragon_ability.beloong.execute": "斩杀",
-  "dragon_ability.beloong.execute.desc": "§7■攻击敌人，标记§c斩杀线§r§7。目标受到伤害后，若生命值§c低于斩杀线§7，尝试造成巨额伤害。仅改变生命值不会触发。\n\n■斩杀被挡下也会进入冷却。龙的§2成长§7会提高斩杀线并缩短冷却。§r",
+  "dragon_ability.beloong.execute.desc": "§7■攻击敌人，标记§c斩杀线§r§7。目标受到伤害后，若生命值§c低于斩杀线§7，尝试造成巨额伤害。\n\n■斩杀被挡下也会进入冷却。龙的§2成长§7会提高斩杀线并缩短冷却。§r",
   "dragon_ability.beloong.execute.dynamic_desc": "§6斩杀线：%s §6\n冷却时间：%s秒 §6\n斩杀伤害：%s §6\n标记时长：%s秒",
   "dragon_ability.beloong.life_heal": "灵愈",
   "dragon_ability.beloong.life_heal.desc": "§7■§2长按 5 秒§7后持续消耗§b魔力§7，回复自身§a生命值§7。前摇期间松开可取消。\n\n■前摇或治疗期间受击会§c打断施法§7。被打断或结束治疗后冷却§660 秒§7。\n\n■成长提高治疗速度与耗魔。每§b1 点魔力§7可回复§a10 点生命§7。§r",

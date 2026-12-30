@@ -67,6 +67,13 @@
   "activation": {
     "activation_type": "dragonsurvival:channeled",
     "animations": {
+      "start_and_charging": {
+        "animation_key": "cast_self_buff",
+        "layer": "BASE",
+        "locks_neck": false,
+        "locks_tail": false,
+        "transition_length": 5
+      },
       "looping": {
         "animation_key": "spell_charge",
         "layer": "BREATH",

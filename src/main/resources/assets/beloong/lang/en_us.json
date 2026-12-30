@@ -314,7 +314,7 @@
   "dragon_ability.beloong.air_strike.dynamic_desc": "§6Base Damage: %s §6\nSpeed Factor: %s §6\nCollision Size: %s §6\nMin Speed: %s §6\n\nDamage =§6 (§9 Base Damage§6 +§9 Mainhand Weapon§6 +§9 Offhand Weapon§6 ) x§9 Speed§6 x§9 Factor§6 x§9 Dragon Ability Damage§r",
   "trigger_type.beloong.execute": "Check for Execute after damage",
   "dragon_ability.beloong.execute": "Execute",
-  "dragon_ability.beloong.execute.desc": "§7■ Attacks mark enemies with an §cExecute Threshold§r§7. Taking damage while ending up §cbelow the line§7 triggers a massive hit. Direct health changes alone cannot trigger it.\n\n■ Even a blocked attempt starts the cooldown. §2Growth§7 raises the threshold and shortens the cooldown.§r",
+  "dragon_ability.beloong.execute.desc": "§7■ Attacks mark enemies with an §cExecute Threshold§r§7. Taking damage while ending up §cbelow the line§7 triggers a massive hit.\n\n■ Even a blocked attempt starts the cooldown. §2Growth§7 raises the threshold and shortens the cooldown.§r",
   "dragon_ability.beloong.execute.dynamic_desc": "§6Execute threshold: %s §6\nCooldown: %s s §6\nExecute damage: %s §6\nMark duration: %s s",
   "dragon_ability.beloong.life_heal": "Life Heal",
   "dragon_ability.beloong.life_heal.desc": "§7■ §2Hold for 5 seconds§7 to channel §bmana§7 into §ahealth§7. Release during windup to cancel.\n\n■ Incoming hits §cinterrupt§7 windup or healing. Interruption or ending the channel starts a §660 second§7 cooldown.\n\n■ Growth increases healing and mana use. Each §b1 mana§7 restores §a10 health§7.§r",
