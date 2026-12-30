@@ -1,0 +1,13 @@
+allprojects {
+    afterEvaluate {
+        tasks.register("compileBossProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath + sourceSets.main.output.classesDirs
+            source(fileTree("src/test/fdbosses") { include("*.java"); exclude("Agent.java") })
+            source("src/test/skill_balance/Hook.java")
+            destinationDirectory.set(layout.buildDirectory.dir("fd-lab/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+    }
+}
+

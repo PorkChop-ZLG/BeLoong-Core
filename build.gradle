@@ -173,9 +173,10 @@ dependencies {
     implementation "curse.maven:curios-309927:6529130"
     localRuntime "curse.maven:curios-309927:6529130"
 
-    // Qliphoth Awakening — 逆卡巴拉和前置
-    compileOnly "curse.maven:qliphoth-awakening-1271707:7653113"
-    localRuntime "curse.maven:qliphoth-awakening-1271707:7653113"
+    // Qliphoth Awakening 3.2 — 逆卡巴拉和前置
+    def qliphothAwakening = "curse.maven:qliphoth-awakening-1271707:8373639"
+    compileOnly qliphothAwakening
+    localRuntime qliphothAwakening
     implementation "curse.maven:fdlib-1271749:7844741"
     localRuntime "curse.maven:fdlib-1271749:7844741"
 
