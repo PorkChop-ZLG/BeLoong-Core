@@ -3,13 +3,21 @@ package com.zonlong.beloong.compat.viscriptshop;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.profiling.InactiveProfiler;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -17,6 +25,30 @@ class ShopUnlockManagerTest {
 
     private static ResourceLocation rl(String id) {
         return ResourceLocation.parse(id);
+    }
+
+    @Test
+    void singletonReadsJsonThroughMinecraftReloadListener() {
+        // parseFiles alone bypasses the Gson captured by the parent constructor.
+        String json = """
+                {"rules":[]}
+                """;
+        var file = new Resource(null, () -> new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+        var resources = (ResourceManager) Proxy.newProxyInstance(ResourceManager.class.getClassLoader(),
+                new Class<?>[]{ResourceManager.class}, (proxy, method, args) -> {
+                    assertEquals("listResources", method.getName());
+                    assertEquals("beloong/shop_unlocks", args[0]);
+                    return Map.of(rl("beloong:beloong/shop_unlocks/mainline.json"), file);
+                });
+        var barrier = new PreparableReloadListener.PreparationBarrier() {
+            @Override
+            public <T> CompletableFuture<T> wait(T prepared) {
+                assertEquals(Map.of(rl("beloong:mainline"), JsonParser.parseString(json)), prepared);
+                return CompletableFuture.completedFuture(prepared);
+            }
+        };
+        ShopUnlockManager.INSTANCE.reload(barrier, resources, InactiveProfiler.INSTANCE,
+                InactiveProfiler.INSTANCE, Runnable::run, Runnable::run).join();
     }
 
     @Test

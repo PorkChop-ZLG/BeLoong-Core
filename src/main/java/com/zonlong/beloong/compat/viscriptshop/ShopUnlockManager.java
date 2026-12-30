@@ -42,11 +42,9 @@ import java.util.function.Predicate;
  * </ul>
  */
 public final class ShopUnlockManager extends SimpleJsonResourceReloadListener {
-    public static final ShopUnlockManager INSTANCE = new ShopUnlockManager();
-
     private static final Logger LOGGER = LoggerFactory.getLogger("BeLoong");
-    private static final Gson GSON = new Gson();
     private static final String DIRECTORY = "beloong/shop_unlocks";
+    public static final ShopUnlockManager INSTANCE = new ShopUnlockManager();
 
     public record Rule(String flag, List<ResourceLocation> advancements) {}
 
@@ -57,7 +55,7 @@ public final class ShopUnlockManager extends SimpleJsonResourceReloadListener {
     private volatile Snapshot snapshot = Snapshot.EMPTY;
 
     private ShopUnlockManager() {
-        super(GSON, DIRECTORY);
+        super(new Gson(), DIRECTORY);
     }
 
     @Override
