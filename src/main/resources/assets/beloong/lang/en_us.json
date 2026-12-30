@@ -355,6 +355,7 @@
   "item.beloong.essence.learned.subtitle": "§6Check your skill list",
   "item.beloong.essence.learned.title": "You have learned §7\"%s§7\"§r",
   "item.beloong.essence.only_dragon": "Only dragons can learn skills",
+  "item.beloong.essence.sealed_name": "%1$s (%2$s)",
   "item.beloong.essence.state_error": "Skill data error; re-enter your dragon form and try again",
   "item.beloong.essence.stored": "§6Stored skill§7 \"%s§7\"§r",
   "item.beloong.essence.unknown_skill": "The skill stored in this essence no longer exists (its datapack may have been removed)",

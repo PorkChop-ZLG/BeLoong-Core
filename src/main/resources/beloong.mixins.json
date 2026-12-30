@@ -9,6 +9,7 @@
     "dragonsurvival.ClientDragonRendererMixin",
     "dragonsurvival.ClientFlightHandlerMixin",
     "dragonsurvival.CompatDisplayNeckMixin",
+    "dragonsurvival.GrowthHUDMixin",
     "fdbosses.BossClientEventsMixin",
     "fsweep.FSweepButtonControlMixin",
     "asteorbar.AsteorBarHealthFixMixin",

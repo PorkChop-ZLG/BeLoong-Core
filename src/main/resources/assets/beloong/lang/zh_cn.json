@@ -355,6 +355,7 @@
   "item.beloong.essence.learned.subtitle": "§6请查看技能列表",
   "item.beloong.essence.learned.title": "你已习得§7「%s§7」§r",
   "item.beloong.essence.only_dragon": "只有龙才能习得技能",
+  "item.beloong.essence.sealed_name": "%1$s（%2$s）",
   "item.beloong.essence.state_error": "技能数据异常，请重新进入龙形态后再试",
   "item.beloong.essence.stored": "§6封存技能§7「%s§7」§r",
   "item.beloong.essence.unknown_skill": "这件魔源封存的技能已不存在（数据包可能已移除）",

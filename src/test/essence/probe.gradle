@@ -1,0 +1,14 @@
+allprojects {
+    afterEvaluate {
+        tasks.register("compileEssenceProbe", JavaCompile) {
+            classpath = sourceSets.main.compileClasspath + sourceSets.main.output.classesDirs
+            source(fileTree("src/test/essence") { include("*.java"); exclude("Agent.java") })
+            source("src/test/skill_balance/Hook.java")
+            destinationDirectory.set(layout.buildDirectory.dir("essence-lab/probe"))
+            options.encoding = "UTF-8"
+            options.compilerArgs += ["-proc:none"]
+        }
+    }
+}
+
+

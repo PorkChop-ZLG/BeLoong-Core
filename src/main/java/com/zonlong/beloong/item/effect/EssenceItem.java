@@ -56,24 +56,13 @@ import java.util.List;
  * 结构上仍是 V3，只是从匿名变具名。详见
  * {@code docs/plans/2026-09-13-element-essence-design.md} 的 §3 与 §11 rev 2。
  *
- * <h2>三个入口都要覆写（重要）</h2>
- *
- * 潜行右键<b>对着方块</b>时，原版走的是 {@code useOn} 而<b>不会</b>调 {@code use}
- * （{@code ServerPlayerGameMode.useItemOn}：潜行时方块交互整段被跳过，随后调 {@code stack.useOn}，
- * 其返回值直接 return，**不回落**到 {@code use()}）。
- * ⚠️ 潜行右键<b>对着生物</b>时又换了一条路：{@code Player#interactOn} 调物品的
- * {@code interactLivingEntity}（{@code Player.java:1109-1114}），同样**不回落**到 {@code use()}。
- * ⇒ 三个入口全部委托给同一个私有方法 {@link #tryLearn}；漏掉任何一个都会出现
- * "某个瞄准目标下用不出来"的症状（对着生物那条是 2026-10-16 代码审查发现并补上的）。
- *
- * <h2>客户端只预测、不动手</h2>
- *
- * 客户端一律返回 {@code pass}，判定完全由服务端做。这是安全的：原版在本地预测<b>之前</b>就把
- * 交互包发出去了（{@code MultiPlayerGameMode.startPrediction} 无条件 {@code connection.send}），
- * 所以"客户端 pass、服务端办事"不会丢事件，还能避免"客户端先播放动作、服务端随后回绝"的观感问题
- * （本仓库 {@code docs/自定义物品总设计.md} §9.2 记过那个症状）。
+ * 空气、方块和生物交互均委托给 {@link #tryLearn}。客户端遇到封存栈时结束本次交互，
+ * 避免再走普通使用或副手。只有服务端可以授予技能、修改组件和播放成功反馈。
+ * 龙生的成长事件先于物品 use 执行，因此在对应监听方法入口单独检查 {@link #blocksGrowth}。
  */
 public class EssenceItem extends Item {
+
+    private static final int LEARN_COOLDOWN_TICKS = 10;
 
     /** Title 动画：淡入 tick（0.5 秒）。 */
     private static final int TITLE_FADE_IN = 10;
@@ -182,18 +171,25 @@ public class EssenceItem extends Item {
 
     // ==================== 交互 ====================
 
+    /** 仅阻止本次物品成长。失效技能也要保留，不能用注册表查找结果判断是否封存。 */
+    public static boolean blocksGrowth(Player player, ItemStack stack) {
+        return stack.getItem() instanceof EssenceItem
+                && (player.isShiftKeyDown() || stack.has(ModDataComponents.ESSENCE_SKILL.get()));
+    }
+
     /** 右键<b>空中</b>的入口。 */
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         return switch (tryLearn(level, player, stack)) {
             case SUCCESS -> InteractionResultHolder.success(stack);
+            case CONSUME -> InteractionResultHolder.consume(stack);
             case FAIL -> InteractionResultHolder.fail(stack);
             default -> InteractionResultHolder.pass(stack);
         };
     }
 
-    /** 右键<b>方块</b>的入口。潜行时原版只会走这里，见类注释。 */
+    /** 右键方块的入口。 */
     @Override
     public InteractionResult useOn(UseOnContext context) {
         Player player = context.getPlayer();
@@ -207,11 +203,6 @@ public class EssenceItem extends Item {
     /**
      * 右键<b>实体</b>的入口（第三个入口，2026-10-16 审查后补）。
      * <p>
-     * ⚠️ 潜行对着生物右键时，原版走的是这里而<b>不是</b> {@code use}/{@code useOn}：
-     * {@code Player#interactOn} 在命中 {@code LivingEntity} 时调物品的
-     * {@code interactLivingEntity}（{@code Player.java:1109-1114}），
-     * 而它默认返回 {@code PASS} 之后**不会回落到 {@code use}** ⇒
-     * 不覆写这个入口的症状是"对着生物潜行右键什么都不发生"。
      *
      * @return 与 {@link #tryLearn} 同义
      */
@@ -225,28 +216,22 @@ public class EssenceItem extends Item {
      * 两个入口共用的判定与授予流程。
      * <p>
      * 顺序见 {@code docs/plans/2026-10-15-essence-skill-storage-design.md} §4.1：
-     * 客户端 → 潜行门 → 有没有封存技能 → 技能还在不在 → 是不是龙 → 是不是已经会了 → 授予 → 变空 + 同步。
+     * 封存组件 → 交互端、潜行与冷却 → 技能注册 → 龙形 → 是否已学 → 授予 → 变空、冷却与同步。
      * <p>
      * <b>只有授予成功之后才移除组件</b> ⇒ 任何一条拒绝路径都不会让玩家白亏一件魔源。
      *
-     * @return {@code PASS} = 本物品不管这次交互；{@code FAIL} = 受理了但拒绝（已给出提示）；
+     * @return {@code PASS} 让出交互，{@code CONSUME} 结束交互，{@code FAIL} 拒绝并提示，
      *         {@code SUCCESS} = 习得成功，魔源已变空
      */
     private InteractionResult tryLearn(Level level, Player player, ItemStack stack) {
-        // ① 客户端不做判定，也不做预测
-        if (level.isClientSide()) {
-            return InteractionResult.PASS;
-        }
-
-        // ② 潜行门：不潜行就完全不管，把右键让给原版与其它模组
-        if (!player.isShiftKeyDown()) {
-            return InteractionResult.PASS;
-        }
-
-        // ③ 空魔源就是普通物品
         ResourceLocation abilityId = stack.get(ModDataComponents.ESSENCE_SKILL.get());
         if (abilityId == null) {
             return InteractionResult.PASS;
+        }
+
+        // CONSUME 只结束交互，不扣物、不挥手。实体路径也必须检查同种物品冷却。
+        if (level.isClientSide() || !player.isShiftKeyDown() || player.getCooldowns().isOnCooldown(this)) {
+            return InteractionResult.CONSUME;
         }
 
         if (!(player instanceof ServerPlayer serverPlayer)) {
@@ -301,6 +286,7 @@ public class EssenceItem extends Item {
         // ⑧ 魔源变空 + 把新的技能数据同步给客户端
         //    ⚠️ addAbility **不自动同步**；不发这个包，技能不会出现在客户端的技能列表里
         clearStoredSkill(serverPlayer, stack);
+        serverPlayer.getCooldowns().addCooldown(this, LEARN_COOLDOWN_TICKS);
         PacketDistributor.sendToPlayer(serverPlayer,
                 new SyncMagicData(magic.serializeNBT(serverPlayer.registryAccess())));
 
@@ -394,8 +380,11 @@ public class EssenceItem extends Item {
      */
     @Override
     public Component getName(ItemStack stack) {
-        return super.getName(stack).copy()
-                .withStyle(style -> style.withColor(TextColor.fromRgb(this.element.titleColor())));
+        ResourceLocation abilityId = stack.get(ModDataComponents.ESSENCE_SKILL.get());
+        Component base = super.getName(stack);
+        var name = abilityId == null ? base.copy()
+                : Component.translatable("item.beloong.essence.sealed_name", base, abilityName(abilityId));
+        return name.withStyle(style -> style.withColor(TextColor.fromRgb(this.element.titleColor())));
     }
 
     /** 封存了技能时带附魔光效，一眼可与空魔源区分。 */
@@ -441,7 +430,7 @@ public class EssenceItem extends Item {
      * 不要在这里自己拼字符串。
      */
     private static Component abilityName(ResourceLocation abilityId) {
-        return Component.translatable(Translation.Type.ABILITY.wrap(abilityId))
+        return Component.translatableWithFallback(Translation.Type.ABILITY.wrap(abilityId), abilityId.toString())
                 .withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
