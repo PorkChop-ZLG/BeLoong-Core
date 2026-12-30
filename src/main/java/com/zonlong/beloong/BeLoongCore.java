@@ -35,6 +35,7 @@ import com.zonlong.beloong.compat.dragonsurvival.ClawSwordAdvancementHandler;
 import com.zonlong.beloong.compat.ftbchunks.LoongPalaceProtectionHandler;
 import com.zonlong.beloong.compat.healthbars.ExecuteMarkSyncPayload;
 import com.zonlong.beloong.compat.ironsspellbooks.DeadKingAdvancementHandler;
+import com.zonlong.beloong.compat.ironsspellbooks.GoldCrownHandler;
 import com.zonlong.beloong.compat.ironsspellbooks.LoongPalaceSpellBanHandler;
 import com.zonlong.beloong.compat.lockdown.LockdownTemplateMigration;
 import com.zonlong.beloong.compat.viscriptshop.ShopUnlockManager;
@@ -161,6 +162,7 @@ public class BeLoongCore {
         NeoForge.EVENT_BUS.register(new ClawSwordAdvancementHandler());   // 爪牙槽教学进度
         NeoForge.EVENT_BUS.register(new LifeHealInterruptHandler());      // 灵愈：施法期间挨打则打断
         NeoForge.EVENT_BUS.register(new DeadKingAdvancementHandler());    // 死者之王击杀进度
+        NeoForge.EVENT_BUS.register(new GoldCrownHandler());
         NeoForge.EVENT_BUS.register(new LoadedNpcIndex());               // 已加载 NPC 索引（S1：join/leave 事件维护，替代全实体扫描）
         NeoForge.EVENT_BUS.register(new NpcStoryHandler());              // NPC 剧情：获得起点进度 ⇒ 生成私有分身 + 由它播 CG
         NeoForge.EVENT_BUS.register(new NpcEmoteExpiryHandler());        // 一次性表情：到期把 DATA_EMOTE 清回 ""（修"重新追踪就重播"）

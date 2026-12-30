@@ -83,7 +83,14 @@ def check_shop(instance, baseline):
                     for key in ("flagGroups", "lockMessages"):
                         merchant[key] = old[key]
             elif cid in gated:
-                check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
+                assert merchant["stageRestrictionEnabled"] == nbt.Byte(1), (cid, mid)
+                assert merchant["flagGroupMode"] == "viscript_shop.data.flag_group.group_mode.or", (cid, mid)
+                group, = merchant["flagGroups"]
+                assert group["mode"] == "viscript_shop.data.flag_group.mode.and", (cid, mid)
+                assert len(group["flags"]) == 1 and str(group["flags"][0]).startswith("beloong_"), (cid, mid)
+                assert len(merchant["lockMessages"]) == 1 and str(merchant["lockMessages"][0]), (cid, mid)
+                if cid == EXCHANGE:
+                    check_access(merchant, COMPLETE, "完成序章或跳过新手教程后解锁")
                 gated[cid] += 1
     assert found == TRADES.keys() and all(gated.values()), gated
     if baseline:

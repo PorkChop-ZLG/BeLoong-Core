@@ -1,4 +1,5 @@
 {
+  "tooltip.beloong.gold_crown.unique": "可作为头饰佩戴。仅一顶皇冠生效，头盔栏优先。",
   "beloong.storytime.status": "%1$s · %2$s | 真实时刻 %3$s | 来源 %4$s | 剧情时刻 %5$s，月相 %6$s，过渡 %7$s 刻 | 客户端演出节点会话 %8$s",
   "beloong.storytime.invalid": "时刻请用 0～23999、预设名称或 real，月相请用 0～7、full 或 real。",
   "block.beloong.ender_dragon_trophy": "末影龙奖杯",

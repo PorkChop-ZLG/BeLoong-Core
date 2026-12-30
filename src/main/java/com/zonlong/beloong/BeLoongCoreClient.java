@@ -21,6 +21,9 @@ import com.zonlong.beloong.compat.healthbars.ExecuteMarkCache;
 import com.zonlong.beloong.registry.ModBlocks;
 import com.zonlong.beloong.registry.ModEntities;
 import com.zonlong.beloong.registry.ModParticles;
+import io.redspace.ironsspellbooks.registries.ItemRegistry;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -36,6 +39,7 @@ import net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent;
 import net.neoforged.neoforge.client.event.RegisterDimensionTransitionScreenEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import org.slf4j.Logger;
 
 /**
@@ -74,6 +78,14 @@ public class BeLoongCoreClient {
         NeoForge.EVENT_BUS.register(new NpcInteraction());
         // 龙卷风实体的持续风声：客户端循环实例，绑在风柱实体上（起停见 TornadoSoundHandler）。
         NeoForge.EVENT_BUS.register(new TornadoSoundHandler());
+    }
+
+    @SubscribeEvent
+    static void crownTooltip(ItemTooltipEvent event) {
+        if (event.getItemStack().is(ItemRegistry.DEV_CROWN.get())) {
+            event.getToolTip().add(Component.translatable("tooltip.beloong.gold_crown.unique")
+                    .withStyle(ChatFormatting.GRAY));
+        }
     }
 
     /**
