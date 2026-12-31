@@ -17,6 +17,19 @@ public class Config {
 
     private static final ModConfigSpec.Builder CLIENT_BUILDER = new ModConfigSpec.Builder();
 
+    public enum BreathQuality {
+        ORIGINAL(Integer.MAX_VALUE), HIGH(60), MEDIUM(40), LOW(24), MINIMAL(12);
+
+        public final int limit;
+
+        BreathQuality(int limit) {
+            this.limit = limit;
+        }
+    }
+
+    public static final ModConfigSpec.EnumValue<BreathQuality> BREATH_QUALITY;
+    public static final ModConfigSpec.BooleanValue BREATH_DISTANCE_SCALING;
+
     /**
      * 稳定悬停修复总开关（默认启用，客户端侧）。
      *
@@ -138,6 +151,19 @@ public class Config {
                 .define("enabled", true);
 
         CLIENT_BUILDER.pop(); // execute_line
+
+        CLIENT_BUILDER.push("breath_particles");
+        BREATH_QUALITY = CLIENT_BUILDER
+                .comment("每次吐息的基础粒子数量上限。ORIGINAL 保留服务端下发的数量，距离缩减单独控制。",
+                        "Base particle cap per emission. ORIGINAL keeps the server count before distance scaling.")
+                .translation("beloong.configuration.breathQuality")
+                .defineEnum("quality", BreathQuality.MEDIUM);
+        BREATH_DISTANCE_SCALING = CLIENT_BUILDER
+                .comment("根据镜头到吐息路径的距离减少其他玩家的粒子，不影响自己的吐息。",
+                        "Reduce other players' particles by camera distance to the breath path.")
+                .translation("beloong.configuration.breathDistanceScaling")
+                .define("distanceScaling", true);
+        CLIENT_BUILDER.pop(); // breath_particles
     }
 
     public static final ModConfigSpec CLIENT_SPEC = CLIENT_BUILDER.build();

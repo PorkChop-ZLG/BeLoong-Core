@@ -5,6 +5,7 @@
   "client": [
     "darkdoppelganger.DarkDoppelgangerBossBarMixin",
     "dragonsurvival.AbilityButtonMixin",
+    "dragonsurvival.BreathParticleCountMixin",
     "dragonsurvival.AbilityAndPenaltyTooltipRendererMixin",
     "dragonsurvival.ClientDragonRendererMixin",
     "dragonsurvival.ClientFlightHandlerMixin",
