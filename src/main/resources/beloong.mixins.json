@@ -18,6 +18,7 @@
     "healthbars.GuiRenderingHandlerMixin",
     "minecraft.CutsceneGuiRenderMixin",
     "minecraft.ClientAdvancementsMixin",
+    "minecraft.SmithingScreenDragonPreviewMixin",
     "minecraft.ToastComponentMixin",
     "minecraft.ToastInstanceAccessor",
     "minecraft.StoryTimeRenderMixin",
